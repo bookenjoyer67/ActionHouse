@@ -526,6 +526,23 @@ local COMMANDS = {
             ns.UI:RequestMore()
         end,
     },
+    {
+        name = "scan",
+        usage = "scan [incremental|replicate|status]",
+        desc = "Start an Auctionator auction house scan.",
+        complete = function()
+            return { "incremental", "replicate", "status" }
+        end,
+        run = function(rest)
+            local arg = rest:lower()
+            if arg == "status" then
+                ns:Notify(ns.Scan:Status())
+                return
+            end
+            local ok, message = ns.Scan:Start(arg == "" and "auto" or arg)
+            ns:Notify(message, not ok)
+        end,
+    },
 }
 
 local LOOKUP = {}

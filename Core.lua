@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
 ns.addonName = ADDON_NAME
-ns.version = "0.5.0"
+ns.version = "0.5.5"
 ns.features = {
     demo = true,
     probe = true,
@@ -131,7 +131,7 @@ local function showUsage()
     ns:Print("  :sell  :owned  :bids  :post  :cancel  :raise [money]  :price")
     ns:Print("  :search <text>  :filter <expr>  :sort <field> [asc|desc]  :set <key>=<value>")
     ns:Print("  :buy [qty]  :bid [money]  :messages  :version  :refresh  :more")
-    ns:Print("  :back  :tab <name>  :b / :blizzard  :q  :reload")
+    ns:Print("  :scan [incremental|replicate|status]  :back  :tab <name>  :b / :blizzard  :q  :reload")
 end
 
 local events = CreateFrame("Frame")

@@ -120,6 +120,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:back` | leave item detail or the sell form |
 | `:refresh` | refresh the current view |
 | `:more` | load more buy results |
+| `:scan [incremental\|replicate\|status]` | start an Auctionator scan (when installed) |
 | `:upgrades` | Cheap Upgrades suggestions (when installed) |
 | `:tab <name>` | switch tab |
 | `:b` / `:blizzard` | return to Blizzard's auction house |
