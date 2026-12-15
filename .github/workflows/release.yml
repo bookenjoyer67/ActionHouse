@@ -34,7 +34,9 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           sed -i -E "s/^## Version:.*/## Version: ${version}/" ActionHouse.toc
+          sed -i -E "s/^ns\.version = .*/ns.version = \"${version}\"/" Core.lua
           grep -E '^## (Title|Version|Interface|X-Curse-Project-ID):' ActionHouse.toc
+          grep -E '^ns\.version = ' Core.lua
 
       - name: Build Lua 5.1
         run: |

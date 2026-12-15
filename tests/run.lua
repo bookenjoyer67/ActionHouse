@@ -25,11 +25,13 @@ loadModule("Util/Money.lua")
 loadModule("Util/Keys.lua")
 loadModule("State.lua")
 loadModule("Demo.lua")
+loadModule("Scan.lua")
 
 local Money = ns.Money
 local Keys = ns.Keys
 local State = ns.State
 local Demo = ns.Demo
+local Scan = ns.Scan
 
 eq("money parse 1g 2s 3c", Money.Parse("1g 2s 3c"), 10203)
 eq("money parse 1.5g", Money.Parse("1.5g"), 15000)
@@ -154,6 +156,121 @@ counted:PushCount("1")
 counted:PushCount("2")
 eq("count take", counted:TakeCount(), 12)
 eq("count reset", counted:TakeCount(), 1)
+
+local notifications = {}
+ns.Notify = function(_, text, isError)
+    notifications[#notifications + 1] = { text = text, isError = isError and true or false }
+end
+
+local ahOpen = true
+ns.Compat = {
+    IsAuctionHouseOpen = function()
+        return ahOpen
+    end,
+}
+
+_G.Auctionator = nil
+_G.AuctionatorIncrementalScanFrame = nil
+_G.AuctionatorFullScanFrame = nil
+eq("scan unavailable without auctionator", Scan:Available(), false)
+local scanOk, scanMessage = Scan:Start("auto")
+eq("scan refuses missing auctionator", scanOk, false)
+check("scan missing message", tostring(scanMessage):find("Auctionator", 1, true) ~= nil, scanMessage)
+
+local incrementalCalls = 0
+local incrementalFrame = {
+    doingFullScan = false,
+    InitiateScan = function(self)
+        incrementalCalls = incrementalCalls + 1
+        self.doingFullScan = true
+    end,
+}
+local replicateCalls = 0
+local replicateAllowed = true
+local replicateFrame = {
+    inProgress = false,
+    CanInitiate = function()
+        return replicateAllowed
+    end,
+    NextScanMessage = function()
+        return "Next replicate scan in 5 minutes."
+    end,
+    InitiateScan = function(self)
+        replicateCalls = replicateCalls + 1
+        self.inProgress = true
+    end,
+}
+local replicateSetting = false
+local registeredListener
+local registeredEvents
+local bus = {
+    Register = function(_, busListener, events)
+        registeredListener = busListener
+        registeredEvents = events
+    end,
+}
+_G.Auctionator = {
+    State = {
+        IncrementalScanFrameRef = incrementalFrame,
+        FullScanFrameRef = replicateFrame,
+    },
+    Config = {
+        Options = { REPLICATE_SCAN = "replicate" },
+        Get = function(option)
+            if option == "replicate" then
+                return replicateSetting
+            end
+            return false
+        end,
+    },
+    EventBus = bus,
+}
+
+eq("scan available with auctionator", Scan:Available(), true)
+ahOpen = false
+scanOk, scanMessage = Scan:Start("auto")
+eq("scan requires open AH", scanOk, false)
+check("scan AH message", tostring(scanMessage):find("auction house", 1, true) ~= nil, scanMessage)
+
+ahOpen = true
+scanOk, scanMessage = Scan:Start("auto")
+eq("scan starts incremental", scanOk, true)
+eq("scan incremental calls", incrementalCalls, 1)
+check("scan registered listener", registeredListener ~= nil and #registeredEvents >= 4, "listener missing")
+check("scan started message", tostring(scanMessage):find("started", 1, true) ~= nil, scanMessage)
+local isScanning, scanKind = Scan:IsScanning()
+eq("scan reports scanning", isScanning, true)
+eq("scan reports incremental", scanKind, "incremental")
+scanOk, scanMessage = Scan:Start("incremental")
+eq("scan refuses while running", scanOk, false)
+eq("scan no duplicate incremental", incrementalCalls, 1)
+check("scan busy message", tostring(scanMessage):find("already running", 1, true) ~= nil, scanMessage)
+
+registeredListener:ReceiveEvent("full_incremental_scan_progress", 0.5)
+check("scan status progress", Scan:Status():find("50%", 1, true) ~= nil, Scan:Status())
+incrementalFrame.doingFullScan = false
+registeredListener:ReceiveEvent("full_incremental_scan_complete")
+eq("scan clears running", (Scan:IsScanning()), false)
+check(
+    "scan complete notified",
+    #notifications > 0 and notifications[#notifications].text:find("complete", 1, true) ~= nil,
+    notifications[#notifications] and notifications[#notifications].text
+)
+
+replicateSetting = true
+scanOk, scanMessage = Scan:Start("auto")
+eq("scan auto replicate", scanOk, true)
+eq("scan replicate calls", replicateCalls, 1)
+check("scan replicate message", tostring(scanMessage):find("replicate scan started", 1, true) ~= nil, scanMessage)
+replicateFrame.inProgress = false
+registeredListener:ReceiveEvent("replicate_scan_complete")
+
+replicateAllowed = false
+scanOk, scanMessage = Scan:Start("replicate")
+eq("scan replicate cooldown refused", scanOk, false)
+eq("scan cooldown no call", replicateCalls, 1)
+eq("scan cooldown uses next message", scanMessage, "Next replicate scan in 5 minutes.")
+check("scan status ready", Scan:Status():find("Auctionator ready", 1, true) ~= nil, Scan:Status())
 
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then

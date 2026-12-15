@@ -85,6 +85,7 @@ local LINES = {
     "  :sort <field> [asc|desc]  :set <key>=<value>",
     "  :buy [qty]  :bid [money]  :raise [money]",
     "  :post  :price  :cancel  :messages  :version",
+    "  :scan [incremental|replicate|status]  (Auctionator)",
     "",
     "DEMO MODE",
     "  /ahv demo opens fixtures and never touches the real AH.",

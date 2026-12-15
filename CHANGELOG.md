@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.5
 
+- Add `:scan [incremental|replicate|status]` to start an Auctionator auction house scan when Auctionator is installed.
 - Show which watched specs each Upgrades item improves and which equipped item it replaces. Hold Shift to show Blizzard's normal item comparison for the selected or hovered upgrade.
 - Preview recent searches as grey inline text in the `/` prompt; Tab accepts, Shift-Tab restores the previous prefix. `/`, `:search`, `*`/`#`, and Upgrades Enter searches share the history.
 - Show item icons in Buy, Sell, Owned, Bids, and Upgrades list rows.
