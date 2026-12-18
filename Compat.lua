@@ -494,6 +494,28 @@ function Compat:Probe(live)
     end
 
     add("")
+    add("Auctionator price API (read-only)")
+    local auctionator = getGlobal("Auctionator")
+    if type(auctionator) ~= "table" then
+        add("  Auctionator = nil")
+    else
+        local priceNames = {
+            "GetAuctionPriceByItemID",
+            "GetAuctionPriceByItemKey",
+            "GetAuctionPriceByItemLink",
+            "GetAuctionPrice",
+        }
+        local apiV1 = type(auctionator.API) == "table" and auctionator.API.v1
+        add("  API.v1=" .. tostring(type(apiV1) == "table"))
+        for _, name in ipairs(priceNames) do
+            add("  API.v1." .. name .. "=" .. tostring(type(apiV1) == "table" and type(apiV1[name]) == "function"))
+        end
+        for _, name in ipairs(priceNames) do
+            add("  Auctionator." .. name .. "=" .. tostring(type(auctionator[name]) == "function"))
+        end
+    end
+
+    add("")
     add("Events expected: AUCTION_HOUSE_SHOW, AUCTION_HOUSE_CLOSED, AUCTION_HOUSE_BROWSE_RESULTS_UPDATED,")
     add("  AUCTION_HOUSE_BROWSE_RESULTS_ADDED, AUCTION_HOUSE_BROWSE_FAILURE, COMMODITY_SEARCH_RESULTS_UPDATED,")
     add("  COMMODITY_SEARCH_RESULTS_ADDED, ITEM_SEARCH_RESULTS_UPDATED, ITEM_SEARCH_RESULTS_ADDED,")

@@ -383,9 +383,9 @@ local COMMANDS = {
     {
         name = "set",
         usage = "set <key>=<value>",
-        desc = "Change settings: auto, confirm, scrolloff, buyqty, theme.",
+        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, theme.",
         complete = function()
-            return { "auto=", "confirm=", "scrolloff=", "buyqty=", "theme=" }
+            return { "auto=", "confirm=", "scrolloff=", "buyqty=", "gags=", "theme=" }
         end,
         run = function(rest)
             local key, value = rest:match("^([%w_]+)%s*=%s*(.*)$")
@@ -430,6 +430,20 @@ local COMMANDS = {
                 end
                 ns.db.buyQuantityAtPrice = value == "on" or value == "true" or value == "1"
                 ns.UI:SetMessage("buyqty = " .. (ns.db.buyQuantityAtPrice and "on" or "off"))
+            elseif key == "gags" then
+                if
+                    value ~= "on"
+                    and value ~= "off"
+                    and value ~= "true"
+                    and value ~= "false"
+                    and value ~= "1"
+                    and value ~= "0"
+                then
+                    ns.UI:SetMessage("gags must be on or off.", true)
+                    return
+                end
+                ns.db.themeGags = value == "on" or value == "true" or value == "1"
+                ns.UI:SetMessage("gags = " .. (ns.db.themeGags and "on" or "off"))
             elseif key == "theme" then
                 if not ns.Theme or not ns.Theme:IsValid(value) then
                     ns.UI:SetMessage(
@@ -559,6 +573,75 @@ local COMMANDS = {
         end,
     },
     {
+        name = "history",
+        aliases = { "hist" },
+        usage = "history [itemID|name|clear]",
+        desc = "Show recorded price history for the selected item or a tracked item.",
+        complete = function()
+            return { "clear" }
+        end,
+        run = function(rest)
+            local text = tostring(rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if text == "" then
+                ns.UI:OpenHistory()
+                return
+            end
+            local clearTarget = text:match("^[Cc][Ll][Ee][Aa][Rr]%s+(.+)$")
+            if text:lower() == "clear" or clearTarget then
+                local function clearAll()
+                    local count = ns.History:ClearAll()
+                    ns.UI:SetMessage(string.format("Cleared %d price history items.", count))
+                    ns.UI:Refresh()
+                end
+                if text:lower() == "clear" then
+                    if ns.UI:ConfirmRequired() then
+                        ns.UI:OpenConfirm("Clear all recorded price history?", clearAll, function()
+                            ns.UI:SetMessage("Price history clear cancelled.")
+                        end)
+                    else
+                        clearAll()
+                    end
+                    return
+                end
+                local target = (clearTarget or ""):gsub("^%s+", ""):gsub("%s+$", "")
+                local itemID = tonumber(target)
+                local track
+                if itemID then
+                    local key, record = ns.History:FindRecord(itemID)
+                    if key then
+                        track = { key = key, name = record.name }
+                    end
+                else
+                    track = ns.History:FindByName(target)
+                end
+                if not track then
+                    ns.UI:SetMessage("No tracked item matches: " .. target, true)
+                    return
+                end
+                ns.History:ClearKey(track.key)
+                ns.UI:SetMessage("Cleared price history for " .. tostring(track.name or target) .. ".")
+                ns.UI:Refresh()
+                return
+            end
+            local itemID = tonumber(text)
+            if itemID then
+                local key = ns.History:FindRecord(itemID)
+                if key then
+                    ns.UI:OpenHistory({ key = key })
+                else
+                    ns.UI:OpenHistory(itemID)
+                end
+                return
+            end
+            local track = ns.History:FindByName(text)
+            if not track then
+                ns.UI:SetMessage("No tracked item matches: " .. text, true)
+                return
+            end
+            ns.UI:OpenHistory({ key = track.key })
+        end,
+    },
+    {
         name = "favorites",
         aliases = { "fav" },
         usage = "favorites",
@@ -591,6 +674,15 @@ local COMMANDS = {
             local text = tostring(rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
             if text == "" then
                 ns.UI:OpenThemePicker()
+                return
+            end
+            if ns.Theme:IsValid(text) then
+                local ok, err = ns.Theme:Set(text, true)
+                if not ok then
+                    ns.UI:SetMessage(err or "Unknown theme.", true)
+                    return
+                end
+                ns.UI:SetMessage("theme = " .. ns.Theme:Name())
                 return
             end
 

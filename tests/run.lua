@@ -24,12 +24,14 @@ end
 loadModule("Util/Money.lua")
 loadModule("Util/Keys.lua")
 loadModule("State.lua")
+loadModule("History.lua")
 loadModule("Demo.lua")
 loadModule("Scan.lua")
 
 local Money = ns.Money
 local Keys = ns.Keys
 local State = ns.State
+local History = ns.History
 local Demo = ns.Demo
 local Scan = ns.Scan
 
@@ -143,6 +145,151 @@ for _, tab in ipairs({ "buy", "sell", "owned", "bids" }) do
     check("demo " .. tab .. " rows", #rows > 0, #rows)
     check("demo " .. tab .. " fields", rows[1].name and rows[1].kind and rows[1].status, "missing fields")
 end
+
+ns.db = {
+    priceHistory = { version = 1, items = {} },
+}
+_G.GetRealmName = function()
+    return "TestRealm"
+end
+local fakeNow = 1700000000
+History.clock = function()
+    return fakeNow
+end
+
+local commodityKey = {
+    itemID = 2770,
+    itemLevel = 0,
+    itemSuffix = 0,
+    battlePetSpeciesID = 0,
+}
+eq("history commodity key", History:KeyFor(2770, commodityKey), "TestRealm|2770")
+eq(
+    "history item variant key",
+    History:KeyFor(2771, { itemID = 2771, itemLevel = 32, itemSuffix = 1, battlePetSpeciesID = 0 }),
+    "TestRealm|2771:32:1:0"
+)
+eq("history rejects invalid item", History:KeyFor(0, nil), nil)
+
+local commodityRows = {
+    { price = 1200, qty = 20 },
+    { price = 1000, qty = 10 },
+    { price = 1100, qty = 30 },
+}
+History:RecordView(2770, commodityKey, commodityRows, true, "Copper Ore")
+local record = History:GetRecord(2770, commodityKey)
+check("history view recorded", record ~= nil and #record.samples == 1, record and #record.samples)
+eq("history view min price", record.samples[1].min, 1000)
+eq("history weighted market", record.samples[1].market, 1100)
+eq("history view qty", record.samples[1].qty, 60)
+eq("history view count", record.samples[1].count, 3)
+
+History:Record(2770, {
+    t = fakeNow + 120,
+    min = 1050,
+    market = 1080,
+    qty = 50,
+    count = 2,
+    src = "view",
+}, { itemKey = commodityKey })
+record = History:GetRecord(2770, commodityKey)
+eq("history coalesces close samples", #record.samples, 1)
+eq("history coalesce updates price", record.samples[1].market, 1080)
+
+fakeNow = fakeNow + 3600
+History:Record(2770, {
+    t = fakeNow,
+    min = 1300,
+    market = 1350,
+    qty = 40,
+    count = 4,
+    src = "scan",
+}, { itemKey = commodityKey })
+record = History:GetRecord(2770, commodityKey)
+eq("history adds sample after coalesce window", #record.samples, 2)
+
+summary = History:Summarize(2770, commodityKey)
+check("history summary exists", summary ~= nil and summary.count == 2, summary and summary.count)
+eq("history summary current", summary.current, 1350)
+eq("history summary first", summary.first, 1080)
+eq("history summary min", summary.min, 1080)
+eq("history summary max", summary.max, 1350)
+eq("history summary average", summary.average, 1215)
+eq("history summary median", summary.median, 1215)
+eq("history summary rising", summary.trend, "rising")
+check("history summary positive change", summary.changePct > 20, summary.changePct)
+check("history summary volatility", summary.volatility > 0 and summary.volatility < 15, summary.volatility)
+check("history summary ema", summary.ema ~= nil and summary.ema > 1100 and summary.ema <= 1350, summary.ema)
+
+local keyByID = History:FindRecord(2770, nil)
+eq("history fallback finds variant by item id", keyByID, "TestRealm|2770")
+
+local noHistory = History:Summarize(2771, nil)
+eq("history empty summary", noHistory, nil)
+
+local fallingSamples = {
+    { t = 1000, min = 100, market = 500, src = "scan" },
+    { t = 2000, min = 100, market = 400, src = "scan" },
+    { t = 3000, min = 100, market = 300, src = "scan" },
+}
+local falling = History:SummarizeSamples(fallingSamples, {
+    windowSeconds = 0,
+    now = 4000,
+})
+eq("history falling trend", falling.trend, "falling")
+check("history falling pct", falling.changePct < 0, falling.changePct)
+eq("history falling previous pct", falling.prevPct, -25)
+
+local flat = History:SummarizeSamples({
+    { t = 1000, min = 500, market = 500 },
+    { t = 2000, min = 500, market = 500 },
+}, { windowSeconds = 0, now = 3000 })
+eq("history flat trend", flat.trend, "stable")
+
+local single = History:SummarizeSamples({
+    { t = 1000, min = 500, market = 500 },
+}, { windowSeconds = 0, now = 3000 })
+eq("history single sample trend", single.trend, "stable")
+eq("history single sample median", single.median, 500)
+
+local demoRow = Demo.GetRows("buy")[1]
+local demoHistory = Demo.GetHistory(demoRow)
+check("demo history samples", type(demoHistory) == "table" and #demoHistory >= 5, type(demoHistory))
+local demoSummary = History:SummarizeSamples(demoHistory, {
+    windowSeconds = 0,
+    now = History:Now(),
+})
+check("demo history summarizes", demoSummary ~= nil and demoSummary.count >= 5, demoSummary and demoSummary.count)
+
+_G.Auctionator = {
+    API = {
+        v1 = {
+            GetAuctionPriceByItemID = function(itemID)
+                if itemID == 2770 then
+                    return 1450
+                end
+                return nil
+            end,
+        },
+    },
+}
+fakeNow = fakeNow + 3600
+local scanCount = History:RecordScan()
+eq("history scan records tracked item", scanCount, 1)
+record = History:GetRecord(2770, commodityKey)
+eq("history scan adds sample", #record.samples, 3)
+eq("history scan latest price", record.samples[3].market, 1450)
+eq("history scan source", record.samples[3].src, "scan")
+_G.Auctionator = nil
+
+eq("history clear removes item", History:Clear(2770, commodityKey), true)
+eq("history count after clear", History:Count(), 0)
+History:Record(2770, { min = 1000, market = 1000, src = "view", name = "Copper Ore" }, { itemKey = commodityKey })
+History:Record(2771, { min = 2000, market = 2000, src = "view", name = "Test Item" })
+eq("history find by name", History:FindByName("Copper") ~= nil, true)
+eq("history clear all", History:ClearAll(), 2)
+eq("history count after clear all", History:Count(), 0)
+History.clock = nil
 
 local liveState = State.New()
 liveState.live = true

@@ -233,6 +233,24 @@ function Auction:Changed(reset)
     end
 end
 
+function Auction:RecordHistoryView()
+    if type(ns.History) ~= "table" or type(ns.History.RecordView) ~= "function" then
+        return
+    end
+    if self.mode ~= "detail" or not self.detail or #self.rows == 0 then
+        return
+    end
+    pcall(
+        ns.History.RecordView,
+        ns.History,
+        self.detail.itemID,
+        self.detail.itemKey,
+        self.rows,
+        self.detail.isCommodity,
+        self.detail.name
+    )
+end
+
 function Auction:Touch()
     if ns.UI and ns.UI:IsShown() and ns.UI.UpdateStatus then
         ns.UI:UpdateStatus()
@@ -1537,6 +1555,9 @@ function Auction:OnEvent(event, ...)
         self:ClearPending()
         self.lastError = nil
         self:BuildRows()
+        if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+            self:RecordHistoryView()
+        end
         self:Changed(event == "COMMODITY_SEARCH_RESULTS_UPDATED")
         if #self.rows == 0 then
             self:Notify("No commodity lots found.")
@@ -1558,6 +1579,9 @@ function Auction:OnEvent(event, ...)
         self:ClearPending()
         self.lastError = nil
         self:BuildRows()
+        if event == "ITEM_SEARCH_RESULTS_UPDATED" then
+            self:RecordHistoryView()
+        end
         self:Changed(event == "ITEM_SEARCH_RESULTS_UPDATED")
         if #self.rows == 0 then
             self:Notify("No item lots found.")

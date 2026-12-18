@@ -717,6 +717,7 @@ local files = {
     "Util/Money.lua",
     "Util/Keys.lua",
     "State.lua",
+    "History.lua",
     "Demo.lua",
     "Auction.lua",
     "Sell.lua",
@@ -727,6 +728,7 @@ local files = {
     "UI/Confirm.lua",
     "UI/SellForm.lua",
     "UI/ThemePicker.lua",
+    "UI/History.lua",
     "UI/Frame.lua",
     "Keymap.lua",
     "Commands.lua",
@@ -746,7 +748,9 @@ ns.db = {
     theme = "midnight",
     customThemes = {},
     buyQuantityAtPrice = true,
+    themeGags = true,
     history = { cmd = {}, search = {} },
+    priceHistory = { version = 1, items = {} },
     ui = {},
 }
 ns.charDB = {}
@@ -769,6 +773,11 @@ check("demo shown", ns.UI:IsShown())
 check("demo rows", ns.UI.state:GetRowCount() > 10, ns.UI.state:GetRowCount())
 check("focus captured", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
 check("rows rendered", #ns.UI.list.rowFrames > 0, #ns.UI.list.rowFrames)
+check(
+    "demo detail shows history summary",
+    type(ns.UI.detail:GetText()) == "string" and ns.UI.detail:GetText():find("hist ", 1, true) ~= nil,
+    ns.UI.detail:GetText()
+)
 
 local catcher = ns.UI.catcher
 local keyDown = catcher.__scripts.OnKeyDown
@@ -1080,6 +1089,31 @@ ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
 check("commodity rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 check("commodity view", ns.UI.state.rows[1].view == "commodity", ns.UI.state.rows[1].view)
 check("commodity qty", ns.UI.state.rows[1].qty == 20, ns.UI.state.rows[1].qty)
+check(
+    "commodity detail records price history",
+    ns.History:GetRecord(2770, ns.Auction.detail.itemKey) ~= nil
+        and #ns.History:GetRecord(2770, ns.Auction.detail.itemKey).samples == 1,
+    ns.History:Count()
+)
+check(
+    "detail shows inline price history",
+    type(ns.UI.detail:GetText()) == "string" and ns.UI.detail:GetText():find("hist ", 1, true) ~= nil,
+    ns.UI.detail:GetText()
+)
+ns.Commands:Run("history")
+check("history panel opens", ns.UI.historyPanel:IsShown())
+check("history mode active", ns.UI.state.mode == "HISTORY", ns.UI.state.mode)
+check(
+    "history panel summary rendered",
+    type(ns.UI.historyPanel.summaryLine1:GetText()) == "string"
+        and ns.UI.historyPanel.summaryLine1:GetText():find("Samples", 1, true) ~= nil,
+    ns.UI.historyPanel.summaryLine1:GetText()
+)
+ns.UI.historyPanel:Key("Esc")
+check("history panel closes", not ns.UI.historyPanel:IsShown() and ns.UI.state.mode == "NORMAL", ns.UI.state.mode)
+ns.Commands:Run("history 2770")
+check("history by item id opens", ns.UI.historyPanel:IsShown())
+ns.UI.historyPanel:Key("Esc")
 local commodityRowFrame
 for _, rowFrame in ipairs(ns.UI.list.rowFrames) do
     if rowFrame.dataIndex == 2 then
@@ -2121,6 +2155,30 @@ check(
         and themeNames:find("gruvbox-dark", 1, true) ~= nil
         and themeNames:find("tokyo-night", 1, true) ~= nil
         and themeNames:find("rose-pine", 1, true) ~= nil
+        and themeNames:find("stormwind", 1, true) ~= nil
+        and themeNames:find("orgrimmar", 1, true) ~= nil
+        and themeNames:find("moonglade", 1, true) ~= nil
+        and themeNames:find("icecrown", 1, true) ~= nil
+        and themeNames:find("fel", 1, true) ~= nil
+        and themeNames:find("molten-core", 1, true) ~= nil
+        and themeNames:find("flash-bang", 1, true) ~= nil
+        and themeNames:find("sap", 1, true) ~= nil
+        and themeNames:find("literally-me", 1, true) ~= nil
+        and themeNames:find("kenergy", 1, true) ~= nil
+        and themeNames:find("blade-runner-2049", 1, true) ~= nil
+        and themeNames:find("duskwood", 1, true) ~= nil
+        and themeNames:find("ironforge", 1, true) ~= nil
+        and themeNames:find("thunder-bluff", 1, true) ~= nil
+        and themeNames:find("zandalar", 1, true) ~= nil
+        and themeNames:find("elwynn", 1, true) ~= nil
+        and themeNames:find("dalaran", 1, true) ~= nil
+        and themeNames:find("blackrock-spire", 1, true) ~= nil
+        and themeNames:find("ungoro", 1, true) ~= nil
+        and themeNames:find("murloc", 1, true) ~= nil
+        and themeNames:find("hearthstone-inn", 1, true) ~= nil
+        and themeNames:find("kanagawa", 1, true) ~= nil
+        and themeNames:find("everforest", 1, true) ~= nil
+        and themeNames:find("solarized-light", 1, true) ~= nil
         and themeNames:find("capuchin", 1, true) == nil,
     themeNames
 )
@@ -2144,6 +2202,110 @@ check(
         and roseQuality[2][2] > roseQuality[2][1]
         and roseQuality[2][2] > roseQuality[2][3],
     roseQuality and roseQuality[2] and roseQuality[2][2]
+)
+local NEW_THEME_NAMES = {
+    "stormwind",
+    "orgrimmar",
+    "moonglade",
+    "icecrown",
+    "fel",
+    "molten-core",
+    "flash-bang",
+    "sap",
+    "literally-me",
+    "kenergy",
+    "blade-runner-2049",
+    "duskwood",
+    "ironforge",
+    "thunder-bluff",
+    "zandalar",
+    "elwynn",
+    "dalaran",
+    "blackrock-spire",
+    "ungoro",
+    "murloc",
+    "hearthstone-inn",
+    "kanagawa",
+    "everforest",
+    "solarized-light",
+}
+local function themeLuminance(color)
+    local function channel(value)
+        if value <= 0.03928 then
+            return value / 12.92
+        end
+        return ((value + 0.055) / 1.055) ^ 2.4
+    end
+    return (0.2126 * channel(color[1])) + (0.7152 * channel(color[2])) + (0.0722 * channel(color[3]))
+end
+local function themeContrast(foreground, background)
+    local first, second = themeLuminance(foreground), themeLuminance(background)
+    if first < second then
+        first, second = second, first
+    end
+    return (first + 0.05) / (second + 0.05)
+end
+local function themeComposite(foreground, background)
+    local alpha = foreground[4] or 1
+    return {
+        (foreground[1] * alpha) + (background[1] * (1 - alpha)),
+        (foreground[2] * alpha) + (background[2] * (1 - alpha)),
+        (foreground[3] * alpha) + (background[3] * (1 - alpha)),
+        1,
+    }
+end
+for _, themeName in ipairs(NEW_THEME_NAMES) do
+    local palette = ns.Theme:GetPalette(themeName)
+    check("new theme exists " .. themeName, palette ~= nil and ns.Theme:GetDisplayName(themeName) ~= themeName)
+    check(
+        "new theme readable text " .. themeName,
+        themeContrast(palette.text, palette.panelBg) >= 4.5
+            and themeContrast(palette.dim, palette.panelBg) >= 4.5
+            and themeContrast(palette.gold, palette.titleBg) >= 4.5,
+        themeName
+    )
+    check(
+        "new theme readable selection " .. themeName,
+        themeContrast(palette.selectedText, themeComposite(palette.cursorFill, palette.rowStripe2)) >= 4.5,
+        themeName
+    )
+    if palette.quality then
+        for quality = 0, 7 do
+            check(
+                "new theme quality complete " .. themeName .. " " .. quality,
+                palette.quality[quality] ~= nil and themeContrast(palette.quality[quality], palette.panelBg) >= 4.0
+            )
+        end
+    end
+end
+check(
+    "theme display names with spaces resolve",
+    ns.Theme:IsValid("Flash Bang")
+        and ns.Theme:IsValid("Molten Core")
+        and ns.Theme:IsValid("Literally Me")
+        and ns.Theme:IsValid("Blade Runner 2049")
+        and ns.Theme:IsValid("Thunder Bluff")
+        and ns.Theme:IsValid("Blackrock Spire")
+        and ns.Theme:IsValid("Un'Goro Crater")
+        and ns.Theme:IsValid("Hearthstone Inn")
+        and ns.Theme:IsValid("Solarized Light")
+)
+check(
+    "theme aliases resolve",
+    ns.Theme:IsValid("flashbang")
+        and ns.Theme:IsValid("gosling")
+        and ns.Theme:IsValid("drive")
+        and ns.Theme:IsValid("ken")
+        and ns.Theme:IsValid("barbie")
+        and ns.Theme:IsValid("br2049")
+        and ns.Theme:IsValid("blackrock")
+        and ns.Theme:IsValid("ungoro-crater")
+        and ns.Theme:IsValid("un'goro")
+        and ns.Theme:IsValid("crater")
+        and ns.Theme:IsValid("hearthstone")
+        and ns.Theme:IsValid("inn")
+        and ns.Theme:IsValid("solarized")
+        and ns.Theme:IsValid("sol-light")
 )
 local midnightBg = ns.Theme:Current().bg[1]
 ns.Commands:Run("theme espresso")
@@ -2195,6 +2357,119 @@ check("tokyo night theme applied", ns.Theme:Name() == "tokyo-night" and ns.Theme
 ns.Commands:Run("theme rose-pine")
 check("rose pine theme applied", ns.Theme:Name() == "rose-pine" and ns.Theme:Current().bg[1] < 0.5)
 
+for _, themeName in ipairs(NEW_THEME_NAMES) do
+    ns.Commands:Run("theme " .. themeName)
+    check("new theme applies " .. themeName, ns.Theme:Name() == themeName and ns.db.theme == themeName)
+end
+ns.Commands:Run("theme flash bang")
+check(
+    "flash bang display name applies",
+    ns.Theme:Name() == "flash-bang" and ns.db.theme == "flash-bang",
+    ns.Theme:Name()
+)
+check(
+    "flash bang command fires gag",
+    ns.UI.themeGag ~= nil and ns.UI.themeGag.kind == "flash" and ns.UI.themeEffects.flash.__shown,
+    ns.UI.themeGag and ns.UI.themeGag.kind
+)
+local flashPeak = ns.UI.themeGag.peak
+ns.UI:OnUpdate(0.14)
+check(
+    "flash bang gag fades",
+    ns.UI.themeGag ~= nil and ns.UI.themeEffects.flash.__color[4] < flashPeak,
+    ns.UI.themeEffects.flash.__color[4]
+)
+ns.UI:OnUpdate(0.2)
+check("flash bang gag clears", ns.UI.themeGag == nil and not ns.UI.themeEffects.flash.__shown)
+
+ns.Commands:Run("theme sap")
+check(
+    "sap applies with gag",
+    ns.Theme:Name() == "sap" and ns.UI.themeGag ~= nil and ns.UI.themeGag.kind == "sap",
+    ns.UI.themeGag and ns.UI.themeGag.kind
+)
+ns.UI:OnUpdate(0.2)
+check(
+    "sap gag drifts without hijacking status",
+    ns.UI.themeGag ~= nil
+        and ns.UI.themeEffects.zzz[1].__shown
+        and ns.UI.messageText == "theme = sap"
+        and not ns.UI.themePicker:IsShown(),
+    ns.UI.messageText
+)
+ns.UI:OnUpdate(2)
+check("sap gag clears", ns.UI.themeGag == nil and not ns.UI.themeEffects.zzz[1].__shown)
+
+ns.Commands:Run("theme murloc")
+check(
+    "murloc applies with bubble gag",
+    ns.Theme:Name() == "murloc" and ns.UI.themeGag ~= nil and ns.UI.themeGag.kind == "murloc",
+    ns.UI.themeGag and ns.UI.themeGag.kind
+)
+ns.UI:OnUpdate(0.35)
+check(
+    "murloc bubbles rise without hijacking status",
+    ns.UI.themeGag ~= nil and ns.UI.themeEffects.bubbles[2].__shown and ns.UI.messageText == "theme = murloc",
+    ns.UI.messageText
+)
+ns.UI:OnUpdate(2)
+check("murloc gag clears", ns.UI.themeGag == nil and not ns.UI.themeEffects.bubbles[2].__shown)
+
+ns.Commands:Run("theme hearthstone-inn")
+check(
+    "hearthstone inn is static",
+    ns.Theme:Name() == "hearthstone-inn" and ns.UI.themeGag == nil and ns.UI.messageText == "theme = hearthstone-inn",
+    ns.UI.themeGag and ns.UI.themeGag.kind
+)
+ns.Commands:Run("theme thunder bluff")
+check("thunder bluff display name applies", ns.Theme:Name() == "thunder-bluff", ns.Theme:Name())
+ns.Commands:Run("theme un'goro crater")
+check("un'goro display name applies", ns.Theme:Name() == "ungoro", ns.Theme:Name())
+ns.Commands:Run("theme solarized")
+check("solarized alias applies", ns.Theme:Name() == "solarized-light", ns.Theme:Name())
+
+ns.Commands:Run("theme midnight")
+ns.Commands:Run("theme")
+local flashIndex
+for index, themeName in ipairs(ns.Theme:GetNames()) do
+    if themeName == "flash-bang" then
+        flashIndex = index
+        break
+    end
+end
+local serialBeforePreview = ns.UI.themeGagSerial
+ns.UI.themePicker:Select(flashIndex)
+check(
+    "theme preview stays silent",
+    ns.Theme:Name() == "flash-bang" and ns.UI.themeGag == nil and ns.UI.themeGagSerial == serialBeforePreview,
+    tostring(ns.Theme:Name()) .. "/" .. tostring(ns.UI.themeGagSerial)
+)
+ns.UI.themePicker:Apply()
+check(
+    "theme picker commit fires gag once",
+    ns.UI.themeGag ~= nil and ns.UI.themeGag.kind == "flash" and ns.UI.themeGagSerial == serialBeforePreview + 1,
+    ns.UI.themeGag and ns.UI.themeGag.kind
+)
+ns.UI:OnUpdate(1)
+
+ns.Commands:Run("set gags=off")
+check("gags off setting", ns.db.themeGags == false and ns.UI.messageText == "gags = off", ns.UI.messageText)
+local serialWithGagsOff = ns.UI.themeGagSerial
+ns.Commands:Run("theme murloc")
+check(
+    "gags off suppresses murloc effects",
+    ns.Theme:Name() == "murloc" and ns.UI.themeGag == nil and ns.UI.themeGagSerial == serialWithGagsOff,
+    ns.UI.themeGag and ns.UI.themeGag.kind
+)
+ns.Commands:Run("theme flash-bang")
+check(
+    "gags off suppresses effects",
+    ns.Theme:Name() == "flash-bang" and ns.UI.themeGag == nil and ns.UI.themeGagSerial == serialWithGagsOff,
+    ns.UI.themeGag and ns.UI.themeGag.kind
+)
+ns.Commands:Run("set gags=on")
+check("gags on setting", ns.db.themeGags == true and ns.UI.messageText == "gags = on", ns.UI.messageText)
+
 ns.Commands:Run("theme midnight")
 check("theme restored to midnight", ns.Theme:Name() == "midnight" and ns.db.theme == "midnight")
 ns.Commands:Run("theme")
@@ -2207,14 +2482,14 @@ ns.UI.themePicker:Key("G")
 check("theme picker G selects last", ns.UI.themePicker.selected == #ns.Theme:GetNames())
 check(
     "highlighting theme switches live",
-    ns.UI.themePicker:IsShown() and ns.Theme:Name() == "rose-pine" and ns.db.theme == "rose-pine",
+    ns.UI.themePicker:IsShown() and ns.Theme:Name() == "solarized-light" and ns.db.theme == "solarized-light",
     ns.Theme:Name()
 )
 check("theme picker renders window", #ns.UI.themePicker.names == #ns.Theme:GetNames())
 ns.UI.themePicker:Key("Enter")
 check(
     "theme picker applies selected",
-    not ns.UI.themePicker:IsShown() and ns.Theme:Name() == "rose-pine" and ns.db.theme == "rose-pine",
+    not ns.UI.themePicker:IsShown() and ns.Theme:Name() == "solarized-light" and ns.db.theme == "solarized-light",
     ns.Theme:Name()
 )
 ns.Commands:Run("theme")
@@ -2224,11 +2499,11 @@ check(
     ns.UI.themePicker.selected
 )
 ns.UI.themePicker:Key("k")
-check("theme picker k switches live", ns.UI.themePicker:IsShown() and ns.Theme:Name() == "tokyo-night", ns.Theme:Name())
+check("theme picker k switches live", ns.UI.themePicker:IsShown() and ns.Theme:Name() == "everforest", ns.Theme:Name())
 ns.UI.themePicker:Key("Esc")
 check(
     "theme picker escape leaves highlighted theme",
-    not ns.UI.themePicker:IsShown() and ns.UI.state.mode == "NORMAL" and ns.Theme:Name() == "tokyo-night",
+    not ns.UI.themePicker:IsShown() and ns.UI.state.mode == "NORMAL" and ns.Theme:Name() == "everforest",
     ns.Theme:Name()
 )
 ns.Commands:Run("theme midnight")

@@ -66,13 +66,26 @@ Type `?` in the window for the full keymap, or `:help`.
 - Each row shows the watched spec(s) it upgrades and the equipped item it replaces. Hold `Shift` to show the normal Blizzard item comparison for the selected or hovered upgrade.
 - Filter or sort by spec, and press `Enter` on an upgrade to search for that item in Buy. Scan from `/cu` first if the list is empty.
 
+### Price history
+
+- Viewing an item's live lots records a price sample (lowest, weighted/median market price, quantity, listing count); completed Auctionator scans also update tracked items.
+- Samples are coalesced, pruned by age and count, and stored per realm in `ActionHouseDB.priceHistory`.
+- The selected item's detail line shows a compact recent trend summary.
+- `:history` opens a panel for the selected item with a chart, current/previous change, low/high/average/median, trend direction, volatility, and recent samples.
+- `:history <itemID|name>` opens a tracked item; `:history clear [itemID|name]` removes recorded history.
+
 ### Interface
 
 - Item icons in every list row.
 - Search history with grey inline suggestions in the `/` prompt: `Tab` accepts, `Shift-Tab` restores the previous prefix.
 - Vim-style navigation and counts (`5j`, `gg`, `G`, `Ctrl-d`, `Ctrl-u`).
 - Visual mode for selecting rows with a distinct cursor accent bar/outline and tinted visual-range fill.
-- Thirteen built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
+- Thirty-seven built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
+- WoW-inspired themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, `molten-core`, `duskwood`, `ironforge`, `thunder-bluff`, `zandalar`, `elwynn`, `dalaran`, `blackrock-spire`, and `ungoro` (aliases `ungoro-crater`, `un'goro`, `un'goro-crater`, `crater`).
+- Joke themes: `flash-bang` (blinding light, still readable), `sap` (sleepy stealth green and sap yellow), `murloc` (tidepool teal with a bubble ripple gag), and `hearthstone-inn` (light tavern oak and Hearthstone blue; aliases `hearthstone`, `inn`, `hearth`). Flash Bang, Sap, and Murloc play a one-shot visual gag when selected deliberately with `:theme`, `:set theme=`, or the picker's Enter/click; hover and `j`/`k` previews stay quiet. Hearthstone Inn is static. Disable effects with `:set gags=off`.
+- Ryan Gosling-inspired themes: `literally-me` (night-drive noir; aliases `gosling`, `drive`), `kenergy` (candy pink and aqua; aliases `ken`, `barbie`), and `blade-runner-2049` (smog amber and teal; aliases `blade-runner`, `2049`, `br2049`).
+- Editor palettes: `kanagawa`, `everforest`, and `solarized-light` (aliases `solarized`, `sol-light`).
+- Theme commands accept display names and spaces: `:theme flash bang`, `:theme molten core`, `:theme thunder bluff`, `:theme un'goro crater`, and `:theme literally me` all work.
 - `:theme` opens a scrollable modal theme picker with theme swatches, live switching as you highlight, keyboard/mouse support, and custom theme creation/editing.
 - Custom themes: `:theme create <name> [from <base>]`, `:theme set <name> <slot> <#rrggbb[aa]>`, `:theme delete <name>`, and `:theme slots`. Custom themes are saved in `ActionHouseDB.customThemes` and appear in the picker.
 - Command-line history: the `:` prompt previews recent matching commands as grey inline text; `Tab` accepts/completes and `Shift-Tab` restores the previous prefix.
@@ -130,7 +143,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:cancel` | cancel the selected owned auction |
 | `:price` | refill the sell form price |
 | `:favorites` / `:fav` | search favorite items |
-| `:theme [name]` | open the theme picker, or switch directly to a named theme |
+| `:theme [name]` | open the theme picker, or switch directly to a named theme (spaces and aliases accepted) |
 | `:theme create <name> [from <base>]` | create a custom theme copied from a base theme |
 | `:theme set <name> <slot> <#hex>` | set a custom theme color |
 | `:theme delete <name>` | delete a custom theme |
@@ -139,6 +152,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:refresh` | refresh the current view |
 | `:more` | load more buy results |
 | `:scan [incremental\|replicate\|status]` | start an Auctionator scan (when installed) |
+| `:history [itemID\|name\|clear]` | show recorded price history and trend for the selected or named item |
 | `:upgrades` | Cheap Upgrades suggestions (when installed) |
 | `:tab <name>` | switch tab |
 | `:b` / `:blizzard` | return to Blizzard's auction house |
@@ -153,9 +167,10 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 :set confirm=always|off   ask y/n before buy, bid, and cancel
 :set scrolloff=0-20       rows kept above and below the cursor
 :set buyqty=on|off        prefill commodity buy qty with available at selected price (default on)
-:set theme=<name>         midnight | parchment | highcontrast | nord | espresso | catppuccin-*
+:set gags=on|off          one-shot Flash Bang, Sap, and Murloc effects (default on)
+:set theme=<name>         switch theme, including WoW, joke, Gosling, and custom themes
 :theme                    open the theme picker
-:theme <name>             switch theme directly
+:theme <name>             switch theme directly; aliases such as gosling and drive work
 ```
 
 `confirm=threshold` is accepted but currently behaves like `always`.

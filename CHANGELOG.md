@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Add price history tracking: live item detail views and completed Auctionator scans record per-item samples in `ActionHouseDB.priceHistory`; the item detail line shows a trend summary and `:history [itemID|name|clear]` opens a chart/statistics panel.
+- Add six WoW-inspired built-in themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, and `molten-core`.
+- Add joke themes `flash-bang` and `sap`, with one-shot visual gags on deliberate selection, plus `:set gags=on|off` to disable them.
+- Add Ryan Gosling-inspired themes `literally-me` (`gosling`, `drive`), `kenergy` (`ken`, `barbie`), and `blade-runner-2049` (`blade-runner`, `2049`, `br2049`).
+- Accept display names, spaces, and aliases in theme commands, such as `:theme flash bang`, `:theme molten core`, and `:theme literally me`.
+- Add eight more WoW-inspired themes: `duskwood`, `ironforge`, `thunder-bluff`, `zandalar`, `elwynn`, `dalaran`, `blackrock-spire`, and `ungoro`.
+- Add joke themes `murloc` (with a one-shot bubble ripple gag) and `hearthstone-inn`, plus editor palettes `kanagawa`, `everforest`, and `solarized-light`.
+
 ## 0.8.11
 
 - Fix Bids tab querying by passing the required `auctionIDs` table to `C_AuctionHouse.QueryBids`, eliminating the persistent `Bids query failed: bad argument #2` error.

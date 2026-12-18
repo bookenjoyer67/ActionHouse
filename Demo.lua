@@ -99,3 +99,40 @@ function Demo.GetRows(tab)
     end
     return result
 end
+
+function Demo.GetHistory(item)
+    item = item or {}
+    local base = tonumber(item.price) or 0
+    if base <= 0 then
+        base = tonumber(item.buyout) or 0
+    end
+    if base <= 0 then
+        base = 10000
+    end
+    local seed = tonumber(item.id) or 1
+    local name = tostring(item.name or "Demo")
+    for index = 1, #name do
+        seed = (seed * 33 + name:byte(index)) % 9973
+    end
+    local timeFn = rawget(_G, "time")
+    local now = type(timeFn) == "function" and timeFn() or 0
+    local samples = {}
+    local total = 8
+    local drift = ((seed % 7) - 3) / 100
+    for index = 1, total do
+        local ageDays = total - index
+        local wave = math.sin((index + seed % 5) * 0.9) * 0.06
+        local price = math.max(1, math.floor(base * (1 + drift * ageDays * -0.25 + wave)))
+        local qty = 10 + ((seed + index * 13) % 60)
+        local count = 2 + ((seed + index * 7) % 10)
+        samples[index] = {
+            t = now - (ageDays * 86400) - ((seed % 4) * 3600),
+            min = math.max(1, math.floor(price * 0.96)),
+            market = price,
+            qty = qty,
+            count = count,
+            src = index % 3 == 0 and "scan" or "view",
+        }
+    end
+    return samples
+end

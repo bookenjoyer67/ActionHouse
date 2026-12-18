@@ -83,6 +83,10 @@ function Keymap:OnKey(token, raw)
         return ui.themePicker:Key(token)
     end
 
+    if state.mode == "HISTORY" then
+        return ui.historyPanel:Key(token)
+    end
+
     if token == "" then
         return true
     end
