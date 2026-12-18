@@ -79,6 +79,10 @@ function Keymap:OnKey(token, raw)
         return ui.sellForm:Key(token)
     end
 
+    if state.mode == "THEME" then
+        return ui.themePicker:Key(token)
+    end
+
     if token == "" then
         return true
     end
@@ -113,6 +117,7 @@ function Keymap:OnKey(token, raw)
         return true
     end
 
+    local explicitCount = state.count ~= "" and tonumber(state.count) or nil
     local count = state:TakeCount()
     local visible = ui:GetRowsVisible()
 
@@ -192,16 +197,12 @@ function Keymap:OnKey(token, raw)
     elseif token == "*" or token == "#" then
         ui:SearchSelected()
         return true
-    elseif token == "v" then
+    elseif token == "v" or token == "V" then
         if state.mode == "VISUAL" then
             state:StopVisual()
         else
             state:StartVisual()
         end
-        refresh()
-        return true
-    elseif token == "V" then
-        state:SelectAllVisible()
         refresh()
         return true
     elseif token == "n" or token == "N" then
@@ -222,6 +223,21 @@ function Keymap:OnKey(token, raw)
         return true
     elseif token == "Enter" or token == "o" then
         if state.mode == "VISUAL" then
+            if state.tab == "buy" then
+                if state.demo then
+                    ui:DemoVisualAction("buy")
+                else
+                    ui:PrimaryAction("buyout")
+                end
+                return true
+            elseif state.tab == "sell" then
+                if state.demo then
+                    ui:DemoVisualAction("post")
+                else
+                    ui:PrimaryAction("post", count)
+                end
+                return true
+            end
             message("Leave visual mode before buying or opening a row.")
             return true
         end
@@ -229,6 +245,14 @@ function Keymap:OnKey(token, raw)
         return true
     elseif token == "b" then
         if state.mode == "VISUAL" then
+            if state.tab == "buy" then
+                if state.demo then
+                    ui:DemoVisualAction("buy")
+                else
+                    ui:PrimaryAction("buyout")
+                end
+                return true
+            end
             message("Buying is single-target only. Esc leaves visual mode.")
             return true
         end
@@ -240,6 +264,14 @@ function Keymap:OnKey(token, raw)
         return true
     elseif token == "B" then
         if state.mode == "VISUAL" then
+            if state.tab == "buy" then
+                if state.demo then
+                    ui:DemoVisualAction("buy")
+                else
+                    ui:PrimaryAction("buyout")
+                end
+                return true
+            end
             message("Buying is single-target only. Esc leaves visual mode.")
             return true
         end
@@ -251,7 +283,30 @@ function Keymap:OnKey(token, raw)
                 ui:DemoAction("buyout", count)
             end
         else
-            ui:PrimaryAction("buyout", count)
+            ui:PrimaryAction("buyout", explicitCount)
+        end
+        return true
+    elseif token == "f" then
+        if state.demo then
+            message("Favorites are unavailable in demo mode.")
+            return true
+        end
+        if state.mode == "VISUAL" then
+            message("Leave visual mode to toggle a favorite.")
+            return true
+        end
+        if state.tab ~= "buy" and state.tab ~= "upgrades" then
+            message("Select an item in Buy or Upgrades to favorite it.")
+            return true
+        end
+        local row = state:GetSelected()
+        if not row then
+            message("No row selected.")
+            return true
+        end
+        if ns.Auction and ns.Auction.ToggleFavorite then
+            ns.Auction:ToggleFavorite(row)
+            refresh()
         end
         return true
     elseif token == "p" then

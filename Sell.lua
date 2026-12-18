@@ -151,8 +151,16 @@ function Sell:Init()
     self.form = nil
     self.posting = false
     self.postForm = nil
+    self.postJob = nil
     self.lastError = nil
     self.bagRefreshToken = 0
+
+    if ns.Throttle then
+        ns.Throttle:Init()
+        ns.Throttle:Register("sell", function(kind)
+            self:OnThrottleEvent(kind)
+        end)
+    end
 
     self.frame = CreateFrame("Frame")
     self.frame:SetScript("OnEvent", function(_, event, ...)
@@ -162,6 +170,7 @@ function Sell:Init()
         "BAG_UPDATE_DELAYED",
         "ITEM_LOCK_CHANGED",
         "AUCTION_HOUSE_AUCTION_CREATED",
+        "AUCTION_MULTISELL_START",
         "AUCTION_MULTISELL_FAILURE",
         "AUCTION_MULTISELL_UPDATE",
         "COMMODITY_SEARCH_RESULTS_UPDATED",
@@ -395,17 +404,6 @@ function Sell:RequestPrice(form, isRetry)
     end
 
     local auction = ns.Auction
-    if not auction or type(auction.CanQuery) ~= "function" then
-        return false
-    end
-    local ok = auction:CanQuery(true)
-    if not ok then
-        local stuck = auction.IsThrottleStuck and auction:IsThrottleStuck()
-        if not isRetry and not stuck then
-            self:SchedulePriceRetry(form)
-        end
-        return false
-    end
 
     local sorts
     if form.commodity then
@@ -430,7 +428,7 @@ function Sell:RequestPrice(form, isRetry)
         end
         return false
     end
-    if auction.RecordDirectSearch then
+    if auction and auction.RecordDirectSearch then
         auction:RecordDirectSearch()
     end
 
@@ -438,15 +436,63 @@ function Sell:RequestPrice(form, isRetry)
     form.priceQuerySeq = token
     form.priceQueryToken = token
     form.priceLookup = "searching"
+    if ns.Throttle and ns.Throttle:IsQueued() then
+        form.priceQueryWaitingForSent = token
+    else
+        form.priceQueryWaitingForSent = nil
+        self:ArmPriceTimeout(form, token)
+    end
+    return true
+end
+
+function Sell:ArmPriceTimeout(form, token)
     C_Timer.After(PRICE_QUERY_TIMEOUT, function()
         if self.form ~= form or form.priceQueryToken ~= token then
             return
         end
         form.priceQueryToken = nil
+        form.priceQueryWaitingForSent = nil
         form.priceLookup = "timeout"
         self:RenderForm()
     end)
-    return true
+end
+
+function Sell:OnThrottleEvent(kind)
+    if kind == "sent" then
+        local job = self.postJob
+        if self.posting and job and job.waitingForSend then
+            job.waitingForSend = nil
+            if job.phase == "queued" then
+                job.phase = job.confirmationRequired and "confirming" or "sending"
+            end
+            self:ArmPostTimeout(job, job.confirmationRequired and 30 or 10)
+            self:RenderForm()
+        end
+        local form = self.form
+        if form and form.priceQueryWaitingForSent and form.priceQueryToken == form.priceQueryWaitingForSent then
+            form.priceQueryWaitingForSent = nil
+            self:ArmPriceTimeout(form, form.priceQueryToken)
+        end
+    elseif kind == "queued" then
+        local job = self.postJob
+        if self.posting and job then
+            job.phase = "queued"
+            job.waitingForSend = true
+            self:RenderForm()
+        end
+    elseif kind == "dropped" then
+        local job = self.postJob
+        if self.posting and job then
+            self:FailPostJob(job, "Auction house dropped the post; try again.")
+        end
+        local form = self.form
+        if form and form.priceQueryWaitingForSent then
+            form.priceQueryWaitingForSent = nil
+            form.priceQueryToken = nil
+            form.priceLookup = "failed"
+            self:RenderForm()
+        end
+    end
 end
 
 function Sell:IsPriceQueryPending()
@@ -490,6 +536,7 @@ function Sell:HandleCommodityPrice(itemID)
     end
 
     form.priceQueryToken = nil
+    form.priceQueryWaitingForSent = nil
     if form.priceTouched then
         form.priceLookup = "done"
         return
@@ -552,6 +599,7 @@ function Sell:HandleItemPrice(itemKey)
     end
 
     form.priceQueryToken = nil
+    form.priceQueryWaitingForSent = nil
     if form.priceTouched then
         form.priceLookup = "done"
         return
@@ -625,6 +673,7 @@ function Sell:OnClose()
     self.lastError = nil
     self.posting = false
     self.postForm = nil
+    self.postJob = nil
     self:Changed(true)
 end
 
@@ -733,6 +782,62 @@ function Sell:GetField(form, key)
         end
     end
     return nil
+end
+
+function Sell:GetFormStacks(form)
+    if not form then
+        return {}
+    end
+    if form.stacks then
+        local quantityField = self:GetField(form, "quantity")
+        local remaining = quantityField and tonumber(quantityField.value) or 0
+        if remaining < 1 then
+            return {}
+        end
+        local allocated = {}
+        for _, stack in ipairs(form.stacks) do
+            if remaining <= 0 then
+                break
+            end
+            local capacity = tonumber(stack.available) or tonumber(stack.quantity) or 0
+            local quantity = math.min(capacity, remaining)
+            if quantity > 0 then
+                allocated[#allocated + 1] = {
+                    row = stack.row,
+                    location = stack.location,
+                    bag = stack.bag,
+                    slot = stack.slot,
+                    itemID = stack.itemID,
+                    quantity = quantity,
+                    available = capacity,
+                }
+                remaining = remaining - quantity
+            end
+        end
+        return allocated
+    end
+    local quantity = self:GetField(form, "quantity")
+    if not form.location or not quantity then
+        return {}
+    end
+    return {
+        {
+            row = form.row,
+            location = form.location,
+            bag = form.bag,
+            slot = form.slot,
+            quantity = quantity.value,
+            available = form.available,
+        },
+    }
+end
+
+function Sell:GetFormQuantity(form)
+    local total = 0
+    for _, stack in ipairs(self:GetFormStacks(form)) do
+        total = total + (tonumber(stack.quantity) or 0)
+    end
+    return total
 end
 
 function Sell:FieldDisplay(form, field)
@@ -855,9 +960,33 @@ function Sell:GetDeposit(form)
     if not form then
         return nil
     end
-    local quantityField = self:GetField(form, "quantity")
     local durationField = self:GetField(form, "duration")
-    if not quantityField or not durationField then
+    if not durationField then
+        return nil
+    end
+    local stacks = self:GetFormStacks(form)
+    if #stacks == 0 then
+        return nil
+    end
+    if form.stacks then
+        local total = 0
+        for _, stack in ipairs(stacks) do
+            local ok, value
+            if form.commodity then
+                ok, value = call("CalculateCommodityDeposit", form.itemID, durationField.value, stack.quantity)
+            else
+                ok, value = call("CalculateItemDeposit", stack.location, durationField.value, stack.quantity)
+            end
+            local deposit = ok and tonumber(value) or nil
+            if not deposit then
+                return nil
+            end
+            total = total + deposit
+        end
+        return total
+    end
+    local quantityField = self:GetField(form, "quantity")
+    if not quantityField then
         return nil
     end
     if form.commodity then
@@ -872,30 +1001,27 @@ function Sell:GetTotal(form)
     if not form then
         return 0
     end
-    local quantity = self:GetField(form, "quantity")
-    if not quantity then
-        return 0
-    end
+    local quantity = self:GetFormQuantity(form)
     if form.commodity then
         local unit = self:GetField(form, "unitPrice")
-        return (unit and unit.value or 0) * quantity.value
+        return (unit and unit.value or 0) * quantity
     end
     local buyout = self:GetField(form, "buyout")
     local bid = self:GetField(form, "bid")
     local unit = (buyout and buyout.value) or (bid and bid.value) or 0
-    return unit * quantity.value
+    return unit * quantity
 end
 
 function Sell:GetVendorWarning(form)
     if not form then
         return false
     end
-    local quantity = self:GetField(form, "quantity")
-    if not quantity then
+    local totalQuantity = self:GetFormQuantity(form)
+    if totalQuantity <= 0 then
         return false
     end
     local vendor = getVendorPrice(form.itemLink)
-    local vendorTotal = vendor and vendor * quantity.value or nil
+    local vendorTotal = vendor and vendor * totalQuantity or nil
     if not vendorTotal or vendorTotal <= 0 then
         return false
     end
@@ -903,14 +1029,20 @@ function Sell:GetVendorWarning(form)
     local proceeds = 0
     if form.commodity then
         local unit = self:GetField(form, "unitPrice")
-        proceeds = (unit and unit.value or 0) * quantity.value
+        proceeds = (unit and unit.value or 0) * totalQuantity
     else
         local buyout = self:GetField(form, "buyout")
         local bid = self:GetField(form, "bid")
+        local unit = 0
         if buyout and buyout.value > 0 then
-            proceeds = buyout.value
+            unit = buyout.value
         elseif bid then
-            proceeds = bid.value
+            unit = bid.value
+        end
+        if form.stacks then
+            proceeds = unit * #self:GetFormStacks(form)
+        else
+            proceeds = unit
         end
     end
     if proceeds <= 0 then
@@ -926,7 +1058,7 @@ function Sell:GetVendorWarning(form)
         string.format(
             "Vendor pays %s for %dx %s; the auction nets %s after the 5%% cut. List anyway?",
             ns.Money.Format(vendorTotal),
-            quantity.value,
+            totalQuantity,
             tostring(form.name),
             ns.Money.Format(net)
         )
@@ -956,22 +1088,37 @@ function Sell:Validate(form)
     if not form then
         return "No item selected."
     end
-    if not form.location or (form.location.IsValid and not form.location:IsValid()) then
-        return "That item is no longer in your bags."
+    local stacks = self:GetFormStacks(form)
+    if #stacks == 0 then
+        return "No item selected."
     end
-    if C_Item and type(C_Item.DoesItemExist) == "function" and not C_Item.DoesItemExist(form.location) then
-        return "That item is no longer in your bags."
+    for _, stack in ipairs(stacks) do
+        local location = stack.location
+        local quantity = tonumber(stack.quantity) or 0
+        if not location or (location.IsValid and not location:IsValid()) then
+            return "That item is no longer in your bags."
+        end
+        if C_Item and type(C_Item.DoesItemExist) == "function" and not C_Item.DoesItemExist(location) then
+            return "That item is no longer in your bags."
+        end
+        if quantity < 1 then
+            return "Quantity must be at least 1."
+        end
+        local availableOk, available = call("GetAvailablePostCount", location)
+        available = availableOk and tonumber(available) or stack.available
+        if available and quantity > available then
+            return "Quantity exceeds the available amount."
+        end
     end
-    local quantity = self:GetField(form, "quantity")
+    if form.stacks then
+        for _, stack in ipairs(stacks) do
+            local kind = commodityStatus(stack.location)
+            if not kind or (form.commodity and kind ~= "commodity") or (not form.commodity and kind ~= "item") then
+                return "One of the selected stacks can no longer be auctioned that way."
+            end
+        end
+    end
     local duration = self:GetField(form, "duration")
-    if not quantity or quantity.value < 1 then
-        return "Quantity must be at least 1."
-    end
-    local availableOk, available = call("GetAvailablePostCount", form.location)
-    available = availableOk and tonumber(available) or quantity.max
-    if available and quantity.value > available then
-        return "Quantity exceeds the available amount."
-    end
     if not duration or duration.value < 1 or duration.value > 3 then
         return "Invalid duration."
     end
@@ -985,13 +1132,6 @@ function Sell:Validate(form)
                 ns.Money.Format(deposit),
                 ns.Money.Format(money)
             )
-        end
-    end
-
-    if ns.Auction and type(ns.Auction.CheckThrottle) == "function" then
-        local throttleOk, throttleErr = ns.Auction:CheckThrottle()
-        if not throttleOk then
-            return throttleErr
         end
     end
 
@@ -1114,18 +1254,174 @@ function Sell:OpenForm(row)
     return true
 end
 
+function Sell:OpenBatchForm(rows)
+    if not self.active then
+        self:Notify("Open the auction house first.", true)
+        return false
+    end
+    if self.form then
+        self:Notify("A sell form is already open.", true)
+        return false
+    end
+    if self.posting then
+        self:Notify("A post is still pending; wait for it to finish.", true)
+        return false
+    end
+    if not rows or #rows == 0 then
+        self:Notify("No bag item selected.", true)
+        return false
+    end
+    if #rows == 1 then
+        return self:OpenForm(rows[1])
+    end
+
+    local firstRow = rows[1]
+    for _, row in ipairs(rows) do
+        if not row or not row.bag or not row.slot then
+            self:Notify("No bag item selected.", true)
+            return false
+        end
+        if row.itemID ~= firstRow.itemID or row.kind ~= firstRow.kind then
+            self:Notify("Select stacks of the same item to post together.", true)
+            return false
+        end
+        if firstRow.kind ~= "commodity" and row.itemLink ~= firstRow.itemLink then
+            self:Notify("Select stacks of the same item to post together.", true)
+            return false
+        end
+    end
+
+    local container = rawget(_G, "C_Container")
+    local stacks = {}
+    local totalQuantity = 0
+    local itemID = firstRow.itemID
+    local kind = firstRow.kind
+    local name, quality, link
+    for _, row in ipairs(rows) do
+        local location = self:GetBagLocation(row.bag, row.slot)
+        local validOk, valid = call("IsSellItemValid", location, false)
+        if not location or not validOk or not valid then
+            self:Notify("That item cannot be auctioned.", true)
+            self:RefreshBags()
+            return false
+        end
+
+        local infoOk, info = pcall(container.GetContainerItemInfo, row.bag, row.slot)
+        if not infoOk or type(info) ~= "table" then
+            self:Notify("That item is no longer in your bags.", true)
+            self:RefreshBags()
+            return false
+        end
+
+        local stackKind = commodityStatus(location)
+        if not stackKind or stackKind ~= kind then
+            self:Notify("One of the selected stacks can no longer be auctioned that way.", true)
+            return false
+        end
+
+        local postOk, available = call("GetAvailablePostCount", location)
+        available = postOk and tonumber(available) or 0
+        local stackCount = tonumber(info.stackCount) or 0
+        available = math.min(available, stackCount)
+        if available < 1 then
+            self:Notify("That item cannot be posted right now.", true)
+            return false
+        end
+
+        local itemName, itemQuality, itemLink = itemDetails(info.itemID, info.hyperlink)
+        name = name or itemName
+        quality = quality or itemQuality
+        link = link or itemLink
+        stacks[#stacks + 1] = {
+            row = row,
+            location = location,
+            bag = row.bag,
+            slot = row.slot,
+            itemID = info.itemID,
+            quantity = available,
+            available = available,
+        }
+        totalQuantity = totalQuantity + available
+    end
+
+    for _, stack in ipairs(stacks) do
+        if C_Item and type(C_Item.LockItem) == "function" then
+            pcall(C_Item.LockItem, stack.location)
+        end
+    end
+
+    local duration = tonumber(ns.charDB and ns.charDB.sellDuration) or 2
+    if duration < 1 or duration > 3 then
+        duration = 2
+    end
+
+    local fields
+    if kind == "commodity" then
+        fields = {
+            { key = "quantity", label = "Quantity", kind = "quantity", value = totalQuantity, max = totalQuantity },
+            { key = "duration", label = "Duration", kind = "duration", value = duration },
+            { key = "unitPrice", label = "Unit price", kind = "money", value = 0 },
+        }
+    else
+        fields = {
+            { key = "quantity", label = "Quantity", kind = "quantity", value = totalQuantity, max = totalQuantity },
+            { key = "duration", label = "Duration", kind = "duration", value = duration },
+            { key = "bid", label = "Starting bid", kind = "money", value = 0 },
+            { key = "buyout", label = "Buyout", kind = "money", value = 0 },
+        }
+    end
+
+    local firstStack = stacks[1]
+    self.form = {
+        row = firstRow,
+        location = firstStack.location,
+        itemID = itemID,
+        itemLink = link or firstRow.itemLink,
+        name = name or firstRow.name,
+        quality = quality or firstRow.quality or 1,
+        commodity = kind == "commodity",
+        available = totalQuantity,
+        stacks = stacks,
+        fields = fields,
+        selected = 1,
+        bag = firstStack.bag,
+        slot = firstStack.slot,
+        autoPrice = self:ShouldAutoPopulatePrice(),
+        priceRetryCount = 0,
+    }
+    self.form.itemKey, self.form.itemKeyInfo = self:GetItemKey(firstStack.location, itemID)
+    self:ApplyDefaultPrice(self.form)
+
+    if ns.UI and ns.UI.ShowSellForm then
+        ns.UI:ShowSellForm(self.form)
+    end
+    self:RequestPrice(self.form, false)
+    return true
+end
+
 function Sell:CloseForm()
     local form = self.form
     if not form then
         return
     end
     form.priceQueryToken = nil
-    if C_Item and type(C_Item.UnlockItem) == "function" and form.location then
-        pcall(C_Item.UnlockItem, form.location)
+    if C_Item and type(C_Item.UnlockItem) == "function" then
+        if form.stacks then
+            for _, stack in ipairs(form.stacks) do
+                if stack.location then
+                    pcall(C_Item.UnlockItem, stack.location)
+                end
+            end
+        elseif form.location then
+            pcall(C_Item.UnlockItem, form.location)
+        end
     end
     if self.postForm == form then
         self.posting = false
         self.postForm = nil
+    end
+    if self.postJob and self.postJob.form == form then
+        self.postJob = nil
     end
     self.form = nil
 end
@@ -1144,14 +1440,18 @@ function Sell:GetFormConfirmation(form)
     if not form then
         return ""
     end
-    local quantity = self:GetField(form, "quantity")
+    local totalQuantity = self:GetFormQuantity(form)
+    local quantityText = string.format("%dx", totalQuantity)
+    if form.stacks then
+        quantityText = string.format("%d stacks (%dx)", #self:GetFormStacks(form), totalQuantity)
+    end
     local duration = self:GetField(form, "duration")
     local deposit = self:GetDeposit(form)
     if form.commodity then
         local unit = self:GetField(form, "unitPrice")
         return string.format(
-            "Post %dx %s for %s each (%s total), %s? Deposit: %s",
-            quantity.value,
+            "Post %s %s for %s each (%s total), %s? Deposit: %s",
+            quantityText,
             tostring(form.name),
             formatMoney(unit and unit.value),
             formatMoney(self:GetTotal(form)),
@@ -1162,8 +1462,8 @@ function Sell:GetFormConfirmation(form)
     local bid = self:GetField(form, "bid")
     local buyout = self:GetField(form, "buyout")
     return string.format(
-        "Post %dx %s, %s, bid %s, buyout %s? Deposit: %s",
-        quantity.value,
+        "Post %s %s, %s, bid %s, buyout %s? Deposit: %s",
+        quantityText,
         tostring(form.name),
         DURATION_LABEL[duration.value] or "?",
         formatMoney(bid and bid.value),
@@ -1185,12 +1485,309 @@ local function cachePendingPost(commodity, ...)
     return ok
 end
 
+function Sell:GetPostJob()
+    return self.postJob
+end
+
+function Sell:BuildPostJob(form)
+    local duration = self:GetField(form, "duration")
+    local stacks = self:GetFormStacks(form)
+    for index, stack in ipairs(stacks) do
+        stack.index = index
+        stack.status = "pending"
+        stack.confirmationRequired = false
+    end
+    local job = {
+        form = form,
+        stacks = stacks,
+        duration = duration.value,
+        quantity = self:GetFormQuantity(form),
+        index = 1,
+        total = #stacks,
+        completed = 0,
+        waitToken = 0,
+        confirmationRequired = false,
+        cancelRequested = false,
+        phase = "waiting",
+        waitingForSend = false,
+        reportedPosted = 0,
+        reportedTotal = nil,
+    }
+    local normalized = false
+    if form.commodity then
+        local unit = self:GetField(form, "unitPrice")
+        local value, changed = self:NormalizePrice(unit.value)
+        unit.value = value
+        job.unitPrice = value
+        normalized = changed
+    else
+        local bidField = self:GetField(form, "bid")
+        local buyoutField = self:GetField(form, "buyout")
+        local bid, bidChanged = 0, false
+        if bidField.value > 0 then
+            bid, bidChanged = self:NormalizePrice(bidField.value)
+        end
+        local buyout, buyoutChanged = 0, false
+        if buyoutField.value > 0 then
+            buyout, buyoutChanged = self:NormalizePrice(buyoutField.value)
+        end
+        bidField.value = bid
+        buyoutField.value = buyout
+        job.bidParam = bid > 0 and bid or nil
+        job.buyoutParam = buyout > 0 and buyout or nil
+        normalized = bidChanged or buyoutChanged
+    end
+    job.normalized = normalized
+    return job
+end
+
+function Sell:FailPostJob(job, message, closeAlways)
+    local completed = job.completed or 0
+    local total = job.total or 1
+    for index, stack in ipairs(job.stacks or {}) do
+        if index == job.index then
+            stack.status = "failed"
+            stack.confirmationRequired = false
+        elseif index > job.index then
+            stack.status = "skipped"
+            stack.confirmationRequired = false
+        end
+    end
+    job.confirmationRequired = false
+    job.phase = "failed"
+    local text = message or "Auction post failed."
+    if total > 1 and completed > 0 then
+        text = string.format("%s (%d of %d stacks posted.)", text, completed, total)
+    end
+    local closeForm = closeAlways or (total > 1 and completed > 0)
+    self.posting = false
+    self.postJob = nil
+    self.postForm = nil
+    self.lastError = text
+    self:RenderForm()
+    self:Notify(text, true)
+    if closeForm then
+        self:CloseForm()
+        if ns.UI and ns.UI.HideSellForm then
+            ns.UI:HideSellForm()
+        end
+    end
+    self:RefreshBags()
+    return false
+end
+
+function Sell:CompletePostJob(job, cancelled)
+    local total = job.total or 1
+    local completed = job.completed or 0
+    job.confirmationRequired = false
+    self.posting = false
+    self.postJob = nil
+    self.postForm = nil
+    self.lastError = nil
+    self:CloseForm()
+    if ns.UI and ns.UI.HideSellForm then
+        ns.UI:HideSellForm()
+    end
+    if cancelled then
+        self:Notify(string.format("Posted %d of %d stacks; remaining cancelled.", completed, total))
+    elseif total > 1 then
+        self:Notify(string.format("%d stacks posted.", total))
+    else
+        self:Notify("Auction posted.")
+    end
+    C_Timer.After(0.2, function()
+        if self.active then
+            self:RefreshBags()
+        end
+    end)
+end
+
+function Sell:ArmPostTimeout(job, timeout)
+    job.waitToken = (job.waitToken or 0) + 1
+    local token = job.waitToken
+    C_Timer.After(timeout, function()
+        if self.posting and self.postJob == job and job.waitToken == token then
+            self:FailPostJob(job, "Post status unknown; returning to bags.", true)
+        end
+    end)
+end
+
+function Sell:SetPostProgress(job, completedUnits, confirming)
+    local cumulative = 0
+    local posted = 0
+    local active = false
+    for index, stack in ipairs(job.stacks or {}) do
+        local quantity = tonumber(stack.quantity) or 0
+        cumulative = cumulative + quantity
+        stack.confirmationRequired = false
+        if quantity > 0 and completedUnits >= cumulative then
+            stack.status = "posted"
+            posted = index
+        elseif not active then
+            stack.status = "posting"
+            stack.confirmationRequired = confirming and true or false
+            job.index = index
+            active = true
+        else
+            stack.status = "pending"
+        end
+    end
+    job.completed = posted
+    if not active and #(job.stacks or {}) > 0 then
+        job.index = #job.stacks
+    end
+    job.confirmationRequired = confirming and true or false
+end
+
+function Sell:CancelPendingPost()
+    local job = self.postJob
+    if not self.posting or not job then
+        return false
+    end
+    if job.cancelRequested or (job.total or 1) <= 1 then
+        return false
+    end
+    job.cancelRequested = true
+    job.phase = "cancelled"
+    call("CancelSell")
+    for _, stack in ipairs(job.stacks or {}) do
+        if stack.status ~= "posted" then
+            stack.status = "skipped"
+            stack.confirmationRequired = false
+        end
+    end
+    job.confirmationRequired = false
+    self:Notify("Cancelling remaining stacks...")
+    self:RenderForm()
+    self:CompletePostJob(job, true)
+    return true
+end
+
+function Sell:SendPostRequest(job)
+    local anchor = job.stacks[1]
+    if not anchor then
+        self:CompletePostJob(job)
+        return false
+    end
+
+    job.phase = "waiting"
+    job.waitingForSend = false
+    job.reportedPosted = 0
+    job.reportedTotal = nil
+    self:SetPostProgress(job, 0, false)
+    local confirmationRequired = false
+    local quantity = job.quantity or 0
+    if job.form.commodity then
+        local sent, result = call("PostCommodity", anchor.location, job.duration, quantity, job.unitPrice)
+        if not sent then
+            return self:FailPostJob(job, "Post failed: " .. tostring(result))
+        end
+        if result == true then
+            if not cachePendingPost(true, anchor.location, job.duration, quantity, job.unitPrice) then
+                return self:FailPostJob(
+                    job,
+                    "Post needs Blizzard's confirmation, but the AH confirmation frame is unavailable."
+                )
+            end
+            confirmationRequired = true
+        end
+    else
+        local sent, result = call("PostItem", anchor.location, job.duration, quantity, job.bidParam, job.buyoutParam)
+        if not sent then
+            return self:FailPostJob(job, "Post failed: " .. tostring(result))
+        end
+        if result == true then
+            if not cachePendingPost(false, anchor.location, job.duration, quantity, job.bidParam, job.buyoutParam) then
+                return self:FailPostJob(
+                    job,
+                    "Post needs Blizzard's confirmation, but the AH confirmation frame is unavailable."
+                )
+            end
+            confirmationRequired = true
+        end
+    end
+
+    if confirmationRequired then
+        self:SetPostProgress(job, 0, true)
+    end
+    job.confirmationRequired = confirmationRequired
+
+    if ns.Throttle and ns.Throttle:IsQueued() then
+        job.phase = "queued"
+        job.waitingForSend = true
+        self:Notify("Queued for auction house...")
+    else
+        job.phase = confirmationRequired and "confirming" or "sending"
+        job.waitingForSend = false
+        self:ArmPostTimeout(job, confirmationRequired and 30 or 10)
+        if job.total > 1 then
+            if confirmationRequired then
+                self:Notify(
+                    string.format("Confirm stack %d of %d in Blizzard's confirmation dialog.", job.index, job.total)
+                )
+            else
+                self:Notify(string.format("Posting stack %d of %d...", job.index, job.total))
+            end
+        elseif confirmationRequired then
+            self:Notify("Confirm the post in Blizzard's confirmation dialog.")
+        else
+            self:Notify("Posting auction...")
+        end
+    end
+    self:RenderForm()
+    return true
+end
+
+function Sell:HandleMultisellStart()
+    if not self.posting or not self.postJob then
+        return
+    end
+    local job = self.postJob
+    job.phase = "multisell"
+    job.waitingForSend = false
+    job.confirmationRequired = false
+    self:RenderForm()
+end
+
+function Sell:HandleMultisellUpdate(numPosted, total)
+    if not self.posting or not self.postJob then
+        return
+    end
+    local job = self.postJob
+    numPosted = tonumber(numPosted) or 0
+    total = tonumber(total) or 0
+    if total <= 0 then
+        return
+    end
+    job.phase = "multisell"
+    job.waitingForSend = false
+    job.reportedPosted = numPosted
+    job.reportedTotal = total
+    local fraction = math.max(0, math.min(1, numPosted / total))
+    local completedUnits = math.floor((job.quantity or 0) * fraction + 0.5)
+    self:SetPostProgress(job, completedUnits, false)
+    job.confirmationRequired = false
+    if numPosted >= total then
+        job.phase = "posted"
+        self:SetPostProgress(job, job.quantity or 0, false)
+        self:RenderForm()
+        self:CompletePostJob(job)
+        return
+    end
+    self:ArmPostTimeout(job, 10)
+    if job.total > 1 then
+        self:Notify(string.format("Posting stack %d of %d...", job.index, job.total))
+    else
+        self:Notify("Posting auction...")
+    end
+    self:RenderForm()
+end
+
 function Sell:PostForm(form, confirmed)
     if not form or form ~= self.form then
         return false
     end
     if self.posting then
-        self:Notify("A post is already pending.", true)
         return false
     end
 
@@ -1212,111 +1809,57 @@ function Sell:PostForm(form, confirmed)
         end
     end
 
-    local quantity = self:GetField(form, "quantity")
-    local duration = self:GetField(form, "duration")
-    local normalized = false
-    local confirmationRequired = false
-
-    if form.commodity then
-        local unit = self:GetField(form, "unitPrice")
-        local value, changed = self:NormalizePrice(unit.value)
-        unit.value = value
-        normalized = normalized or changed
-        local sent, result = call("PostCommodity", form.location, duration.value, quantity.value, value)
-        if not sent then
-            self.lastError = "Post failed: " .. tostring(result)
-            self:Notify(self.lastError, true)
-            return false
-        end
-        if result == true then
-            if not cachePendingPost(true, form.location, duration.value, quantity.value, value) then
-                self:Notify("Post needs Blizzard's confirmation, but the AH confirmation frame is unavailable.", true)
-                return false
-            end
-            confirmationRequired = true
-        end
-    else
-        local bidField = self:GetField(form, "bid")
-        local buyoutField = self:GetField(form, "buyout")
-        local bid, bidChanged = 0, false
-        if bidField.value > 0 then
-            bid, bidChanged = self:NormalizePrice(bidField.value)
-        end
-        local buyout, buyoutChanged = 0, false
-        if buyoutField.value > 0 then
-            buyout, buyoutChanged = self:NormalizePrice(buyoutField.value)
-        end
-        bidField.value = bid
-        buyoutField.value = buyout
-        normalized = normalized or bidChanged or buyoutChanged
-        local bidParam = bid > 0 and bid or nil
-        local buyoutParam = buyout > 0 and buyout or nil
-        local sent, result = call("PostItem", form.location, duration.value, quantity.value, bidParam, buyoutParam)
-        if not sent then
-            self.lastError = "Post failed: " .. tostring(result)
-            self:Notify(self.lastError, true)
-            return false
-        end
-        if result == true then
-            if not cachePendingPost(false, form.location, duration.value, quantity.value, bidParam, buyoutParam) then
-                self:Notify("Post needs Blizzard's confirmation, but the AH confirmation frame is unavailable.", true)
-                return false
-            end
-            confirmationRequired = true
-        end
-    end
-
-    if normalized then
+    local job = self:BuildPostJob(form)
+    if job.normalized then
         self:Notify("Prices were rounded up to silver for this post.")
     end
 
     self:SaveDefaults(form)
     self.posting = true
     self.postForm = form
+    self.postJob = job
     self.lastError = nil
-    if confirmationRequired then
-        self:Notify("Confirm the post in Blizzard's confirmation dialog.")
-    else
-        self:Notify("Posting auction...")
-    end
-    local timeout = confirmationRequired and 30 or 5
-    C_Timer.After(timeout, function()
-        if self.posting and self.postForm == form then
-            self.posting = false
-            self.postForm = nil
-            self:Notify("Post status unknown; returning to bags.", true)
-            self:CloseForm()
-            if ns.UI and ns.UI.HideSellForm then
-                ns.UI:HideSellForm()
-            end
-            self:RefreshBags()
-        end
-    end)
-    return true
+    return self:SendPostRequest(job)
 end
 
 function Sell:HandlePostSuccess()
     if not self.posting then
         return
     end
-    local form = self.postForm
-    self.posting = false
-    self.postForm = nil
-    self.lastError = nil
-    self:CloseForm()
-    if ns.UI and ns.UI.HideSellForm then
-        ns.UI:HideSellForm()
-    end
-    self:Notify("Auction posted.")
-    C_Timer.After(0.2, function()
-        if self.active then
-            self:RefreshBags()
+    local job = self.postJob
+    if not job then
+        local form = self.postForm
+        self.posting = false
+        self.postForm = nil
+        self.lastError = nil
+        self:CloseForm()
+        if ns.UI and ns.UI.HideSellForm then
+            ns.UI:HideSellForm()
         end
-    end)
+        self:Notify("Auction posted.")
+        C_Timer.After(0.2, function()
+            if self.active then
+                self:RefreshBags()
+            end
+        end)
+        return
+    end
+
+    job.phase = "posted"
+    job.reportedPosted = job.quantity or 0
+    job.reportedTotal = job.quantity or 0
+    self:SetPostProgress(job, job.quantity or 0, false)
+    job.confirmationRequired = false
+    self:RenderForm()
+    self:CompletePostJob(job)
 end
 
 function Sell:HandlePostFailure(message)
     if not self.posting then
+        return
+    end
+    if self.postJob then
+        self:FailPostJob(self.postJob, message or "Auction post failed.")
         return
     end
     self.posting = false
@@ -1361,7 +1904,16 @@ function Sell:OnEvent(event, ...)
         return
     end
 
+    if event == "AUCTION_MULTISELL_START" then
+        if self.posting and self.postJob then
+            self:ArmPostTimeout(self.postJob, 10)
+            self:HandleMultisellStart()
+        end
+        return
+    end
+
     if event == "AUCTION_MULTISELL_UPDATE" then
+        self:HandleMultisellUpdate(...)
         return
     end
 
@@ -1379,6 +1931,9 @@ function Sell:GetStatusLines()
     local formText = "none"
     if form then
         formText = string.format("%s %s", form.name, form.commodity and "commodity" or "item")
+        if form.stacks then
+            formText = formText .. string.format(" x%d stacks", #form.stacks)
+        end
     end
     local autoPrice = self:ShouldAutoPopulatePrice()
     if form then

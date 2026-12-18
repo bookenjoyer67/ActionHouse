@@ -2,6 +2,11 @@ local keyboardFocus = nil
 local shiftDown = false
 local autoPopulatePrice = true
 local postItemNeedsConfirmation = false
+local sellBatchEnabled = false
+local throttleReady = true
+local favoriteItemID = nil
+local favoriteMaxed = false
+local keyInfoDelayedFor = nil
 
 local function newObject(kind, name)
     local obj = {
@@ -96,13 +101,28 @@ local function newObject(kind, name)
         end,
         SetText = function(self, text)
             self.__text = tostring(text or "")
+            self.__cursor = #self.__text
             self.__highlighted = false
         end,
         GetText = function(self)
             return self.__text
         end,
+        GetStringWidth = function(self)
+            return #self.__text * 6
+        end,
+        SetTextColor = function(self, r, g, b)
+            self.__textColor = { r, g, b }
+            return self
+        end,
+        SetColorTexture = function(self, r, g, b, a)
+            self.__color = { r, g, b, a }
+            return self
+        end,
         SetCursorPosition = function(self, position)
             self.__cursor = position
+        end,
+        GetCursorPosition = function(self)
+            return self.__cursor or #self.__text
         end,
         HighlightText = function(self)
             self.__highlighted = true
@@ -248,6 +268,21 @@ Enum = {
         Buyout = 4,
         TimeRemaining = 5,
     },
+    AuctionHouseFilter = {
+        None = 0,
+        UncollectedOnly = 1,
+        UsableOnly = 2,
+        CurrentExpansionOnly = 3,
+        UpgradesOnly = 4,
+        ExactMatch = 5,
+        PoorQuality = 6,
+        CommonQuality = 7,
+        UncommonQuality = 8,
+        RareQuality = 9,
+        EpicQuality = 10,
+        LegendaryQuality = 11,
+        ArtifactQuality = 12,
+    },
     ItemCommodityStatus = {
         Commodity = 2,
         Item = 1,
@@ -375,7 +410,7 @@ _G.AuctionHouseFrame = {
 
 C_AuctionHouse = {
     IsThrottledMessageSystemReady = function()
-        return true
+        return throttleReady
     end,
     SendBrowseQuery = function(query)
         calls.browse = query
@@ -390,9 +425,17 @@ C_AuctionHouse = {
         calls.moreBrowse = true
     end,
     GetItemKeyInfo = function(itemKey)
+        if keyInfoDelayedFor == itemKey.itemID then
+            return nil
+        end
+        local names = {
+            [2770] = "Copper Ore",
+            [2771] = "Test Item",
+            [2772] = "Copper Claymore",
+        }
         return {
             itemID = itemKey.itemID,
-            itemName = itemKey.itemID == 2770 and "Copper Ore" or "Test Item",
+            itemName = names[itemKey.itemID] or "Test Item",
             isCommodity = itemKey.itemID == 2770,
         }
     end,
@@ -435,6 +478,29 @@ C_AuctionHouse = {
     end,
     StartCommoditiesPurchase = function(itemID, quantity)
         calls.startPurchase = { itemID = itemID, quantity = quantity }
+    end,
+    FavoritesAreAvailable = function()
+        return true
+    end,
+    HasFavorites = function()
+        return favoriteItemID ~= nil
+    end,
+    HasMaxFavorites = function()
+        return favoriteMaxed
+    end,
+    IsFavoriteItem = function(itemKey)
+        return itemKey ~= nil and favoriteItemID == itemKey.itemID
+    end,
+    SetFavoriteItem = function(itemKey, setFavorite)
+        calls.setFavorite = { itemKey = itemKey, setFavorite = setFavorite }
+        if setFavorite then
+            favoriteItemID = itemKey.itemID
+        elseif favoriteItemID == itemKey.itemID then
+            favoriteItemID = nil
+        end
+    end,
+    SearchForFavorites = function(sorts)
+        calls.searchFavorites = sorts
     end,
     ConfirmCommoditiesPurchase = function(itemID, quantity)
         calls.confirmPurchase = { itemID = itemID, quantity = quantity }
@@ -504,6 +570,8 @@ C_AuctionHouse = {
             quantity = quantity,
             unitPrice = unitPrice,
         }
+        calls.postCommodities = calls.postCommodities or {}
+        calls.postCommodities[#calls.postCommodities + 1] = calls.postCommodity
         return false
     end,
     QueryOwnedAuctions = function(sorts)
@@ -524,8 +592,15 @@ C_AuctionHouse = {
     CancelAuction = function(auctionID)
         calls.cancelAuction = auctionID
     end,
-    QueryBids = function(sorts)
+    CancelSell = function()
+        calls.cancelSell = true
+    end,
+    QueryBids = function(sorts, auctionIDs)
+        if type(auctionIDs) ~= "table" then
+            error("bad argument #2 to 'QueryBids' (table expected)", 2)
+        end
         calls.queryBids = sorts
+        calls.queryBidIDs = auctionIDs
     end,
     GetBids = function()
         return bidResults
@@ -583,7 +658,7 @@ ItemLocation = {
         return {
             bag = bag,
             slot = slot,
-            itemID = slot == 1 and 2770 or 2771,
+            itemID = (slot == 1 or slot >= 3) and 2770 or 2771,
             IsValid = function()
                 return true
             end,
@@ -597,7 +672,7 @@ ItemLocation = {
 C_Container = {
     GetContainerNumSlots = function(bag)
         if bag == 0 then
-            return 2
+            return sellBatchEnabled and 4 or 2
         end
         return 0
     end,
@@ -621,6 +696,14 @@ C_Container = {
                 hyperlink = "|cff0070dd|Hitem:2771::::::::::|h[Test Item]|h|r",
                 iconFileID = 2,
             }
+        elseif sellBatchEnabled and (slot == 3 or slot == 4) then
+            return {
+                itemID = 2770,
+                stackCount = slot == 3 and 20 or 7,
+                quality = 1,
+                hyperlink = "|cffffffff|Hitem:2770::::::::::|h[Copper Ore]|h|r",
+                iconFileID = 1,
+            }
         end
         return nil
     end,
@@ -629,6 +712,8 @@ C_Container = {
 local ns = {}
 local files = {
     "Compat.lua",
+    "Throttle.lua",
+    "Theme.lua",
     "Util/Money.lua",
     "Util/Keys.lua",
     "State.lua",
@@ -641,6 +726,7 @@ local files = {
     "UI/Help.lua",
     "UI/Confirm.lua",
     "UI/SellForm.lua",
+    "UI/ThemePicker.lua",
     "UI/Frame.lua",
     "Keymap.lua",
     "Commands.lua",
@@ -657,6 +743,9 @@ ns.db = {
     autoShow = false,
     confirm = "always",
     scrolloff = 3,
+    theme = "midnight",
+    customThemes = {},
+    buyQuantityAtPrice = true,
     history = { cmd = {}, search = {} },
     ui = {},
 }
@@ -699,6 +788,90 @@ local oldTab = ns.UI.state.tab
 tabPressed(catcher)
 check("catcher tab switches", ns.UI.state.tab ~= oldTab, ns.UI.state.tab)
 ns.UI:SetTab("buy")
+
+ns.UI.state:SetCursor(3)
+ns.UI.state:StopVisual()
+shiftDown = true
+keyDown(catcher, "V")
+shiftDown = false
+check(
+    "V starts visual on current row",
+    ns.UI.state.mode == "VISUAL" and ns.UI.state.visualAnchor == 3 and ns.UI.state.cursor == 3,
+    tostring(ns.UI.state.visualAnchor) .. "/" .. tostring(ns.UI.state.cursor)
+)
+keyDown(catcher, "J")
+check(
+    "V selection extends with movement",
+    ns.UI.state.mode == "VISUAL" and ns.UI.state.visualAnchor == 3 and ns.UI.state.cursor == 4,
+    tostring(ns.UI.state.visualAnchor) .. "/" .. tostring(ns.UI.state.cursor)
+)
+local function rowFrameFor(index)
+    for _, rowFrame in ipairs(ns.UI.list.rowFrames) do
+        if rowFrame.dataIndex == index then
+            return rowFrame
+        end
+    end
+end
+local visualOnlyRow = rowFrameFor(3)
+local visualCursorRow = rowFrameFor(4)
+check(
+    "visual row shows visual bar",
+    visualOnlyRow
+        and visualOnlyRow.visualBar:IsShown()
+        and not visualOnlyRow.cursorBar:IsShown()
+        and visualOnlyRow.bg.__color ~= nil,
+    visualOnlyRow and visualOnlyRow.visualBar:IsShown()
+)
+check(
+    "visual cursor row shows both bars and outline",
+    visualCursorRow
+        and visualCursorRow.visualBar:IsShown()
+        and visualCursorRow.cursorBar:IsShown()
+        and visualCursorRow.cursorTop:IsShown()
+        and visualCursorRow.cursorBottom:IsShown()
+        and visualCursorRow.bg.__color ~= nil,
+    visualCursorRow and visualCursorRow.cursorBar:IsShown()
+)
+check(
+    "cursor row background differs from visual row",
+    visualCursorRow
+        and visualOnlyRow
+        and visualCursorRow.bg.__color ~= nil
+        and visualOnlyRow.bg.__color ~= nil
+        and visualCursorRow.bg.__color[1] ~= visualOnlyRow.bg.__color[1],
+    visualCursorRow and visualCursorRow.bg.__color and visualCursorRow.bg.__color[1]
+)
+shiftDown = true
+keyDown(catcher, "V")
+shiftDown = false
+check("V toggles visual off", ns.UI.state.mode == "NORMAL" and ns.UI.state.visualAnchor == nil)
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+local normalCursorRow = rowFrameFor(1)
+check(
+    "normal cursor shows cursor bar without visual",
+    normalCursorRow
+        and not normalCursorRow.visualBar:IsShown()
+        and normalCursorRow.cursorBar:IsShown()
+        and normalCursorRow.bg.__color ~= nil,
+    normalCursorRow and normalCursorRow.cursorBar:IsShown()
+)
+local oddCursorColor = normalCursorRow and normalCursorRow.bg.__color
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+local evenCursorRow = rowFrameFor(2)
+local evenCursorColor = evenCursorRow and evenCursorRow.bg.__color
+check(
+    "cursor background stays identical on alternating rows",
+    oddCursorColor ~= nil
+        and evenCursorColor ~= nil
+        and math.abs(oddCursorColor[1] - evenCursorColor[1]) < 0.001
+        and math.abs(oddCursorColor[2] - evenCursorColor[2]) < 0.001
+        and math.abs(oddCursorColor[3] - evenCursorColor[3]) < 0.001,
+    evenCursorColor and evenCursorColor[1]
+)
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
 
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
@@ -771,6 +944,133 @@ ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 check("browse rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 check("browse row view", ns.UI.state.rows[1].view == "browse", ns.UI.state.rows[1].view)
 check("browse row name", ns.UI.state.rows[1].name == "Copper Ore", ns.UI.state.rows[1].name)
+check(
+    "normal search has no exact filter",
+    calls.browse ~= nil and type(calls.browse.filters) == "table" and #calls.browse.filters == 0,
+    calls.browse and calls.browse.filters and #calls.browse.filters
+)
+
+local claymoreResult = {
+    itemKey = { itemID = 2772, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+    minPrice = 2500,
+    totalQuantity = 5,
+    containsOwnerItem = false,
+}
+table.insert(browseResults, claymoreResult)
+
+calls.browse = nil
+ns.UI:SetSearch('"Copper Ore"')
+check(
+    "quoted exact search sends exact filter",
+    calls.browse ~= nil
+        and calls.browse.searchString == "Copper Ore"
+        and calls.browse.filters ~= nil
+        and calls.browse.filters[1] == 5,
+    calls.browse and calls.browse.filters and calls.browse.filters[1]
+)
+check(
+    "quoted exact search includes default quality filters",
+    calls.browse ~= nil
+        and calls.browse.filters ~= nil
+        and #calls.browse.filters == 8
+        and calls.browse.filters[2] == 6
+        and calls.browse.filters[8] == 12,
+    calls.browse and calls.browse.filters and #calls.browse.filters
+)
+check("exact query label quoted", ns.Auction:GetQueryLabel() == '"Copper Ore"', ns.Auction:GetQueryLabel())
+check("exact query raw preserved", ns.Auction:GetQueryText() == '"Copper Ore"', ns.Auction:GetQueryText())
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("exact search rows", ns.UI.state:GetRowCount() == 1, ns.UI.state:GetRowCount())
+check(
+    "exact search excludes partial name",
+    ns.UI.state.rows[1] ~= nil and ns.UI.state.rows[1].name == "Copper Ore",
+    ns.UI.state.rows[1] and ns.UI.state.rows[1].name
+)
+calls.browse = nil
+ns.UI:SetSearch('"copper ore"')
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("exact search case insensitive", ns.UI.state:GetRowCount() == 1, ns.UI.state:GetRowCount())
+calls.browse = nil
+ns.UI:SetSearch('"Copper Ore"')
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("exact search reset rows", ns.UI.state:GetRowCount() == 1, ns.UI.state:GetRowCount())
+calls.browse = nil
+ns.Auction:Refresh()
+check(
+    "exact refresh keeps exact filter",
+    calls.browse ~= nil and calls.browse.filters ~= nil and calls.browse.filters[1] == 5,
+    calls.browse and calls.browse.filters and calls.browse.filters[1]
+)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("exact refresh keeps filtered rows", ns.UI.state:GetRowCount() == 1, ns.UI.state:GetRowCount())
+
+local parsedLink = ns.Auction:ParseSearchInput('"|cffffffff|Hitem:2770::::::::::|h[Copper Ore]|h|r"')
+check(
+    "quoted item link parses item id",
+    parsedLink ~= nil and parsedLink.exact == true and parsedLink.itemID == 2770,
+    parsedLink and parsedLink.itemID
+)
+local parsedBad, parsedErr = ns.Auction:ParseSearchInput('""')
+check("empty quoted search rejected", parsedBad == nil and type(parsedErr) == "string", parsedErr)
+local parsedOpen, openErr = ns.Auction:ParseSearchInput('"Copper Ore')
+check("unclosed quoted search rejected", parsedOpen == nil and type(openErr) == "string", openErr)
+
+ns.Auction.keyInfo = {}
+keyInfoDelayedFor = 2772
+ns.UI:SetSearch('"Copper Claymore"')
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("delayed item name skipped during exact filter", ns.UI.state:GetRowCount() == 0, ns.UI.state:GetRowCount())
+keyInfoDelayedFor = nil
+ns.Auction:OnEvent("ITEM_KEY_ITEM_INFO_RECEIVED", 2772)
+flushTimers()
+check("delayed item name rebuilds exact filter", ns.UI.state:GetRowCount() == 1, ns.UI.state:GetRowCount())
+check(
+    "delayed item resolves to claymore",
+    ns.UI.state.rows[1] ~= nil and ns.UI.state.rows[1].name == "Copper Claymore",
+    ns.UI.state.rows[1] and ns.UI.state.rows[1].name
+)
+
+table.remove(browseResults)
+ns.Auction.keyInfo = {}
+calls.browse = nil
+ns.UI:SetSearch("copper")
+check("normal search restored after exact", calls.browse ~= nil and #calls.browse.filters == 0)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("normal search includes unfiltered results", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
+
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+ns.Keymap:OnKey("f", "f")
+check(
+    "f favorite toggles on",
+    calls.setFavorite ~= nil and calls.setFavorite.setFavorite == true and calls.setFavorite.itemKey.itemID == 2770,
+    calls.setFavorite and calls.setFavorite.itemKey and calls.setFavorite.itemKey.itemID
+)
+local favoriteName = ns.UI.list.rowFrames[1].texts[2]:GetText()
+check("favorite marker shown", type(favoriteName) == "string" and favoriteName:find("* ", 1, true) == 1, favoriteName)
+calls.setFavorite = nil
+ns.Keymap:OnKey("f", "f")
+check("f favorite toggles off", calls.setFavorite ~= nil and calls.setFavorite.setFavorite == false)
+ns.Keymap:OnKey("f", "f")
+check("favorite restored for search test", calls.setFavorite ~= nil and calls.setFavorite.setFavorite == true)
+favoriteMaxed = true
+ns.Auction.favoriteCache = {}
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+calls.setFavorite = nil
+ns.Keymap:OnKey("f", "f")
+check(
+    "favorite max blocks add",
+    calls.setFavorite == nil and type(ns.UI.messageText) == "string" and ns.UI.messageText:find("full", 1, true) ~= nil,
+    ns.UI.messageText
+)
+favoriteMaxed = false
+calls.searchFavorites = nil
+ns.Commands:Run("favorites")
+check("favorites search sent", calls.searchFavorites ~= nil)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("favorites query label", ns.Auction:GetQueryLabel() == "favorites", ns.Auction:GetQueryLabel())
+check("favorites rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
@@ -780,18 +1080,70 @@ ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
 check("commodity rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 check("commodity view", ns.UI.state.rows[1].view == "commodity", ns.UI.state.rows[1].view)
 check("commodity qty", ns.UI.state.rows[1].qty == 20, ns.UI.state.rows[1].qty)
+local commodityRowFrame
+for _, rowFrame in ipairs(ns.UI.list.rowFrames) do
+    if rowFrame.dataIndex == 2 then
+        commodityRowFrame = rowFrame
+        break
+    end
+end
+check(
+    "commodity name uses item quality color",
+    commodityRowFrame
+        and commodityRowFrame.texts[2].__textColor
+        and commodityRowFrame.texts[2].__textColor[2] > 0.99
+        and commodityRowFrame.texts[2].__textColor[3] > 0.99,
+    commodityRowFrame and commodityRowFrame.texts[2].__textColor and commodityRowFrame.texts[2].__textColor[2]
+)
+check(
+    "commodity row has box around name",
+    commodityRowFrame
+        and commodityRowFrame.nameBox
+        and commodityRowFrame.nameBox:IsShown()
+        and rawget(commodityRowFrame, "badge") == nil
+)
 
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 ns.UI:PrimaryAction()
 flushTimers()
 check("qty prompt opened", ns.UI:IsPromptOpen())
-check("qty prompt starts at 1", ns.UI.prompt.edit:GetText() == "1", ns.UI.prompt.edit:GetText())
-check("qty prompt selects the 1", ns.UI.prompt.edit.__highlighted == true)
+check("qty prompt starts at price qty", ns.UI.prompt.edit:GetText() == "20", ns.UI.prompt.edit:GetText())
+check("qty prompt selects the price qty", ns.UI.prompt.edit.__highlighted == true)
 ns.UI.prompt.edit:SetText("")
 ns.UI.prompt:Submit()
-check("empty qty falls back to 1", calls.startPurchase ~= nil and calls.startPurchase.quantity == 1)
+check("empty qty falls back to price qty", calls.startPurchase ~= nil and calls.startPurchase.quantity == 20)
 ns.Auction:CancelCommodityPurchase(true)
+
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+ns.Commands:Run("set buyqty=off")
+check("set buyqty off", ns.db.buyQuantityAtPrice == false)
+ns.UI:PrimaryAction()
+flushTimers()
+check("qty prompt off starts at 1", ns.UI.prompt.edit:GetText() == "1", ns.UI.prompt.edit:GetText())
+ns.UI.prompt:Close()
+ns.UI:PrimaryAction("buyout", 7)
+flushTimers()
+check("qty prompt explicit count wins", ns.UI.prompt.edit:GetText() == "7", ns.UI.prompt.edit:GetText())
+ns.UI.prompt:Close()
+ns.Commands:Run("set buyqty=on")
+check("set buyqty on", ns.db.buyQuantityAtPrice == true)
+
+commodityResults[2].unitPrice = 1150
+ns.Auction:BuildRows()
+check(
+    "price qty aggregates same price",
+    ns.Auction:GetCommodityPriceQuantity(ns.Auction:GetRows()[1]) == 60,
+    ns.Auction:GetCommodityPriceQuantity(ns.Auction:GetRows()[1])
+)
+commodityResults[2].unitPrice = 1200
+ns.Auction:BuildRows()
+check(
+    "price qty uses selected price",
+    ns.Auction:GetCommodityPriceQuantity(ns.Auction:GetRows()[2]) == 40,
+    ns.Auction:GetCommodityPriceQuantity(ns.Auction:GetRows()[2])
+)
 
 ns.UI:BuySelected(5)
 check("purchase started", calls.startPurchase ~= nil and calls.startPurchase.quantity == 5)
@@ -799,6 +1151,44 @@ ns.Auction:OnEvent("COMMODITY_PRICE_UPDATED", 1150, 5750)
 check("quote confirm", ns.UI.confirm:IsShown())
 ns.UI.confirm:Resolve(true)
 check("purchase confirmed", calls.confirmPurchase ~= nil and calls.confirmPurchase.quantity == 5)
+ns.Auction:CancelCommodityPurchase(true)
+
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+calls.startPurchase = nil
+calls.confirmPurchase = nil
+ns.Keymap:OnKey("b", "b")
+check(
+    "visual b starts one total purchase",
+    calls.startPurchase ~= nil and calls.startPurchase.quantity == 60,
+    calls.startPurchase and calls.startPurchase.quantity
+)
+check(
+    "visual buy purchase context",
+    ns.Auction.purchase ~= nil
+        and ns.Auction.purchase.source == "selection"
+        and ns.Auction.purchase.lotCount == 2
+        and ns.Auction.purchase.maxPrice == 1200
+        and ns.Auction.purchase.estimatedTotal == 71000,
+    ns.Auction.purchase and ns.Auction.purchase.estimatedTotal
+)
+check("visual buy leaves visual mode", ns.UI.state.mode == "NORMAL", ns.UI.state.mode)
+ns.Auction:OnEvent("COMMODITY_PRICE_UPDATED", 1190, 71400)
+check("visual buy quote confirm", ns.UI.confirm:IsShown())
+check(
+    "visual buy quote mentions lots",
+    type(ns.UI.confirm.text:GetText()) == "string" and ns.UI.confirm.text:GetText():find("2 price lots", 1, true) ~= nil,
+    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+)
+ns.UI.confirm:Resolve(true)
+check(
+    "visual buy confirms total quantity",
+    calls.confirmPurchase ~= nil and calls.confirmPurchase.quantity == 60,
+    calls.confirmPurchase and calls.confirmPurchase.quantity
+)
+ns.Auction:CancelCommodityPurchase(true)
 
 ns.UI:Back()
 check("back to browse", ns.Auction.mode == "browse" and #ns.UI.state.rows == 2, ns.Auction.mode)
@@ -816,6 +1206,20 @@ ns.Commands:Run("bid")
 check("bid confirm", ns.UI.confirm:IsShown())
 ns.UI.confirm:Resolve(true)
 check("bid sent", calls.placeBid ~= nil and calls.placeBid.amount == 100000)
+
+calls.search = nil
+calls.browse = nil
+ns.UI:SetSearch('"2770"')
+check(
+    "quoted item id routes to detail search",
+    calls.browse == nil and calls.search ~= nil and calls.search.itemKey.itemID == 2770,
+    calls.search and calls.search.itemKey and calls.search.itemKey.itemID
+)
+check("quoted item id enters detail", ns.Auction.mode == "detail", ns.Auction.mode)
+ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+check("quoted item id detail name", ns.Auction:GetQueryLabel() == "Copper Ore", ns.Auction:GetQueryLabel())
+check("quoted item id row count", #ns.UI.state.rows == 2, #ns.UI.state.rows)
+check("quoted item id raw prompt text", ns.Auction:GetQueryText() == '"2770"', ns.Auction:GetQueryText())
 
 ns.UI:SetTab("sell")
 check("sell tab", ns.UI.state.tab == "sell", ns.UI.state.tab)
@@ -839,7 +1243,20 @@ check(
     calls.search and calls.search.itemKey and calls.search.itemKey.itemID == 2770,
     calls.search and calls.search.itemKey and calls.search.itemKey.itemID
 )
-check("sell price lookup blocks buy queries", not ns.Auction:CanQuery(true))
+check("sell price lookup allows other queries", ns.Auction:CanQuery(true))
+throttleReady = false
+ns.Throttle:RefreshReady()
+check("throttle false does not block queries", ns.Auction:CanQuery(true))
+check("throttle wait label", ns.Throttle:GetLabel() == "thr: WAIT", ns.Throttle:GetLabel())
+ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+check("throttle queued label", ns.Throttle:GetLabel() == "thr: QUEUED 1", ns.Throttle:GetLabel())
+ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+check("throttle sent label", ns.Throttle:GetLabel() == "thr: SENT", ns.Throttle:GetLabel())
+ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+throttleReady = true
+ns.Throttle:RefreshReady()
+check("throttle ready label", ns.Throttle:GetLabel() == "thr: OK", ns.Throttle:GetLabel())
 ns.Sell:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
 check(
     "auto commodity undercuts lowest",
@@ -937,8 +1354,26 @@ check(
     type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Confirm", 1, true) ~= nil,
     ns.UI.messageText
 )
+local singleProgress = ns.UI.sellForm:GetProgressSnapshot()
+check(
+    "single post progress shows confirming row",
+    #singleProgress == 1
+        and singleProgress[1].index == 1
+        and singleProgress[1].total == 1
+        and singleProgress[1].status == "posting"
+        and singleProgress[1].confirmationRequired == true
+        and singleProgress[1].label == "confirming",
+    singleProgress[1] and singleProgress[1].label
+)
+check(
+    "single post progress footer",
+    type(ns.UI.sellForm.footer:GetText()) == "string"
+        and ns.UI.sellForm.footer:GetText():find("Confirm posting in Blizzard's dialog", 1, true) ~= nil,
+    ns.UI.sellForm.footer:GetText()
+)
 ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
 check("item sell form closed", not ns.UI.sellForm:IsShown())
+check("single progress clears on close", #ns.UI.sellForm:GetProgressSnapshot() == 0)
 
 autoPopulatePrice = false
 ns.UI.state:SetCursor(1)
@@ -1061,6 +1496,335 @@ ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
 C_Item.GetItemInfo = savedItemInfo
 C_AuctionHouse.PostItem = savedPostItem
 
+sellBatchEnabled = true
+ns.UI:SetTab("sell")
+check("batch sell rows", ns.UI.state:GetRowCount() == 4, ns.UI.state:GetRowCount())
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(4)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("post")
+check("mixed batch rejected", not ns.UI.sellForm:IsShown() and ns.Sell:GetForm() == nil)
+check(
+    "mixed batch message",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("same item", 1, true) ~= nil,
+    ns.UI.messageText
+)
+
+ns.UI.state:SetSearch("Copper Ore")
+check("filtered copper rows", ns.UI.state:GetRowCount() == 3, ns.UI.state:GetRowCount())
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(3)
+ns.UI:Refresh()
+ns.Keymap:OnKey("Enter", "ENTER")
+check("batch form shown from Enter", ns.UI.sellForm:IsShown())
+local batchForm = ns.Sell:GetForm()
+check("batch stacks", batchForm ~= nil and #batchForm.stacks == 3, batchForm and #batchForm.stacks)
+check("batch total qty", ns.Sell:GetFormQuantity(batchForm) == 47, ns.Sell:GetFormQuantity(batchForm))
+local batchQuantityField = ns.Sell:GetField(batchForm, "quantity")
+check(
+    "batch quantity field defaults to total",
+    batchQuantityField ~= nil and batchQuantityField.value == 47 and batchQuantityField.max == 47,
+    batchQuantityField and batchQuantityField.value
+)
+check("batch deposit sum", ns.Sell:GetDeposit(batchForm) == 1500, ns.Sell:GetDeposit(batchForm))
+local batchHeader = ns.UI.sellForm.itemLine:GetText()
+check(
+    "batch header shows stacks",
+    type(batchHeader) == "string" and batchHeader:find("3 stacks", 1, true) ~= nil,
+    batchHeader
+)
+ns.Sell:SetField(batchForm, "unitPrice", 1200)
+check("batch total expected", ns.Sell:GetTotal(batchForm) == 56400, ns.Sell:GetTotal(batchForm))
+
+calls.postCommodities = {}
+ns.UI.sellForm:Key("Enter")
+check("batch single post sent", #(calls.postCommodities or {}) == 1, calls.postCommodities and #calls.postCommodities)
+check(
+    "batch post passes total quantity",
+    calls.postCommodities
+        and calls.postCommodities[1].quantity == 47
+        and calls.postCommodities[1].duration == 2
+        and calls.postCommodities[1].unitPrice == 1200
+        and calls.postCommodities[1].location.slot == 1,
+    calls.postCommodities and calls.postCommodities[1].quantity
+)
+check("batch form stays open", ns.UI.sellForm:IsShown() and ns.Sell:IsPosting())
+check(
+    "batch progress message",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("stack 1 of 3", 1, true) ~= nil,
+    ns.UI.messageText
+)
+check("batch progress panel shown", ns.UI.sellForm.progress:IsShown())
+local firstBatchProgress = ns.UI.sellForm:GetProgressSnapshot()
+check(
+    "batch progress shows active and pending stacks",
+    #firstBatchProgress == 3
+        and firstBatchProgress[1].status == "posting"
+        and firstBatchProgress[2].status == "pending"
+        and firstBatchProgress[3].status == "pending",
+    firstBatchProgress[2] and firstBatchProgress[2].status
+)
+check(
+    "batch progress footer has cancel hint",
+    type(ns.UI.sellForm.footer:GetText()) == "string"
+        and ns.UI.sellForm.footer:GetText():find("Sending to auction house", 1, true) ~= nil
+        and ns.UI.sellForm.footer:GetText():find("Esc cancel remaining", 1, true) ~= nil,
+    ns.UI.sellForm.footer:GetText()
+)
+local activeBarWidth = ns.UI.sellForm.progressRows[1].barFill:GetWidth()
+ns.UI.sellForm:OnUpdate(0.25)
+check(
+    "active progress bar animates",
+    ns.UI.sellForm.progressRows[1].barFill:GetWidth() > activeBarWidth,
+    ns.UI.sellForm.progressRows[1].barFill:GetWidth()
+)
+local progressMessageBefore = ns.UI.messageText
+local batchSelectedBefore = batchForm.selected
+ns.UI.sellForm:Key("Enter")
+ns.UI.sellForm:Key("p")
+check("repeat enter does not send extra stack", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
+check("repeat enter keeps progress message", ns.UI.messageText == progressMessageBefore, ns.UI.messageText)
+ns.UI.sellForm:Key("i")
+check("edit blocked while posting", not ns.UI:IsPromptOpen())
+ns.UI.sellForm:Key("-")
+check(
+    "adjust blocked while posting",
+    ns.Sell:GetField(batchForm, "quantity").value == 47,
+    ns.Sell:GetField(batchForm, "quantity").value
+)
+ns.UI.sellForm:Key("j")
+check("navigation blocked while posting", batchForm.selected == batchSelectedBefore, batchForm.selected)
+ns.UI.sellForm:Key("q")
+check("q blocked while posting", ns.UI.sellForm:IsShown())
+
+ns.Sell:OnEvent("AUCTION_MULTISELL_START")
+check("multisell start sends no extra post", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
+ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 47)
+check("multisell progress sends no extra post", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
+local secondBatchProgress = ns.UI.sellForm:GetProgressSnapshot()
+check(
+    "multisell progress marks first posted and second active",
+    #secondBatchProgress == 3
+        and secondBatchProgress[1].status == "posted"
+        and secondBatchProgress[2].status == "posting"
+        and secondBatchProgress[3].status == "pending",
+    secondBatchProgress[2] and secondBatchProgress[2].status
+)
+check(
+    "batch footer advances to second stack",
+    type(ns.UI.sellForm.footer:GetText()) == "string"
+        and ns.UI.sellForm.footer:GetText():find("Posting stack 2 of 3", 1, true) ~= nil,
+    ns.UI.sellForm.footer:GetText()
+)
+ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 40, 47)
+local thirdBatchProgress = ns.UI.sellForm:GetProgressSnapshot()
+check(
+    "multisell progress marks first two posted",
+    #thirdBatchProgress == 3
+        and thirdBatchProgress[1].status == "posted"
+        and thirdBatchProgress[2].status == "posted"
+        and thirdBatchProgress[3].status == "posting",
+    thirdBatchProgress[3] and thirdBatchProgress[3].status
+)
+check("batch still posting before last event", ns.Sell:IsPosting() and ns.UI.sellForm:IsShown())
+ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 47, 47)
+check("batch complete closes form", not ns.Sell:IsPosting() and not ns.UI.sellForm:IsShown())
+check("batch progress hides on close", not ns.UI.sellForm.progress:IsShown())
+check(
+    "batch complete message",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("3 stacks posted", 1, true) ~= nil,
+    ns.UI.messageText
+)
+check(
+    "batch complete sends only one post",
+    #(calls.postCommodities or {}) == 1,
+    calls.postCommodities and #calls.postCommodities
+)
+
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(3)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("post")
+local reducedForm = ns.Sell:GetForm()
+check(
+    "batch rejects quantity over max",
+    not ns.Sell:SetField(reducedForm, "quantity", 48),
+    ns.Sell:GetField(reducedForm, "quantity").value
+)
+check(
+    "batch rejects zero quantity",
+    not ns.Sell:SetField(reducedForm, "quantity", 0),
+    ns.Sell:GetField(reducedForm, "quantity").value
+)
+check("batch accepts reduced quantity", ns.Sell:SetField(reducedForm, "quantity", 25) == true)
+local reducedStacks = ns.Sell:GetFormStacks(reducedForm)
+check(
+    "batch allocates reduced quantity across stacks",
+    #reducedStacks == 2 and reducedStacks[1].quantity == 20 and reducedStacks[2].quantity == 5,
+    reducedStacks[1] and reducedStacks[1].quantity .. "/" .. tostring(reducedStacks[2] and reducedStacks[2].quantity)
+)
+check("reduced batch deposit sum", ns.Sell:GetDeposit(reducedForm) == 1000, ns.Sell:GetDeposit(reducedForm))
+ns.Sell:SetField(reducedForm, "unitPrice", 1200)
+ns.UI.sellForm:Render()
+check("reduced batch total expected", ns.Sell:GetTotal(reducedForm) == 30000, ns.Sell:GetTotal(reducedForm))
+local reducedHeader = ns.UI.sellForm.itemLine:GetText()
+check(
+    "reduced batch header shows effective stacks",
+    type(reducedHeader) == "string"
+        and reducedHeader:find("2 stacks", 1, true) ~= nil
+        and reducedHeader:find("25 items", 1, true) ~= nil,
+    reducedHeader
+)
+calls.postCommodities = {}
+ns.UI.sellForm:Key("Enter")
+check(
+    "reduced batch sends one post with reduced total",
+    #(calls.postCommodities or {}) == 1 and calls.postCommodities[1].quantity == 25,
+    calls.postCommodities and calls.postCommodities[1] and calls.postCommodities[1].quantity
+)
+check(
+    "reduced batch progress uses effective count",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("stack 1 of 2", 1, true) ~= nil,
+    ns.UI.messageText
+)
+local reducedProgress = ns.UI.sellForm:GetProgressSnapshot()
+check(
+    "reduced batch progress shows only effective stacks",
+    #reducedProgress == 2 and reducedProgress[1].quantity == 20 and reducedProgress[2].quantity == 5,
+    reducedProgress[1] and reducedProgress[1].quantity
+)
+ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 25)
+local reducedMidProgress = ns.UI.sellForm:GetProgressSnapshot()
+check(
+    "reduced multisell progress marks first stack posted",
+    #reducedMidProgress == 2 and reducedMidProgress[1].status == "posted" and reducedMidProgress[2].status == "posting",
+    reducedMidProgress[2] and reducedMidProgress[2].status
+)
+ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 25, 25)
+check("reduced batch closes form", not ns.Sell:IsPosting() and not ns.UI.sellForm:IsShown())
+check(
+    "reduced batch complete message",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("2 stacks posted", 1, true) ~= nil,
+    ns.UI.messageText
+)
+check(
+    "reduced batch sends no extra post",
+    #(calls.postCommodities or {}) == 1,
+    calls.postCommodities and #calls.postCommodities
+)
+
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(3)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("post")
+local cancelForm = ns.Sell:GetForm()
+ns.Sell:SetField(cancelForm, "unitPrice", 1200)
+calls.postCommodities = {}
+calls.cancelSell = nil
+ns.UI.sellForm:Key("Enter")
+check("cancel batch sends one post", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
+ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 47)
+check("cancel batch progress one posted", #ns.UI.sellForm:GetProgressSnapshot() == 3)
+ns.UI.sellForm:Key("Esc")
+check("esc calls CancelSell", calls.cancelSell == true)
+check("esc closes cancelled batch", not ns.Sell:IsPosting() and not ns.UI.sellForm:IsShown())
+check(
+    "cancel reports partial post",
+    type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("Posted 1 of 3 stacks; remaining cancelled.", 1, true) ~= nil,
+    ns.UI.messageText
+)
+ns.UI.sellForm:Key("Enter")
+ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
+check("cancel sends no remaining stacks", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
+
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(3)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("post")
+local partialForm = ns.Sell:GetForm()
+ns.Sell:SetField(partialForm, "unitPrice", 1200)
+calls.postCommodities = {}
+ns.UI.sellForm:Key("Enter")
+check(
+    "partial failure one post sent",
+    #(calls.postCommodities or {}) == 1,
+    calls.postCommodities and #calls.postCommodities
+)
+ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 47)
+ns.Sell:OnEvent("UI_ERROR_MESSAGE", "Test failure")
+check("partial failure stops posting", not ns.Sell:IsPosting(), tostring(ns.Sell:IsPosting()))
+check("partial failure closes form", not ns.UI.sellForm:IsShown())
+check(
+    "partial failure message",
+    type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("Test failure", 1, true) ~= nil
+        and ns.UI.messageText:find("1 of 3 stacks posted", 1, true) ~= nil,
+    ns.UI.messageText
+)
+check(
+    "no more posts after failure",
+    #(calls.postCommodities or {}) == 1,
+    calls.postCommodities and #calls.postCommodities
+)
+
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(3)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("post")
+local queuedForm = ns.Sell:GetForm()
+ns.Sell:SetField(queuedForm, "unitPrice", 1200)
+ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+calls.postCommodities = {}
+ns.UI.sellForm:Key("Enter")
+check("queued post sends one call", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
+local queuedState = ns.UI.sellForm:GetProgressState()
+check("queued post phase", queuedState.phase == "queued", queuedState.phase)
+check(
+    "queued post title",
+    type(queuedState.title) == "string" and queuedState.title:find("Queued for auction house", 1, true) ~= nil,
+    queuedState.title
+)
+check(
+    "queued post footer",
+    type(queuedState.footer) == "string" and queuedState.footer:find("Queued for auction house", 1, true) ~= nil,
+    queuedState.footer
+)
+local queuedRows = ns.UI.sellForm:GetProgressSnapshot()
+check("queued post row label", queuedRows[1] and queuedRows[1].label == "queued", queuedRows[1] and queuedRows[1].label)
+ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+local sendingState = ns.UI.sellForm:GetProgressState()
+check("sent post phase", sendingState.phase == "sending", sendingState.phase)
+check(
+    "sent post footer",
+    type(sendingState.footer) == "string" and sendingState.footer:find("Sending to auction house", 1, true) ~= nil,
+    sendingState.footer
+)
+ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 47)
+local multiState = ns.UI.sellForm:GetProgressState()
+check(
+    "multisell progress state",
+    multiState.phase == "multisell" and multiState.posted == 20 and multiState.totalReported == 47,
+    multiState.phase .. " " .. tostring(multiState.posted) .. "/" .. tostring(multiState.totalReported)
+)
+check(
+    "multisell progress title",
+    type(multiState.title) == "string" and multiState.title:find("20 / 47", 1, true) ~= nil,
+    multiState.title
+)
+ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 47, 47)
+check("queued flow completes", not ns.Sell:IsPosting() and not ns.UI.sellForm:IsShown())
+ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+ns.Throttle:RefreshReady()
+
+sellBatchEnabled = false
+ns.UI.state:SetSearch("")
 ns.UI:SetTab("owned")
 check("owned query sent", calls.queryOwned ~= nil)
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
@@ -1080,8 +1844,20 @@ ns.UI.confirm:Resolve(true)
 check("owned cancel sent", calls.cancelAuction == 301, calls.cancelAuction)
 ns.Manage:OnEvent("AUCTION_CANCELED", 301)
 
+calls.queryBids = nil
+calls.queryBidIDs = nil
 ns.UI:SetTab("bids")
 check("bids query sent", calls.queryBids ~= nil)
+check(
+    "bids query sends tracked auction ids",
+    calls.queryBidIDs ~= nil and #calls.queryBidIDs == 2 and calls.queryBidIDs[1] == 401 and calls.queryBidIDs[2] == 402,
+    calls.queryBidIDs and #calls.queryBidIDs
+)
+check(
+    "bids query has no error message",
+    ns.Manage.lastError == nil and type(ns.UI.messageText) == "string" and not ns.UI.messageText:find("failed", 1, true),
+    tostring(ns.UI.messageText)
+)
 ns.Manage:OnEvent("BIDS_UPDATED")
 check("bid rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 local outbidIndex
@@ -1328,5 +2104,243 @@ check(
 )
 ns.UI:SetTab("buy")
 check("tab switch clears pin", ns.Manage.cancelPin == nil, ns.Manage.cancelPin and ns.Manage.cancelPin.auctionID)
+
+local themeNames = table.concat(ns.Theme:GetNames(), ",")
+check(
+    "theme names include all themes",
+    themeNames:find("midnight", 1, true) ~= nil
+        and themeNames:find("parchment", 1, true) ~= nil
+        and themeNames:find("highcontrast", 1, true) ~= nil
+        and themeNames:find("nord", 1, true) ~= nil
+        and themeNames:find("espresso", 1, true) ~= nil
+        and themeNames:find("catppuccin-mocha", 1, true) ~= nil
+        and themeNames:find("catppuccin-macchiato", 1, true) ~= nil
+        and themeNames:find("catppuccin-frappe", 1, true) ~= nil
+        and themeNames:find("catppuccin-latte", 1, true) ~= nil
+        and themeNames:find("dracula", 1, true) ~= nil
+        and themeNames:find("gruvbox-dark", 1, true) ~= nil
+        and themeNames:find("tokyo-night", 1, true) ~= nil
+        and themeNames:find("rose-pine", 1, true) ~= nil
+        and themeNames:find("capuchin", 1, true) == nil,
+    themeNames
+)
+for _, themeName in ipairs(ns.Theme:GetNames()) do
+    local palette = ns.Theme:GetPalette(themeName)
+    check(
+        "theme palette contrast keys " .. themeName,
+        palette ~= nil and palette.dim ~= nil and palette.selectedText ~= nil
+    )
+end
+local roseQuality = ns.Theme:GetPalette("rose-pine").quality
+check(
+    "theme quality keyed from zero",
+    roseQuality ~= nil and roseQuality[0] ~= nil and roseQuality[1] ~= nil and roseQuality[0][2] ~= roseQuality[1][2],
+    roseQuality and roseQuality[1] and roseQuality[1][2]
+)
+check(
+    "rose-pine uncommon quality is green",
+    roseQuality ~= nil
+        and roseQuality[2] ~= nil
+        and roseQuality[2][2] > roseQuality[2][1]
+        and roseQuality[2][2] > roseQuality[2][3],
+    roseQuality and roseQuality[2] and roseQuality[2][2]
+)
+local midnightBg = ns.Theme:Current().bg[1]
+ns.Commands:Run("theme espresso")
+check("espresso theme applied", ns.Theme:Name() == "espresso" and ns.db.theme == "espresso", ns.Theme:Name())
+check("espresso changes palette", ns.Theme:Current().bg[1] ~= midnightBg)
+ns.Commands:Run("theme capuchin")
+check("legacy capuchin alias removed", ns.Theme:Name() == "espresso" and ns.db.theme == "espresso", ns.Theme:Name())
+check(
+    "legacy alias rejected as unknown",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Unknown theme", 1, true) ~= nil,
+    ns.UI.messageText
+)
+ns.db.theme = "capuchin"
+ns.Theme:Init()
+check(
+    "saved capuchin migrates to espresso",
+    ns.Theme:Name() == "espresso" and ns.db.theme == "espresso",
+    tostring(ns.Theme:Name()) .. "/" .. tostring(ns.db.theme)
+)
+ns.Commands:Run("set theme=parchment")
+check("set theme parchment", ns.Theme:Name() == "parchment" and ns.db.theme == "parchment", ns.Theme:Name())
+check("parchment is light", ns.Theme:Current().bg[1] > 0.5, ns.Theme:Current().bg[1])
+ns.Commands:Run("theme not-a-theme")
+check("invalid theme rejected", ns.Theme:Name() == "parchment" and ns.db.theme == "parchment", ns.Theme:Name())
+check(
+    "invalid theme message",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Unknown theme", 1, true) ~= nil,
+    ns.UI.messageText
+)
+
+ns.Commands:Run("theme catppuccin-mocha")
+check("catppuccin mocha dark", ns.Theme:Name() == "catppuccin-mocha" and ns.Theme:Current().bg[1] < 0.5)
+ns.Commands:Run("theme catppuccin-macchiato")
+check("catppuccin macchiato applied", ns.Theme:Name() == "catppuccin-macchiato" and ns.Theme:Current().bg[1] < 0.5)
+ns.Commands:Run("theme catppuccin-frappe")
+check("catppuccin frappe applied", ns.Theme:Name() == "catppuccin-frappe" and ns.Theme:Current().bg[1] < 0.5)
+ns.Commands:Run("theme catppuccin-latte")
+check(
+    "catppuccin latte light",
+    ns.Theme:Name() == "catppuccin-latte" and ns.Theme:Current().bg[1] > 0.5,
+    ns.Theme:Current().bg[1]
+)
+ns.Commands:Run("theme dracula")
+check("dracula theme applied", ns.Theme:Name() == "dracula" and ns.Theme:Current().bg[1] < 0.5)
+ns.Commands:Run("theme gruvbox-dark")
+check("gruvbox dark theme applied", ns.Theme:Name() == "gruvbox-dark" and ns.Theme:Current().bg[1] < 0.5)
+ns.Commands:Run("theme tokyo-night")
+check("tokyo night theme applied", ns.Theme:Name() == "tokyo-night" and ns.Theme:Current().bg[1] < 0.5)
+ns.Commands:Run("theme rose-pine")
+check("rose pine theme applied", ns.Theme:Name() == "rose-pine" and ns.Theme:Current().bg[1] < 0.5)
+
+ns.Commands:Run("theme midnight")
+check("theme restored to midnight", ns.Theme:Name() == "midnight" and ns.db.theme == "midnight")
+ns.Commands:Run("theme")
+check(
+    "theme command opens picker",
+    ns.UI.themePicker:IsShown() and ns.UI.state.mode == "THEME" and ns.UI.themePicker.selected == 1,
+    tostring(ns.UI.themePicker:IsShown()) .. "/" .. tostring(ns.UI.state.mode)
+)
+ns.UI.themePicker:Key("G")
+check("theme picker G selects last", ns.UI.themePicker.selected == #ns.Theme:GetNames())
+check(
+    "highlighting theme switches live",
+    ns.UI.themePicker:IsShown() and ns.Theme:Name() == "rose-pine" and ns.db.theme == "rose-pine",
+    ns.Theme:Name()
+)
+check("theme picker renders window", #ns.UI.themePicker.names == #ns.Theme:GetNames())
+ns.UI.themePicker:Key("Enter")
+check(
+    "theme picker applies selected",
+    not ns.UI.themePicker:IsShown() and ns.Theme:Name() == "rose-pine" and ns.db.theme == "rose-pine",
+    ns.Theme:Name()
+)
+ns.Commands:Run("theme")
+check(
+    "theme picker preselects current",
+    ns.UI.themePicker:IsShown() and ns.UI.themePicker.selected == #ns.Theme:GetNames(),
+    ns.UI.themePicker.selected
+)
+ns.UI.themePicker:Key("k")
+check("theme picker k switches live", ns.UI.themePicker:IsShown() and ns.Theme:Name() == "tokyo-night", ns.Theme:Name())
+ns.UI.themePicker:Key("Esc")
+check(
+    "theme picker escape leaves highlighted theme",
+    not ns.UI.themePicker:IsShown() and ns.UI.state.mode == "NORMAL" and ns.Theme:Name() == "tokyo-night",
+    ns.Theme:Name()
+)
+ns.Commands:Run("theme midnight")
+check("theme restored again", ns.Theme:Name() == "midnight")
+
+ns.Commands:Run("theme create mytheme from nord")
+check(
+    "custom theme created",
+    ns.Theme:Name() == "mytheme"
+        and ns.db.theme == "mytheme"
+        and ns.db.customThemes.mytheme ~= nil
+        and ns.db.customThemes.mytheme.base == "nord",
+    ns.Theme:Name()
+)
+check("custom theme listed", ns.Theme:IsValid("mytheme") and not ns.Theme:IsBuiltin("mytheme"))
+local nordBg = ns.Theme:GetPalette("nord").bg[1]
+ns.Commands:Run("theme set mytheme bg #101820")
+check(
+    "custom theme color set",
+    ns.Theme:Current().bg[1] < nordBg and ns.Theme:Current().bg[1] < 0.1,
+    ns.Theme:Current().bg[1]
+)
+ns.Commands:Run("theme set mytheme nope #101820")
+check(
+    "custom theme invalid slot rejected",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Unknown color slot", 1, true) ~= nil,
+    ns.UI.messageText
+)
+ns.Commands:Run("theme set mytheme text notacolor")
+check(
+    "custom theme invalid color rejected",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Invalid color", 1, true) ~= nil,
+    ns.UI.messageText
+)
+ns.Commands:Run("theme delete nord")
+check(
+    "built-in theme cannot be deleted",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Cannot delete built-in", 1, true) ~= nil,
+    ns.UI.messageText
+)
+ns.Commands:Run("theme delete mytheme")
+check(
+    "custom theme deleted and fallback",
+    ns.db.customThemes.mytheme == nil and ns.Theme:Name() == "midnight",
+    ns.Theme:Name()
+)
+
+ns.Commands:Run("theme")
+ns.UI.themePicker:Key("c")
+check("picker custom prompt open", ns.UI:IsPromptOpen())
+ns.UI.prompt.edit:SetText("myui")
+ns.UI.prompt:Submit()
+check(
+    "picker created custom theme",
+    ns.db.customThemes.myui ~= nil and ns.Theme:Name() == "myui" and ns.UI.themePicker:IsShown(),
+    ns.Theme:Name()
+)
+ns.UI.themePicker:Key("e")
+check(
+    "picker editor opened",
+    ns.UI.themePicker.view == "editor" and ns.UI.themePicker.editThemeName == "myui",
+    ns.UI.themePicker.view
+)
+ns.UI.themePicker:Key("Enter")
+check("editor color prompt open", ns.UI:IsPromptOpen())
+ns.UI.prompt.edit:SetText("#112233")
+ns.UI.prompt:Submit()
+check(
+    "editor changed color",
+    type(ns.db.customThemes.myui.colors.bg) == "string" and ns.db.customThemes.myui.colors.bg:sub(1, 7) == "#112233",
+    ns.db.customThemes.myui.colors.bg
+)
+ns.UI.themePicker:Key("r")
+check("editor reset color", ns.db.customThemes.myui.colors.bg == nil)
+ns.UI.themePicker:Key("Esc")
+check("editor returned to themes", ns.UI.themePicker.view == "themes" and ns.UI.themePicker:IsShown())
+ns.UI.themePicker:Key("Esc")
+check("picker closed after editor flow", not ns.UI.themePicker:IsShown())
+ns.Commands:Run("theme")
+ns.UI.themePicker:Key("Delete")
+check("delete custom confirm shown", ns.UI.confirm:IsShown())
+ns.UI.confirm:Resolve(true)
+check("picker deleted custom theme", ns.db.customThemes.myui == nil and ns.Theme:Name() == "midnight", ns.Theme:Name())
+ns.UI.themePicker:Key("Esc")
+
+ns.UI:OpenCommand()
+ns.UI.prompt.edit:SetText("theme midnight")
+ns.UI.prompt:Submit()
+ns.UI:OpenCommand()
+ns.UI.prompt:RefreshSuggestion()
+check(
+    "command history ghost suggestion",
+    ns.UI.prompt.suggestionCandidate == "theme midnight",
+    ns.UI.prompt.suggestionCandidate
+)
+ns.UI.prompt.edit:SetText("the")
+ns.UI.prompt:RefreshSuggestion()
+check(
+    "command history prefix suggestion",
+    ns.UI.prompt.suggestionCandidate == "theme midnight",
+    ns.UI.prompt.suggestionCandidate
+)
+ns.UI.prompt:Complete(1)
+check("command history tab accepts", ns.UI.prompt.edit:GetText() == "theme midnight", ns.UI.prompt.edit:GetText())
+ns.UI.prompt:Complete(-1)
+check("command history shift-tab restores", ns.UI.prompt.edit:GetText() == "the", ns.UI.prompt.edit:GetText())
+ns.UI.prompt:Close()
+ns.UI:OpenCommand()
+ns.UI.prompt.edit:SetText("prob")
+ns.UI.prompt:RefreshSuggestion()
+ns.UI.prompt:Complete(1)
+check("command completion fallback works", ns.UI.prompt.edit:GetText() == "probe", ns.UI.prompt.edit:GetText())
+ns.UI.prompt:Close()
 
 io.write("smoke_ui: ", count, " checks passed\n")

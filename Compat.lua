@@ -32,6 +32,7 @@ local AUCTION_API = {
     "PostItem",
     "PostCommodity",
     "CancelAuction",
+    "CancelSell",
     "CanCancelAuction",
     "GetCancelCost",
     "GetAvailablePostCount",
@@ -43,6 +44,12 @@ local AUCTION_API = {
     "MakeItemKey",
     "GetItemKeyInfo",
     "ShouldAutoPopulatePrice",
+    "FavoritesAreAvailable",
+    "HasFavorites",
+    "HasMaxFavorites",
+    "IsFavoriteItem",
+    "SetFavoriteItem",
+    "SearchForFavorites",
     "IsThrottledMessageSystemReady",
     "ReplicateItems",
     "CloseAuctionHouse",
@@ -492,7 +499,9 @@ function Compat:Probe(live)
     add("  COMMODITY_SEARCH_RESULTS_ADDED, ITEM_SEARCH_RESULTS_UPDATED, ITEM_SEARCH_RESULTS_ADDED,")
     add("  OWNED_AUCTIONS_UPDATED, BIDS_UPDATED, COMMODITY_PRICE_UPDATED, COMMODITY_PRICE_UNAVAILABLE,")
     add("  COMMODITY_PURCHASE_SUCCEEDED, COMMODITY_PURCHASE_FAILED, AUCTION_HOUSE_AUCTION_CREATED,")
-    add("  AUCTION_MULTISELL_UPDATE, AUCTION_MULTISELL_FAILURE, AUCTION_CANCELED, BIDS_UPDATED,")
+    add(
+        "  AUCTION_MULTISELL_START, AUCTION_MULTISELL_UPDATE, AUCTION_MULTISELL_FAILURE, AUCTION_CANCELED, BIDS_UPDATED,"
+    )
     add("  AUCTION_HOUSE_THROTTLED_* , AUCTION_HOUSE_NEW_BID_RECEIVED")
 
     if live then

@@ -36,9 +36,12 @@ Type `?` in the window for the full keymap, or `:help`.
 ### Buy
 
 - Live auction house search and browse results.
+- Exact item search with quotation marks: `"Copper Ore"` uses the native exact-match filter and also enforces exact case-insensitive item-name matching client-side (excluding partial results like “Copper Claymore”); `"2770"` or a quoted item link opens that exact item’s lots directly via its item key.
 - Drill into an item to see its lots and commodity quantities.
 - Sort by name or price; load more results with `m`.
-- Bid, buy out, and buy commodity quantities with a quantity prompt.
+- Bid, buy out, and buy commodity quantities with a quantity prompt; commodity quantities default to the amount available at the selected price (toggle with `:set buyqty=on|off`).
+- Visual-buy multiple commodity price lots at once: select lots with `v`/`V` and press `b`, `B`, or `Enter`; the client buys cheapest-first and the quote confirm shows the actual total.
+- Toggle auction favorites with `f` on a Buy or Upgrades item (marked with `*` in the list) and search them with `:favorites`.
 - Reads the server throttle and reports query errors instead of failing silently.
 
 ### Sell
@@ -48,6 +51,8 @@ Type `?` in the window for the full keymap, or `:help`.
 - Auto-price from the lowest matching listing minus 1c when Blizzard's auto-price is available.
 - Shows deposit, expected total, and the price source.
 - Handles both item and commodity posting, including Blizzard's post-confirmation dialog.
+- Batch-post multiple bag stacks of the same item in one action by selecting them in visual mode (`v`/`V`) and pressing `p` or `Enter`. The Quantity field is the total items to post across the selected stacks and can be reduced below the full amount.
+- Posting shows a progress panel with overall and per-stack bars, native queue/sending/confirmation/multi-sell states, and locks form input while the client posts. Press `Esc` during posting to cancel the remaining multi-sell stacks.
 
 ### Owned and Bids
 
@@ -66,7 +71,12 @@ Type `?` in the window for the full keymap, or `:help`.
 - Item icons in every list row.
 - Search history with grey inline suggestions in the `/` prompt: `Tab` accepts, `Shift-Tab` restores the previous prefix.
 - Vim-style navigation and counts (`5j`, `gg`, `G`, `Ctrl-d`, `Ctrl-u`).
-- Visual mode for selecting rows.
+- Visual mode for selecting rows with a distinct cursor accent bar/outline and tinted visual-range fill.
+- Thirteen built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
+- `:theme` opens a scrollable modal theme picker with theme swatches, live switching as you highlight, keyboard/mouse support, and custom theme creation/editing.
+- Custom themes: `:theme create <name> [from <base>]`, `:theme set <name> <slot> <#rrggbb[aa]>`, `:theme delete <name>`, and `:theme slots`. Custom themes are saved in `ActionHouseDB.customThemes` and appear in the picker.
+- Command-line history: the `:` prompt previews recent matching commands as grey inline text; `Tab` accepts/completes and `Shift-Tab` restores the previous prefix.
+- Exact quoted searches: `"Copper Ore"` uses ExactMatch with default quality filters; quoted item IDs/links open that exact item directly.
 - Search, local filters (`quality=epic qty>=20 -bound`), and sorting.
 - Command line with completion and history.
 - `y`/`n` confirmations for buying, bidding, and cancelling.
@@ -90,8 +100,10 @@ Type `?` in the window for the full keymap, or `:help`.
 | `b` | bid |
 | `B` | buyout |
 | `p` | post (Sell) |
+| `f` | toggle favorite (Buy/Upgrades) |
+| `b` / `B` / `Enter` in visual | buy selected commodity price lots together |
 | `x` / `Delete` | cancel (Owned) |
-| `v` / `V` | visual mode / select visible |
+| `v` / `V` | visual mode on the current row (in Sell, select stacks before `p`/`Enter` to batch post) |
 | `Esc` | clear pending keys or close |
 | `q` / `Q` | close ActionHouse / close the auction house |
 
@@ -107,7 +119,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:status` | diagnostics |
 | `:throttle [reset]` | throttle state; `reset` closes the AH and reloads |
 | `:reload` | close the AH and reload the UI |
-| `:search <text>` | set search text |
+| `:search <text>` | set search text; wrap in quotes for exact name or quoted item ID/link |
 | `:filter <expr>` | local filter |
 | `:sort <field> [asc\|desc]` | sort |
 | `:set <key>=<value>` | `auto`, `confirm`, `scrolloff` |
@@ -117,6 +129,12 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:post` | open or submit the sell form |
 | `:cancel` | cancel the selected owned auction |
 | `:price` | refill the sell form price |
+| `:favorites` / `:fav` | search favorite items |
+| `:theme [name]` | open the theme picker, or switch directly to a named theme |
+| `:theme create <name> [from <base>]` | create a custom theme copied from a base theme |
+| `:theme set <name> <slot> <#hex>` | set a custom theme color |
+| `:theme delete <name>` | delete a custom theme |
+| `:theme slots` | list editable custom theme color slots |
 | `:back` | leave item detail or the sell form |
 | `:refresh` | refresh the current view |
 | `:more` | load more buy results |
@@ -134,6 +152,10 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 :set auto=on|off          open ActionHouse when the auction house opens
 :set confirm=always|off   ask y/n before buy, bid, and cancel
 :set scrolloff=0-20       rows kept above and below the cursor
+:set buyqty=on|off        prefill commodity buy qty with available at selected price (default on)
+:set theme=<name>         midnight | parchment | highcontrast | nord | espresso | catppuccin-*
+:theme                    open the theme picker
+:theme <name>             switch theme directly
 ```
 
 `confirm=threshold` is accepted but currently behaves like `always`.
@@ -142,9 +164,11 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 
 ActionHouse does not add its own confirmation before posting. Press `Enter` or `p` to post. If the client requires confirmation, Blizzard's confirmation dialog appears and the post completes when you accept it.
 
+When batch-posting selected stacks, ActionHouse sends one auction house post request with the selected total quantity; the client splits it into the required stacks and reports multi-sell progress. Each post may show Blizzard's confirmation dialog, and posting stops with a partial-post message if the client reports a failure. The form shows per-stack progress; pressing `Esc` while posting cancels the remaining client multi-sell stacks.
+
 ## Troubleshooting
 
-Run `/ahv status` first. It prints the addon version, client build, auction state, throttle state, query state, and UI mode.
+Run `/ahv status` first. It prints the addon version, client build, auction state, throttle state, query state, and UI mode. ActionHouse lets the auction house's native throttle queue pace requests instead of rejecting actions locally; the status bar shows `thr: OK`, `thr: QUEUED`, `thr: SENT`, or `thr: WAIT`.
 
 - `thr: STUCK` means Forever's auction house throttle has frozen (`IsThrottledMessageSystemReady` stuck `false`). `/reload` now closes the AH first and clears it; `:throttle reset` does the same on demand.
 - `:throttle` prints the throttle state and how long it has been unavailable. `:throttle reset` closes the AH and reloads the UI.
@@ -167,7 +191,7 @@ Source of truth: https://github.com/bookenjoyer67/ActionHouse
 ./install.sh              # copy into the Forever client; /reload to pick it up
 ./install.sh --link       # symlink instead, for iteration
 lua5.1 tests/run.lua      # unit suite
-lua5.1 tests/smoke_ui.lua # headless UI walkthrough — currently fails at the item-post check (0.5.x post-confirmation flow)
+lua5.1 tests/smoke_ui.lua # headless UI walkthrough
 stylua --check .          # formatting
 selene Util/Money.lua Util/Keys.lua State.lua Demo.lua
 ```

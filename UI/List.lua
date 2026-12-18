@@ -70,18 +70,14 @@ local QUALITY_FALLBACK = {
     [7] = { 0.9, 0.8, 0.5 },
 }
 
-local COLORS = {
-    text = { 0.85, 0.85, 0.85 },
-    dim = { 0.55, 0.55, 0.55 },
-    gold = { 1.0, 0.82, 0.0 },
-    red = { 1.0, 0.35, 0.35 },
-    green = { 0.35, 1.0, 0.35 },
-    selection = { 0.55, 0.42, 0.12, 0.55 },
-    visual = { 0.25, 0.36, 0.58, 0.55 },
-    stripe = { 0.07, 0.07, 0.08, 0.85 },
-}
+local COLORS = ns.Theme:Current()
 
 local function qualityColor(quality)
+    local theme = ns.Theme and ns.Theme:Current()
+    local override = theme and theme.quality and theme.quality[quality]
+    if override and override[1] then
+        return override[1], override[2], override[3]
+    end
     local entry = _G.ITEM_QUALITY_COLORS and _G.ITEM_QUALITY_COLORS[quality]
     if entry and entry.color then
         return entry.color.r, entry.color.g, entry.color.b
@@ -115,11 +111,29 @@ local function moneyText(value)
     return ns.Money.FormatShort(number)
 end
 
+local function blendColor(red, green, blue, overlay)
+    local alpha = overlay[4] or 1
+    local inverse = 1 - alpha
+    return red * inverse + overlay[1] * alpha, green * inverse + overlay[2] * alpha, blue * inverse + overlay[3] * alpha
+end
+
 local function cellText(key, row, slot)
     if key == "index" then
         return tostring(slot)
     elseif key == "name" then
-        return shortText(row.name, 58)
+        local favorite = false
+        if
+            ns.Auction
+            and ns.Auction.IsRowFavorite
+            and (row.view == "browse" or row.view == "commodity" or row.view == "item" or row.view == "upgrade")
+        then
+            favorite = ns.Auction:IsRowFavorite(row) and true or false
+        end
+        local text = shortText(row.name, favorite and 54 or 58)
+        if favorite then
+            return "* " .. text
+        end
+        return text
     elseif key == "level" then
         return row.level and row.level > 0 and tostring(row.level) or ""
     elseif key == "qty" then
@@ -152,7 +166,8 @@ local function cellText(key, row, slot)
     return tostring(row[key] or "")
 end
 
-local function cellColor(key, row)
+local function cellColor(key, row, highlighted)
+    local selectedText = COLORS.selectedText or COLORS.text
     if key == "name" then
         return qualityColor(row.quality or 1)
     elseif key == "price" or key == "buyout" then
@@ -160,10 +175,16 @@ local function cellColor(key, row)
     elseif key == "pct" then
         return COLORS.green[1], COLORS.green[2], COLORS.green[3]
     elseif key == "slot" then
+        if highlighted then
+            return selectedText[1], selectedText[2], selectedText[3]
+        end
         return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
     elseif key == "spec" then
         return COLORS.gold[1], COLORS.gold[2], COLORS.gold[3]
     elseif key == "replaces" then
+        if highlighted then
+            return selectedText[1], selectedText[2], selectedText[3]
+        end
         return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
     elseif key == "upgrade" then
         if (tonumber(row.gain) or 0) > 0 then
@@ -176,6 +197,9 @@ local function cellColor(key, row)
             return COLORS.green[1], COLORS.green[2], COLORS.green[3]
         elseif status == "outbid" or status == "expired" or status == "bound" then
             return COLORS.red[1], COLORS.red[2], COLORS.red[3]
+        end
+        if highlighted then
+            return selectedText[1], selectedText[2], selectedText[3]
         end
         return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
     end
@@ -302,15 +326,73 @@ function List:CreateRow(index)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
 
-    row.selection = row:CreateTexture(nil, "BACKGROUND")
-    row.selection:SetAllPoints()
-    row.selection:SetColorTexture(COLORS.selection[1], COLORS.selection[2], COLORS.selection[3], COLORS.selection[4])
-    row.selection:Hide()
+    row.visualBar = row:CreateTexture(nil, "BORDER")
+    row.visualBar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    row.visualBar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.visualBar:SetWidth(3)
+    row.visualBar:SetColorTexture(COLORS.visualBar[1], COLORS.visualBar[2], COLORS.visualBar[3], COLORS.visualBar[4])
+    row.visualBar:Hide()
+
+    row.cursorBar = row:CreateTexture(nil, "BORDER")
+    row.cursorBar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    row.cursorBar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.cursorBar:SetWidth(3)
+    row.cursorBar:SetColorTexture(COLORS.cursorBar[1], COLORS.cursorBar[2], COLORS.cursorBar[3], COLORS.cursorBar[4])
+    row.cursorBar:Hide()
+
+    row.cursorTop = row:CreateTexture(nil, "BORDER")
+    row.cursorTop:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    row.cursorTop:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
+    row.cursorTop:SetHeight(1)
+    row.cursorTop:SetColorTexture(
+        COLORS.cursorOutline[1],
+        COLORS.cursorOutline[2],
+        COLORS.cursorOutline[3],
+        COLORS.cursorOutline[4]
+    )
+    row.cursorTop:Hide()
+
+    row.cursorBottom = row:CreateTexture(nil, "BORDER")
+    row.cursorBottom:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.cursorBottom:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+    row.cursorBottom:SetHeight(1)
+    row.cursorBottom:SetColorTexture(
+        COLORS.cursorOutline[1],
+        COLORS.cursorOutline[2],
+        COLORS.cursorOutline[3],
+        COLORS.cursorOutline[4]
+    )
+    row.cursorBottom:Hide()
 
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(ICON_SIZE, ICON_SIZE)
     row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     row.icon:Hide()
+
+    row.nameBox = CreateFrame("Frame", nil, row)
+    row.nameBox:SetSize(80, 16)
+    row.nameBox.bg = row.nameBox:CreateTexture(nil, "BACKGROUND")
+    row.nameBox.bg:SetAllPoints()
+    row.nameBox.bg:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.04)
+    row.nameBox.edges = {}
+    local function nameBoxEdge(pointA, pointB, width, height)
+        local edge = row.nameBox:CreateTexture(nil, "BORDER")
+        edge:SetPoint(pointA)
+        edge:SetPoint(pointB)
+        if width then
+            edge:SetWidth(width)
+        end
+        if height then
+            edge:SetHeight(height)
+        end
+        edge:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.35)
+        row.nameBox.edges[#row.nameBox.edges + 1] = edge
+    end
+    nameBoxEdge("TOPLEFT", "TOPRIGHT", nil, 1)
+    nameBoxEdge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
+    nameBoxEdge("TOPLEFT", "BOTTOMLEFT", 1, nil)
+    nameBoxEdge("TOPRIGHT", "BOTTOMRIGHT", 1, nil)
+    row.nameBox:Hide()
 
     row.texts = {}
     for columnIndex = 1, #self.columns do
@@ -400,26 +482,64 @@ function List:Refresh()
             local data = self.state.rows[dataIndex]
             row.dataIndex = dataIndex
             row:Show()
-            row.bg:SetColorTexture(COLORS.stripe[1], COLORS.stripe[2], COLORS.stripe[3], COLORS.stripe[4])
-            if dataIndex % 2 == 0 then
-                row.bg:SetColorTexture(0.10, 0.10, 0.11, 0.85)
-            end
-
             local selected = dataIndex == self.state.cursor
             local inVisual = self.state.mode == "VISUAL" and dataIndex >= visualFrom and dataIndex <= visualTo
-            if selected then
-                row.selection:SetColorTexture(
-                    COLORS.selection[1],
-                    COLORS.selection[2],
-                    COLORS.selection[3],
-                    COLORS.selection[4]
-                )
-                row.selection:Show()
-            elseif inVisual then
-                row.selection:SetColorTexture(COLORS.visual[1], COLORS.visual[2], COLORS.visual[3], COLORS.visual[4])
-                row.selection:Show()
+
+            -- Composite row highlights into the base background instead of
+            -- stacking translucent textures. This keeps the cursor identical
+            -- on alternating rows and avoids same-layer draw-order flicker.
+            local base
+            if selected or inVisual then
+                base = COLORS.bg
             else
-                row.selection:Hide()
+                base = dataIndex % 2 == 0 and COLORS.rowStripe2 or COLORS.rowStripe1
+            end
+            local red, green, blue = base[1], base[2], base[3]
+            if inVisual then
+                red, green, blue = blendColor(red, green, blue, COLORS.visualFill)
+            end
+            if selected then
+                red, green, blue = blendColor(red, green, blue, COLORS.cursorFill)
+            end
+            row.bg:SetColorTexture(red, green, blue, base[4] or 1)
+
+            if inVisual then
+                row.visualBar:SetColorTexture(
+                    COLORS.visualBar[1],
+                    COLORS.visualBar[2],
+                    COLORS.visualBar[3],
+                    COLORS.visualBar[4]
+                )
+                row.visualBar:Show()
+            else
+                row.visualBar:Hide()
+            end
+            if selected then
+                row.cursorBar:SetColorTexture(
+                    COLORS.cursorBar[1],
+                    COLORS.cursorBar[2],
+                    COLORS.cursorBar[3],
+                    COLORS.cursorBar[4]
+                )
+                row.cursorBar:Show()
+                row.cursorTop:SetColorTexture(
+                    COLORS.cursorOutline[1],
+                    COLORS.cursorOutline[2],
+                    COLORS.cursorOutline[3],
+                    COLORS.cursorOutline[4]
+                )
+                row.cursorTop:Show()
+                row.cursorBottom:SetColorTexture(
+                    COLORS.cursorOutline[1],
+                    COLORS.cursorOutline[2],
+                    COLORS.cursorOutline[3],
+                    COLORS.cursorOutline[4]
+                )
+                row.cursorBottom:Show()
+            else
+                row.cursorBar:Hide()
+                row.cursorTop:Hide()
+                row.cursorBottom:Hide()
             end
 
             local icon = ns.ItemIcon and ns.ItemIcon(data.itemID, data.itemLink, data.icon)
@@ -430,13 +550,37 @@ function List:Refresh()
                 row.icon:Hide()
             end
 
+            local nameText
             for columnIndex, column in ipairs(self.columns) do
                 local text = row.texts[columnIndex]
                 if text then
                     text:Show()
                     text:SetText(cellText(column.key, data, dataIndex))
-                    local r, g, b = cellColor(column.key, data)
+                    local r, g, b = cellColor(column.key, data, selected or inVisual)
                     text:SetTextColor(r, g, b)
+                    if column.key == "name" then
+                        nameText = text
+                    end
+                end
+            end
+
+            local isCommodity = data.kind == "commodity" or data.view == "commodity"
+            if row.nameBox then
+                if isCommodity and nameText then
+                    local textWidth = tonumber(nameText:GetStringWidth()) or 0
+                    if textWidth <= 0 then
+                        textWidth = 80
+                    end
+                    row.nameBox:ClearAllPoints()
+                    row.nameBox:SetPoint("LEFT", nameText, "LEFT", -4, 0)
+                    row.nameBox:SetSize(math.max(16, math.floor(textWidth + 10)), 15)
+                    row.nameBox.bg:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.04)
+                    for _, edge in ipairs(row.nameBox.edges or {}) do
+                        edge:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.35)
+                    end
+                    row.nameBox:Show()
+                else
+                    row.nameBox:Hide()
                 end
             end
         else
@@ -444,6 +588,15 @@ function List:Refresh()
             row:Hide()
         end
     end
+end
+
+function List:ApplyTheme()
+    if ns.UI and ns.UI.listHeader and ns.UI.listHeader.texts then
+        for _, text in ipairs(ns.UI.listHeader.texts) do
+            text:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
+        end
+    end
+    self:Refresh()
 end
 
 function List:GetWidth()
