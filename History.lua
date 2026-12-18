@@ -1,0 +1,801 @@
+local ADDON_NAME, ns = ...
+local History = {}
+
+ns.History = History
+
+local HISTORY_VERSION = 1
+local MAX_SAMPLES = 120
+local RETENTION_SECONDS = 90 * 86400
+local COALESCE_SECONDS = 600
+local MAX_ITEMS = 2000
+local MAX_SCAN_ITEMS = 250
+local DEFAULT_WINDOW = 30 * 86400
+local EMA_ALPHA = 0.35
+local TREND_THRESHOLD_PCT = 0.5
+
+local function realmName()
+    local getRealm = rawget(_G, "GetNormalizedRealmName") or rawget(_G, "GetRealmName")
+    if type(getRealm) == "function" then
+        local ok, value = pcall(getRealm)
+        if ok and value and tostring(value) ~= "" then
+            return tostring(value)
+        end
+    end
+    return "?"
+end
+
+local function nameForItem(itemID, fallback)
+    if fallback and tostring(fallback) ~= "" then
+        return tostring(fallback)
+    end
+    local getInfo = rawget(_G, "GetItemInfo")
+    local cItem = rawget(_G, "C_Item")
+    if cItem and type(cItem.GetItemInfo) == "function" then
+        getInfo = cItem.GetItemInfo
+    end
+    if type(getInfo) == "function" then
+        local ok, name = pcall(getInfo, itemID)
+        if ok and name and tostring(name) ~= "" then
+            return tostring(name)
+        end
+    end
+    return "Item " .. tostring(itemID or "?")
+end
+
+function History:Now()
+    if type(self.clock) == "function" then
+        local ok, value = pcall(self.clock, self)
+        if ok and type(value) == "number" then
+            return value
+        end
+    end
+    local timeFn = rawget(_G, "time")
+    if type(timeFn) == "function" then
+        local ok, value = pcall(timeFn)
+        if ok and type(value) == "number" then
+            return value
+        end
+    end
+    return 0
+end
+
+function History:EnsureDB()
+    local db = ns.db
+    if type(db) ~= "table" then
+        return nil
+    end
+    local store = db.priceHistory
+    if type(store) ~= "table" then
+        store = {
+            version = HISTORY_VERSION,
+            items = {},
+        }
+        db.priceHistory = store
+    end
+    if type(store.items) ~= "table" then
+        store.items = {}
+    end
+    if (tonumber(store.version) or 0) < HISTORY_VERSION then
+        store.version = HISTORY_VERSION
+    end
+    return store
+end
+
+function History:Init()
+    return self:EnsureDB()
+end
+
+function History:KeyFor(itemID, itemKey)
+    itemID = tonumber(itemID)
+    if not itemID or itemID <= 0 then
+        return nil
+    end
+    local level, suffix, pet = 0, 0, 0
+    if type(itemKey) == "table" then
+        level = tonumber(itemKey.itemLevel) or 0
+        suffix = tonumber(itemKey.itemSuffix) or 0
+        pet = tonumber(itemKey.battlePetSpeciesID) or 0
+    end
+    if level == 0 and suffix == 0 and pet == 0 then
+        return string.format("%s|%d", realmName(), itemID)
+    end
+    return string.format("%s|%d:%d:%d:%d", realmName(), itemID, level, suffix, pet)
+end
+
+local function itemKeyFromKey(key)
+    local text = tostring(key or "")
+    local itemID, level, suffix, pet = text:match("|(%d+):(%d+):(%d+):(%d+)$")
+    if itemID then
+        return {
+            itemID = tonumber(itemID),
+            itemLevel = tonumber(level) or 0,
+            itemSuffix = tonumber(suffix) or 0,
+            battlePetSpeciesID = tonumber(pet) or 0,
+        }
+    end
+    itemID = text:match("|(%d+)$")
+    if itemID then
+        return {
+            itemID = tonumber(itemID),
+            itemLevel = 0,
+            itemSuffix = 0,
+            battlePetSpeciesID = 0,
+        }
+    end
+    return nil
+end
+
+function History:PruneRecord(record, now)
+    if type(record) ~= "table" or type(record.samples) ~= "table" then
+        return
+    end
+    local samples = record.samples
+    local cutoff = (now or self:Now()) - RETENTION_SECONDS
+    while samples[1] and samples[1].t < cutoff do
+        table.remove(samples, 1)
+    end
+    while #samples > MAX_SAMPLES do
+        table.remove(samples, 1)
+    end
+end
+
+function History:EnforceItemLimit(keepKey)
+    local store = self:EnsureDB()
+    if not store then
+        return
+    end
+    local count = 0
+    for _ in pairs(store.items) do
+        count = count + 1
+    end
+    while count > MAX_ITEMS do
+        local oldestKey, oldestUpdated
+        for key, record in pairs(store.items) do
+            if key ~= keepKey then
+                local updated = tonumber(record.updated) or 0
+                if not oldestUpdated or updated < oldestUpdated then
+                    oldestKey = key
+                    oldestUpdated = updated
+                end
+            end
+        end
+        if not oldestKey then
+            break
+        end
+        store.items[oldestKey] = nil
+        count = count - 1
+    end
+end
+
+function History:Record(itemID, sample, opts)
+    local store = self:EnsureDB()
+    if not store or type(sample) ~= "table" then
+        return nil
+    end
+    opts = opts or {}
+    local itemKey = opts.itemKey or sample.itemKey
+    if type(itemKey) ~= "table" then
+        itemKey = nil
+    end
+    local key = opts.key or self:KeyFor(itemID, itemKey)
+    if not key then
+        return nil
+    end
+    local minPrice = tonumber(sample.min)
+    local marketPrice = tonumber(sample.market)
+    if not minPrice or minPrice <= 0 then
+        minPrice = marketPrice
+    end
+    if not minPrice or minPrice <= 0 then
+        return nil
+    end
+    if not marketPrice or marketPrice <= 0 then
+        marketPrice = minPrice
+    end
+
+    local now = self:Now()
+    local t = tonumber(sample.t) or now
+    local coalesceWindow = opts.coalesce
+    if coalesceWindow == nil then
+        coalesceWindow = COALESCE_SECONDS
+    end
+    local source = tostring(sample.src or opts.src or "view")
+    local name = sample.name or opts.name
+
+    local record = store.items[key]
+    if not record then
+        record = {
+            itemID = tonumber(itemID) or 0,
+            samples = {},
+        }
+        store.items[key] = record
+    end
+    record.itemID = tonumber(itemID) or record.itemID
+    if itemKey then
+        record.itemKey = itemKey
+    end
+    if name and tostring(name) ~= "" then
+        record.name = tostring(name)
+    elseif not record.name then
+        record.name = nameForItem(record.itemID)
+    end
+    record.updated = t
+
+    local samples = record.samples
+    local last = samples[#samples]
+    local added = true
+    local qty = tonumber(sample.qty) or 0
+    local count = tonumber(sample.count) or 0
+    if last and coalesceWindow > 0 and t >= last.t and (t - last.t) < coalesceWindow then
+        last.min = minPrice
+        last.market = marketPrice
+        last.qty = qty
+        last.count = count
+        last.src = source
+        added = false
+    else
+        if last and t < last.t then
+            t = last.t
+        end
+        samples[#samples + 1] = {
+            t = t,
+            min = minPrice,
+            market = marketPrice,
+            qty = qty,
+            count = count,
+            src = source,
+        }
+    end
+
+    self:PruneRecord(record, now)
+    self:EnforceItemLimit(key)
+    return record, added
+end
+
+function History:GetRecordByKey(key)
+    local store = self:EnsureDB()
+    if not store or type(key) ~= "string" then
+        return nil
+    end
+    return store.items[key]
+end
+
+function History:GetRecord(itemID, itemKey)
+    return self:GetRecordByKey(self:KeyFor(itemID, itemKey))
+end
+
+function History:FindRecord(itemID, itemKey)
+    local key = self:KeyFor(itemID, itemKey)
+    local record = key and self:GetRecordByKey(key) or nil
+    if record then
+        return key, record
+    end
+    itemID = tonumber(itemID)
+    local store = self:EnsureDB()
+    if not itemID or not store then
+        return nil
+    end
+    local bestKey, bestRecord, bestUpdated
+    for candidateKey, candidate in pairs(store.items) do
+        if candidate.itemID == itemID then
+            local updated = tonumber(candidate.updated) or 0
+            if not bestUpdated or updated > bestUpdated then
+                bestKey = candidateKey
+                bestRecord = candidate
+                bestUpdated = updated
+            end
+        end
+    end
+    return bestKey, bestRecord
+end
+
+function History:ClearKey(key)
+    local store = self:EnsureDB()
+    if not store or type(key) ~= "string" then
+        return false
+    end
+    if store.items[key] == nil then
+        return false
+    end
+    store.items[key] = nil
+    return true
+end
+
+function History:Clear(itemID, itemKey)
+    return self:ClearKey(self:KeyFor(itemID, itemKey))
+end
+
+function History:ClearAll()
+    local store = self:EnsureDB()
+    if not store then
+        return 0
+    end
+    local count = 0
+    for _ in pairs(store.items) do
+        count = count + 1
+    end
+    store.items = {}
+    return count
+end
+
+function History:Count()
+    local store = self:EnsureDB()
+    if not store then
+        return 0
+    end
+    local count = 0
+    for _ in pairs(store.items) do
+        count = count + 1
+    end
+    return count
+end
+
+function History:GetTracks()
+    local store = self:EnsureDB()
+    local result = {}
+    if not store then
+        return result
+    end
+    for key, record in pairs(store.items) do
+        result[#result + 1] = {
+            key = key,
+            itemID = record.itemID,
+            name = record.name,
+            updated = record.updated,
+            samples = record.samples,
+        }
+    end
+    table.sort(result, function(left, right)
+        if (left.updated or 0) == (right.updated or 0) then
+            return tostring(left.name or "") < tostring(right.name or "")
+        end
+        return (left.updated or 0) > (right.updated or 0)
+    end)
+    return result
+end
+
+function History:FindByName(text)
+    text = tostring(text or ""):lower()
+    if text == "" then
+        return nil
+    end
+    local tracks = self:GetTracks()
+    for _, track in ipairs(tracks) do
+        if tostring(track.name or ""):lower() == text then
+            return track
+        end
+    end
+    for _, track in ipairs(tracks) do
+        if tostring(track.name or ""):lower():find(text, 1, true) then
+            return track
+        end
+    end
+    return nil
+end
+
+local function samplePrice(sample, field)
+    if field and sample[field] then
+        return tonumber(sample[field])
+    end
+    return tonumber(sample.market) or tonumber(sample.min)
+end
+
+function History:SeriesForKey(key, windowSeconds, field)
+    local record = self:GetRecordByKey(key)
+    if not record or type(record.samples) ~= "table" then
+        return {}
+    end
+    local now = self:Now()
+    local window = windowSeconds
+    if window == nil then
+        window = DEFAULT_WINDOW
+    end
+    local cutoff = window > 0 and (now - window) or nil
+    local result = {}
+    for _, sample in ipairs(record.samples) do
+        local value = samplePrice(sample, field)
+        if value and value > 0 and (not cutoff or sample.t >= cutoff) then
+            result[#result + 1] = sample
+        end
+    end
+    return result
+end
+
+function History:Series(itemID, itemKey, windowSeconds, field)
+    return self:SeriesForKey(self:KeyFor(itemID, itemKey), windowSeconds, field)
+end
+
+function History:SummarizeSamples(samples, opts)
+    opts = opts or {}
+    local field = opts.field
+    local window = opts.windowSeconds
+    if window == nil then
+        window = DEFAULT_WINDOW
+    end
+    local now = tonumber(opts.now) or self:Now()
+    local cutoff = window > 0 and (now - window) or nil
+
+    local points = {}
+    local values = {}
+    for _, sample in ipairs(samples or {}) do
+        local price = samplePrice(sample, field)
+        local t = tonumber(sample.t)
+        if price and price > 0 and t and (not cutoff or t >= cutoff) then
+            points[#points + 1] = sample
+            values[#values + 1] = price
+        end
+    end
+    local n = #points
+    if n == 0 then
+        return nil
+    end
+
+    local minValue, maxValue, sum = values[1], values[1], 0
+    local sorted = {}
+    for index = 1, n do
+        local value = values[index]
+        sorted[index] = value
+        sum = sum + value
+        if value < minValue then
+            minValue = value
+        end
+        if value > maxValue then
+            maxValue = value
+        end
+    end
+    table.sort(sorted)
+    local average = sum / n
+    local median
+    if n % 2 == 1 then
+        median = sorted[(n + 1) / 2]
+    else
+        median = (sorted[n / 2] + sorted[n / 2 + 1]) / 2
+    end
+
+    local variance = 0
+    for index = 1, n do
+        local diff = values[index] - average
+        variance = variance + diff * diff
+    end
+    variance = variance / n
+    local stdev = math.sqrt(variance)
+    local volatility = average > 0 and (stdev / average) * 100 or 0
+
+    local first = values[1]
+    local current = values[n]
+    local change = current - first
+    local changePct = first > 0 and (change / first) * 100 or 0
+    local previous = n > 1 and values[n - 1] or nil
+    local prevChange = previous and (current - previous) or 0
+    local prevPct = previous and previous > 0 and (prevChange / previous) * 100 or 0
+
+    local slope = 0
+    if n >= 2 then
+        local startTime = tonumber(points[1].t) or 0
+        local sumX, sumY, sumXY, sumXX = 0, 0, 0, 0
+        for index = 1, n do
+            local x = ((tonumber(points[index].t) or startTime) - startTime) / 86400
+            local y = values[index]
+            sumX = sumX + x
+            sumY = sumY + y
+            sumXY = sumXY + x * y
+            sumXX = sumXX + x * x
+        end
+        local denominator = n * sumXX - sumX * sumX
+        if denominator ~= 0 then
+            slope = (n * sumXY - sumX * sumY) / denominator
+        end
+    end
+    local slopePct = average > 0 and (slope / average) * 100 or 0
+    local trend = "stable"
+    if slopePct > TREND_THRESHOLD_PCT then
+        trend = "rising"
+    elseif slopePct < -TREND_THRESHOLD_PCT then
+        trend = "falling"
+    end
+
+    local emaSeries = {}
+    local ema = values[1]
+    for index = 1, n do
+        if index == 1 then
+            ema = values[1]
+        else
+            ema = values[index] * EMA_ALPHA + ema * (1 - EMA_ALPHA)
+        end
+        emaSeries[index] = ema
+    end
+
+    return {
+        count = n,
+        points = points,
+        values = values,
+        current = current,
+        first = first,
+        min = minValue,
+        max = maxValue,
+        average = average,
+        median = median,
+        change = change,
+        changePct = changePct,
+        previous = previous,
+        prevChange = prevChange,
+        prevPct = prevPct,
+        volatility = volatility,
+        slope = slope,
+        slopePct = slopePct,
+        trend = trend,
+        ema = emaSeries[n],
+        emaSeries = emaSeries,
+        firstAt = tonumber(points[1].t) or 0,
+        lastAt = tonumber(points[n].t) or 0,
+    }
+end
+
+function History:SummarizeKey(key, windowSeconds, field)
+    local series = self:SeriesForKey(key, windowSeconds, field)
+    local summary = self:SummarizeSamples(series, {
+        windowSeconds = windowSeconds,
+        field = field,
+    })
+    local record = self:GetRecordByKey(key)
+    return summary, series, record
+end
+
+function History:Summarize(itemID, itemKey, windowSeconds, field)
+    return self:SummarizeKey(self:KeyFor(itemID, itemKey), windowSeconds, field)
+end
+
+function History:FormatAge(t, now)
+    t = tonumber(t)
+    if not t then
+        return "?"
+    end
+    now = tonumber(now) or self:Now()
+    local seconds = now - t
+    if seconds < 0 then
+        seconds = 0
+    end
+    if seconds < 60 then
+        return "now"
+    elseif seconds < 3600 then
+        return string.format("%dm ago", math.floor(seconds / 60))
+    elseif seconds < 86400 then
+        return string.format("%dh ago", math.floor(seconds / 3600))
+    end
+    return string.format("%dd ago", math.floor(seconds / 86400))
+end
+
+local function priceFromValue(value)
+    if type(value) == "number" and value > 0 then
+        return value, value
+    end
+    if type(value) ~= "table" then
+        return nil
+    end
+    local minPrice = tonumber(value.minPrice)
+        or tonumber(value.min)
+        or tonumber(value.price)
+        or tonumber(value.unitPrice)
+    local marketPrice = tonumber(value.marketPrice)
+        or tonumber(value.market)
+        or tonumber(value.avgPrice)
+        or tonumber(value.average)
+        or minPrice
+    if not minPrice or minPrice <= 0 then
+        minPrice = marketPrice
+    end
+    if not marketPrice or marketPrice <= 0 then
+        marketPrice = minPrice
+    end
+    if minPrice and minPrice > 0 then
+        return minPrice, marketPrice or minPrice
+    end
+    return nil
+end
+
+local function tryCall(fn, ...)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(fn, ...)
+    if not ok then
+        return nil
+    end
+    return value
+end
+
+function History:PriceFromAuctionator(itemID, itemKey)
+    local auctionator = rawget(_G, "Auctionator")
+    if type(auctionator) ~= "table" then
+        return nil
+    end
+    local candidates = {}
+    local api = type(auctionator.API) == "table" and auctionator.API.v1
+    if type(api) == "table" then
+        if itemKey and type(api.GetAuctionPriceByItemKey) == "function" then
+            candidates[#candidates + 1] = { api.GetAuctionPriceByItemKey, api, itemKey }
+        end
+        if type(api.GetAuctionPriceByItemID) == "function" then
+            candidates[#candidates + 1] = { api.GetAuctionPriceByItemID, api, itemID }
+        end
+    end
+    if itemKey and type(auctionator.GetAuctionPriceByItemKey) == "function" then
+        candidates[#candidates + 1] = { auctionator.GetAuctionPriceByItemKey, auctionator, itemKey }
+    end
+    if type(auctionator.GetAuctionPriceByItemID) == "function" then
+        candidates[#candidates + 1] = { auctionator.GetAuctionPriceByItemID, auctionator, itemID }
+    end
+    for _, candidate in ipairs(candidates) do
+        local value = tryCall(candidate[1], candidate[3])
+        local minPrice, marketPrice = priceFromValue(value)
+        if minPrice then
+            return minPrice, marketPrice
+        end
+        value = tryCall(candidate[1], candidate[2], candidate[3])
+        minPrice, marketPrice = priceFromValue(value)
+        if minPrice then
+            return minPrice, marketPrice
+        end
+    end
+    return nil
+end
+
+function History:RecordScan()
+    local store = self:EnsureDB()
+    if not store then
+        return 0
+    end
+    local candidates = {}
+    local seen = {}
+    local function addCandidate(key, itemID, itemKey, name)
+        itemID = tonumber(itemID)
+        if not itemID then
+            return
+        end
+        local candidateKey = key or self:KeyFor(itemID, itemKey)
+        if not candidateKey or seen[candidateKey] then
+            return
+        end
+        seen[candidateKey] = true
+        candidates[#candidates + 1] = {
+            key = candidateKey,
+            itemID = itemID,
+            itemKey = itemKey or itemKeyFromKey(candidateKey),
+            name = name,
+        }
+    end
+    for key, record in pairs(store.items) do
+        addCandidate(key, record.itemID, record.itemKey, record.name)
+    end
+    if ns.Auction and type(ns.Auction.GetRows) == "function" then
+        for _, row in ipairs(ns.Auction:GetRows() or {}) do
+            if type(row.itemKey) == "table" then
+                addCandidate(nil, row.itemID, row.itemKey, row.name)
+            elseif tonumber(row.itemID) then
+                addCandidate(nil, row.itemID, nil, row.name)
+            end
+        end
+    end
+    table.sort(candidates, function(left, right)
+        return (left.itemID or 0) < (right.itemID or 0)
+    end)
+
+    local now = self:Now()
+    local recorded = 0
+    for index, candidate in ipairs(candidates) do
+        if index > MAX_SCAN_ITEMS then
+            break
+        end
+        local minPrice, marketPrice = self:PriceFromAuctionator(candidate.itemID, candidate.itemKey)
+        if minPrice then
+            local _, added = self:Record(candidate.itemID, {
+                t = now,
+                min = minPrice,
+                market = marketPrice or minPrice,
+                src = "scan",
+                name = candidate.name,
+            }, {
+                key = candidate.key,
+                itemKey = candidate.itemKey,
+                name = candidate.name,
+            })
+            if added then
+                recorded = recorded + 1
+            end
+        end
+    end
+    return recorded
+end
+
+local function weightedMedian(prices)
+    local totalQty = 0
+    for _, entry in ipairs(prices) do
+        totalQty = totalQty + (entry.qty or 0)
+    end
+    if totalQty <= 0 then
+        return nil
+    end
+    table.sort(prices, function(left, right)
+        return left.price < right.price
+    end)
+    local half = totalQty / 2
+    local running = 0
+    for _, entry in ipairs(prices) do
+        running = running + (entry.qty or 0)
+        if running >= half then
+            return entry.price
+        end
+    end
+    return prices[#prices].price
+end
+
+local function medianOfSorted(sorted)
+    local n = #sorted
+    if n == 0 then
+        return nil
+    end
+    if n % 2 == 1 then
+        return sorted[(n + 1) / 2]
+    end
+    return (sorted[n / 2] + sorted[n / 2 + 1]) / 2
+end
+
+function History:RecordView(itemID, itemKey, rows, isCommodity, name)
+    if type(rows) ~= "table" or #rows == 0 then
+        return nil
+    end
+    local entries = {}
+    local totalQty = 0
+    local itemPrices = {}
+    if isCommodity then
+        for _, row in ipairs(rows) do
+            local price = tonumber(row.price or row.unitPrice)
+            local qty = tonumber(row.qty or row.quantity) or 0
+            if price and price > 0 then
+                entries[#entries + 1] = { price = price, qty = math.max(1, qty) }
+                totalQty = totalQty + qty
+            end
+        end
+    else
+        for _, row in ipairs(rows) do
+            local buyout = tonumber(row.buyout)
+            local price = tonumber(row.price or row.bid)
+            local chosen = buyout and buyout > 0 and buyout or price
+            local qty = tonumber(row.qty or row.quantity) or 1
+            if chosen and chosen > 0 then
+                entries[#entries + 1] = { price = chosen, qty = math.max(1, qty) }
+                itemPrices[#itemPrices + 1] = chosen
+                totalQty = totalQty + qty
+            end
+        end
+    end
+    local count = #entries
+    if count == 0 then
+        return nil
+    end
+    local minPrice, marketPrice
+    if isCommodity then
+        minPrice = entries[1].price
+        for _, entry in ipairs(entries) do
+            if entry.price < minPrice then
+                minPrice = entry.price
+            end
+        end
+        marketPrice = weightedMedian(entries)
+    else
+        table.sort(itemPrices)
+        minPrice = itemPrices[1]
+        marketPrice = medianOfSorted(itemPrices)
+    end
+    return self:Record(itemID, {
+        min = minPrice,
+        market = marketPrice or minPrice,
+        qty = totalQty,
+        count = count,
+        src = "view",
+        name = name,
+    }, {
+        itemKey = itemKey,
+        name = name,
+    })
+end

@@ -21,9 +21,14 @@ local DEFAULTS = {
     theme = "midnight",
     customThemes = {},
     buyQuantityAtPrice = true,
+    themeGags = true,
     history = {
         cmd = {},
         search = {},
+    },
+    priceHistory = {
+        version = 1,
+        items = {},
     },
     ui = {},
 }
@@ -134,7 +139,8 @@ local function showUsage()
     ns:Print("  :sell  :owned  :bids  :post  :cancel  :raise [money]  :price")
     ns:Print("  :search <text>  :filter <expr>  :sort <field> [asc|desc]  :set <key>=<value>")
     ns:Print("  :buy [qty]  :bid [money]  :messages  :version  :refresh  :more")
-    ns:Print("  :scan [incremental|replicate|status]  :back  :tab <name>  :b / :blizzard  :q  :reload")
+    ns:Print("  :scan [incremental|replicate|status]  :history [itemID|name|clear]")
+    ns:Print("  :back  :tab <name>  :b / :blizzard  :q  :reload")
 end
 
 local events = CreateFrame("Frame")
@@ -153,6 +159,9 @@ events:SetScript("OnEvent", function(_, event, ...)
         local addon = ...
         if addon == ADDON_NAME then
             initDatabase()
+            if ns.History then
+                ns.History:Init()
+            end
         end
         return
     end
@@ -160,6 +169,9 @@ events:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" then
         if not ns.db then
             initDatabase()
+        end
+        if ns.History then
+            ns.History:Init()
         end
         if not ns.Compat:IsForever() then
             ns.disabled = true

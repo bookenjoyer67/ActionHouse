@@ -102,7 +102,7 @@ function ThemePicker:New(parent)
                 return
             end
             self.selected = row.dataIndex
-            self:SwitchToSelected()
+            self:SwitchToSelected(true)
         end)
 
         row:Hide()
@@ -306,14 +306,14 @@ function ThemePicker:Hide()
     end
 end
 
-function ThemePicker:SwitchToSelected()
+function ThemePicker:SwitchToSelected(preview)
     local names = self.names
     local themeName = names[self.selected]
     if not themeName then
         return
     end
     if themeName ~= ns.Theme:Name() then
-        local ok, err = ns.Theme:Set(themeName, true)
+        local ok, err = ns.Theme:Set(themeName, true, preview)
         if not ok then
             if ns.UI and ns.UI.SetMessage then
                 ns.UI:SetMessage(err or "Unknown theme.", true)
@@ -339,11 +339,15 @@ function ThemePicker:Select(index)
         index = index - total
     end
     self.selected = index
-    self:SwitchToSelected()
+    self:SwitchToSelected(true)
 end
 
 function ThemePicker:Apply()
-    self:SwitchToSelected()
+    local themeName = self.names[self.selected]
+    self:SwitchToSelected(true)
+    if themeName and ns.Theme:Name() == themeName and ns.UI and type(ns.UI.PlayThemeGag) == "function" then
+        ns.UI:PlayThemeGag(themeName)
+    end
     self:Hide()
 end
 

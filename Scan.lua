@@ -130,6 +130,12 @@ function listener:ReceiveEvent(eventName, ...)
         state.kind = kind
         state.progress = 1
         notify("Auctionator " .. labelFor(kind) .. " complete.")
+        if ns.History and type(ns.History.RecordScan) == "function" then
+            local ok, count = pcall(ns.History.RecordScan, ns.History)
+            if ok and type(count) == "number" and count > 0 then
+                notify(string.format("Price history: %d samples updated.", count))
+            end
+        end
     elseif suffix == "failed" then
         state.active = false
         state.kind = kind

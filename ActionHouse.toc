@@ -22,6 +22,7 @@ Util/Money.lua
 Util/Keys.lua
 Util/Icons.lua
 State.lua
+History.lua
 Demo.lua
 Auction.lua
 Sell.lua
@@ -34,6 +35,7 @@ UI/Help.lua
 UI/Confirm.lua
 UI/SellForm.lua
 UI/ThemePicker.lua
+UI/History.lua
 UI/Frame.lua
 Keymap.lua
 Commands.lua
