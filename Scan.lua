@@ -9,10 +9,33 @@ local state = {
     kind = nil,
     progress = 0,
     starting = false,
+    hasProgress = false,
+    session = 0,
+    startedAt = 0,
+    progressAt = 0,
+    closed = false,
 }
 
 local listener = {}
 local registeredBus
+
+local function now()
+    local getTime = rawget(_G, "GetTime")
+    if type(getTime) == "function" then
+        local ok, value = pcall(getTime)
+        if ok and tonumber(value) then
+            return value
+        end
+    end
+    local wall = rawget(_G, "time")
+    if type(wall) == "function" then
+        local ok, value = pcall(wall)
+        if ok and tonumber(value) then
+            return value
+        end
+    end
+    return 0
+end
 
 local function getAuctionator()
     return rawget(_G, "Auctionator")
@@ -66,10 +89,58 @@ local function labelFor(kind)
     return kind == "replicate" and "replicate scan" or "scan"
 end
 
+local function kindLabel(kind)
+    return kind == "replicate" and "Replicate scan" or "Incremental scan"
+end
+
 local function notify(text, isError)
     if type(ns.Notify) == "function" then
         pcall(ns.Notify, ns, text, isError)
     end
+end
+
+local function beginSession(kind)
+    if state.active then
+        if not state.kind and kind then
+            state.kind = kind
+        end
+        return false
+    end
+    local stamp = now()
+    state.session = (state.session or 0) + 1
+    state.active = true
+    state.kind = kind or "incremental"
+    state.progress = 0
+    state.hasProgress = false
+    state.startedAt = stamp
+    state.progressAt = stamp
+    return true
+end
+
+local function finishSession(kind, outcome)
+    if not state.active then
+        return false
+    end
+    state.active = false
+    state.kind = kind or state.kind
+    if outcome == "complete" then
+        state.progress = 1
+    elseif outcome == "failed" then
+        state.progress = 0
+        state.hasProgress = false
+    end
+    if outcome == "complete" then
+        notify("Auctionator " .. labelFor(state.kind) .. " complete.")
+        if ns.History and type(ns.History.RecordScan) == "function" then
+            local ok, count = pcall(ns.History.RecordScan, ns.History)
+            if ok and type(count) == "number" and count > 0 then
+                notify(string.format("Price history: %d samples updated.", count))
+            end
+        end
+    elseif outcome == "failed" then
+        notify("Auctionator " .. labelFor(state.kind) .. " failed.", true)
+    end
+    return true
 end
 
 local function eventNames()
@@ -114,33 +185,25 @@ function listener:ReceiveEvent(eventName, ...)
     local kind = eventKind(eventName) or state.kind
     local suffix = type(eventName) == "string" and eventName:match("_(%a+)$") or nil
     if suffix == "start" then
-        state.active = true
-        state.kind = kind
-        state.progress = 0
-        if not state.starting then
+        local created = beginSession(kind)
+        if created and not state.starting then
             notify("Auctionator " .. labelFor(kind) .. " started.")
         end
     elseif suffix == "progress" then
+        local created = beginSession(kind)
+        if created and not state.starting then
+            notify("Auctionator " .. labelFor(kind) .. " started.")
+        end
         local progress = tonumber((...))
         if progress then
             state.progress = math.max(0, math.min(1, progress))
+            state.hasProgress = true
+            state.progressAt = now()
         end
     elseif suffix == "complete" then
-        state.active = false
-        state.kind = kind
-        state.progress = 1
-        notify("Auctionator " .. labelFor(kind) .. " complete.")
-        if ns.History and type(ns.History.RecordScan) == "function" then
-            local ok, count = pcall(ns.History.RecordScan, ns.History)
-            if ok and type(count) == "number" and count > 0 then
-                notify(string.format("Price history: %d samples updated.", count))
-            end
-        end
+        finishSession(kind, "complete")
     elseif suffix == "failed" then
-        state.active = false
-        state.kind = kind
-        state.progress = 0
-        notify("Auctionator " .. labelFor(kind) .. " failed.", true)
+        finishSession(kind, "failed")
     end
 end
 
@@ -180,18 +243,73 @@ function Scan:Available()
     return getIncrementalFrame() ~= nil or getFullScanFrame() ~= nil
 end
 
+--- Reconcile Auctionator's frame flags with event state. This catches scans that
+--- were started from Auctionator's own UI or before our event listener existed.
+function Scan:Poll()
+    ensureListener()
+    local incrementalBusy = frameFlag(getIncrementalFrame(), "doingFullScan")
+    local replicateBusy = frameFlag(getFullScanFrame(), "inProgress")
+    local busy = incrementalBusy == true or replicateBusy == true
+    if state.closed then
+        if not busy then
+            state.closed = false
+        end
+        return
+    end
+    if busy then
+        local kind = incrementalBusy and "incremental" or "replicate"
+        if incrementalBusy and replicateBusy then
+            kind = state.kind or "replicate"
+        end
+        if not state.active then
+            beginSession(kind)
+            if not state.starting then
+                notify("Auctionator " .. labelFor(kind) .. " started.")
+            end
+        elseif not state.kind then
+            state.kind = kind
+        end
+    elseif state.active and (incrementalBusy ~= nil or replicateBusy ~= nil) then
+        finishSession(state.kind, "complete")
+    end
+end
+
+function Scan:Observe()
+    ensureListener()
+    self:Poll()
+end
+
+function Scan:OnAuctionHouseClosed()
+    state.closed = true
+    if state.active then
+        local kind = state.kind
+        if finishSession(kind, "failed") then
+            notify("Auctionator " .. labelFor(kind) .. " stopped: auction house closed.", true)
+        end
+    end
+end
+
+function Scan:OnAuctionHouseShow()
+    state.closed = false
+    self:Poll()
+end
+
+function Scan:GetSnapshot()
+    return {
+        running = state.active,
+        session = state.session or 0,
+        kind = state.kind,
+        kindLabel = kindLabel(state.kind),
+        progress = state.progress or 0,
+        hasProgress = state.hasProgress and true or false,
+        startedAt = state.startedAt or 0,
+        progressAt = state.progressAt or 0,
+    }
+end
+
 function Scan:IsScanning()
-    local incremental = getIncrementalFrame()
-    local incrementalBusy = frameFlag(incremental, "doingFullScan")
-    if incrementalBusy then
-        return true, "incremental"
-    end
-    local full = getFullScanFrame()
-    local replicateBusy = frameFlag(full, "inProgress")
-    if replicateBusy then
-        return true, "replicate"
-    end
-    if incrementalBusy == nil and replicateBusy == nil and state.active then
+    self:Poll()
+    if state.active then
         return true, state.kind
     end
     return false
@@ -263,15 +381,24 @@ function Scan:Start(mode)
     end
 
     ensureListener()
+    state.closed = false
+    local previousSession = state.session
+    local wasActive = state.active
     state.starting = true
     local ok, err = pcall(frame.InitiateScan, frame)
     state.starting = false
     if not ok then
+        if not wasActive and state.active and state.session ~= previousSession then
+            state.active = false
+            state.progress = 0
+            state.hasProgress = false
+        end
         return false, "Auctionator scan failed to start: " .. tostring(err)
     end
 
-    state.active = true
-    state.kind = kind
-    state.progress = 0
+    if not state.active then
+        beginSession(kind)
+    end
+    state.progress = state.progress or 0
     return true, "Auctionator " .. labelFor(kind) .. " started."
 end

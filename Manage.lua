@@ -35,6 +35,10 @@ local function call(name, ...)
     return true, values[2], values[3], values[4]
 end
 
+local function scanLocked()
+    return ns.UI and type(ns.UI.IsScanLocked) == "function" and ns.UI:IsScanLocked() or false
+end
+
 local function safeText(value)
     local isSecret = rawget(_G, "issecretvalue")
     if type(isSecret) == "function" then
@@ -348,6 +352,9 @@ function Manage:CanQuery()
 end
 
 function Manage:RefreshOwned()
+    if scanLocked() then
+        return false
+    end
     local ok, err = self:CanQuery()
     if not ok then
         self:Notify(err, true)
@@ -374,6 +381,9 @@ function Manage:RefreshOwned()
 end
 
 function Manage:RefreshBids()
+    if scanLocked() then
+        return false
+    end
     local ok, err = self:CanQuery()
     if not ok then
         self:Notify(err, true)
@@ -541,6 +551,9 @@ function Manage:BuildBidRows()
 end
 
 function Manage:CancelOwned(row)
+    if scanLocked() then
+        return false
+    end
     if not self.active then
         self:Notify("Open the auction house first.", true)
         return false
@@ -599,6 +612,9 @@ function Manage:CancelOwned(row)
 end
 
 function Manage:RaiseBid(row, amount)
+    if scanLocked() then
+        return false
+    end
     if not self.active then
         self:Notify("Open the auction house first.", true)
         return false

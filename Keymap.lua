@@ -55,6 +55,15 @@ function Keymap:OnKey(token, raw)
         return false
     end
 
+    if ui:IsScanLocked() then
+        if token == "Esc" then
+            ui:DismissScanLock()
+        else
+            ui:SyncScanState()
+        end
+        return true
+    end
+
     if state.keytest then
         return ui:KeytestKey(token, raw)
     end

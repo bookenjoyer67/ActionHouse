@@ -33,6 +33,10 @@ local function call(name, ...)
     return true, values[2], values[3], values[4]
 end
 
+local function scanLocked()
+    return ns.UI and type(ns.UI.IsScanLocked) == "function" and ns.UI:IsScanLocked() or false
+end
+
 local function safeText(value)
     local isSecret = rawget(_G, "issecretvalue")
     if type(isSecret) == "function" then
@@ -699,6 +703,9 @@ function Auction:ParseSearchInput(text)
 end
 
 function Auction:Search(text)
+    if scanLocked() then
+        return
+    end
     self:Init()
     if not self.active then
         self:Notify("Open the auction house first.", true)
@@ -794,6 +801,9 @@ local function exactMatchFilter()
 end
 
 function Auction:SendBrowseSearch()
+    if scanLocked() then
+        return false
+    end
     local ok, err = self:CanQuery(false)
     if not ok then
         self:Notify(err, true)
@@ -917,6 +927,9 @@ function Auction:ToggleFavorite(row)
 end
 
 function Auction:SendFavoritesSearch()
+    if scanLocked() then
+        return false
+    end
     if not self.active then
         self:Notify("Open the auction house first.", true)
         return false
@@ -949,6 +962,9 @@ function Auction:SendFavoritesSearch()
 end
 
 function Auction:SearchFavorites()
+    if scanLocked() then
+        return
+    end
     self:Init()
     if not self.active then
         self:Notify("Open the auction house first.", true)
@@ -971,6 +987,9 @@ function Auction:SearchFavorites()
 end
 
 function Auction:OpenItem(row)
+    if scanLocked() then
+        return
+    end
     if not self.active then
         self:Notify("Open the auction house first.", true)
         return
@@ -1016,6 +1035,9 @@ function Auction:OpenItem(row)
 end
 
 function Auction:SendDetailSearch()
+    if scanLocked() then
+        return
+    end
     if not self.active or not self.detail then
         return
     end
@@ -1055,6 +1077,9 @@ function Auction:Back()
 end
 
 function Auction:Refresh()
+    if scanLocked() then
+        return
+    end
     if self.mode == "detail" and self.detail then
         self:SendDetailSearch()
     elseif self.favoritesQuery then
@@ -1067,6 +1092,9 @@ function Auction:Refresh()
 end
 
 function Auction:RequestMore()
+    if scanLocked() then
+        return
+    end
     if not self.active then
         self:Notify("Open the auction house first.", true)
         return
@@ -1300,6 +1328,9 @@ function Auction:GetCommodityPriceQuantity(row)
 end
 
 function Auction:StartCommodityPurchase(row, quantity)
+    if scanLocked() then
+        return
+    end
     if not self.active or not self.detail or not self.detail.isCommodity then
         self:Notify("Select a commodity lot first.", true)
         return
@@ -1342,6 +1373,9 @@ function Auction:StartCommodityPurchase(row, quantity)
 end
 
 function Auction:StartCommoditySelectionPurchase(rows)
+    if scanLocked() then
+        return false
+    end
     if not self.active or not self.detail or not self.detail.isCommodity then
         self:Notify("Select commodity price lots in one item detail.", true)
         return false
@@ -1425,6 +1459,9 @@ function Auction:StartCommoditySelectionPurchase(rows)
 end
 
 function Auction:ConfirmCommodityPurchase()
+    if scanLocked() then
+        return
+    end
     if not self.purchase then
         return
     end
@@ -1453,6 +1490,9 @@ function Auction:CancelCommodityPurchase(silent)
 end
 
 function Auction:PlaceBid(auctionID, amount, kind)
+    if scanLocked() then
+        return
+    end
     if not self.active then
         self:Notify("Open the auction house first.", true)
         return
