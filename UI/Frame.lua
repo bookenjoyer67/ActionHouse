@@ -510,8 +510,8 @@ function UI:UpdateScanOverlay(elapsed)
     if not overlay or not overlay:IsShown() or not ns.Scan then
         return
     end
-    local snapshot = ns.Scan:GetSnapshot()
-    if not snapshot.running then
+    local snapshot = self.scanSnapshot
+    if not snapshot or not snapshot.running then
         return
     end
     self.scanAnimTime = (self.scanAnimTime or 0) + (elapsed or 0)
@@ -549,10 +549,21 @@ function UI:SyncScanState()
     end
     self.scanSyncing = true
 
+    local wasRunning = self.scanSnapshot and self.scanSnapshot.running and true or false
     local snapshot
     if ns.Scan and type(ns.Scan.Poll) == "function" then
         ns.Scan:Poll()
-        snapshot = ns.Scan:GetSnapshot()
+        if ns.Scan:IsRunning() then
+            local revision = ns.Scan:GetRevision()
+            if self.scanSnapshot and self.scanRevision == revision then
+                snapshot = self.scanSnapshot
+            else
+                snapshot = ns.Scan:GetSnapshot()
+                self.scanRevision = revision
+            end
+        else
+            self.scanRevision = nil
+        end
     end
     local running = snapshot and snapshot.running and not self.state.demo
     local locked = running and snapshot.session ~= self.scanDismissedSession
@@ -562,6 +573,7 @@ function UI:SyncScanState()
             self:PrepareScanLock()
             self:SetMessage("Scan running. Actions are locked; press Esc to unlock while the scan continues.")
         end
+        self.scanSnapshot = snapshot
         self.scanOverlay:Show()
         self.scanShield:Show()
         self:UpdateScanOverlay(0)
@@ -570,10 +582,12 @@ function UI:SyncScanState()
         if not running then
             self.scanLockSession = nil
         end
+        self.scanSnapshot = snapshot
     end
-    self.scanSnapshot = snapshot
     self.scanSyncing = false
-    self:UpdateStatus()
+    if running or wasRunning then
+        self:UpdateStatus()
+    end
 end
 
 function UI:CreateKeyCatcher()
@@ -1079,7 +1093,7 @@ function UI:UpdateStatus()
     self.statusBar.right:SetText(right)
     setColor(self.statusBar.right, throttle == "thr: STUCK" and COLORS.red or COLORS.text)
 
-    local badge = "LIVE"
+    local badge = ""
     local badgeColor = COLORS.dim
     if self.state.keytest then
         badge = "KEY TEST"
@@ -1088,7 +1102,11 @@ function UI:UpdateStatus()
         badge = "DEMO"
         badgeColor = COLORS.gold
     end
-    local scanSnapshot = ns.Scan and type(ns.Scan.GetSnapshot) == "function" and ns.Scan:GetSnapshot() or nil
+    local scanRunning = ns.Scan and type(ns.Scan.IsRunning) == "function" and ns.Scan:IsRunning() or false
+    local scanSnapshot = scanRunning and self.scanSnapshot or nil
+    if scanRunning and not scanSnapshot then
+        scanSnapshot = ns.Scan:GetSnapshot()
+    end
     if scanSnapshot and scanSnapshot.running and not self.state.demo then
         local percent = scanSnapshot.hasProgress
                 and string.format(" %d%%", math.floor(scanSnapshot.progress * 100 + 0.5))
@@ -1100,6 +1118,7 @@ function UI:UpdateStatus()
         badgeColor = COLORS.gold
     end
     self.titleBar.badge:SetText(badge)
+    self.titleBar.badge:SetShown(badge ~= "")
     setColor(self.titleBar.badge, badgeColor)
 
     if self.message then

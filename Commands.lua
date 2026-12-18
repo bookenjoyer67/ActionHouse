@@ -107,6 +107,32 @@ local COMMANDS = {
         end,
     },
     {
+        name = "mem",
+        usage = "mem [mark|gc]",
+        desc = "Show ActionHouse memory counters. mark records a baseline; gc collects garbage first.",
+        complete = function()
+            return { "mark", "gc" }
+        end,
+        run = function(rest)
+            local mode = tostring(rest or ""):lower():gsub("%s+", "")
+            if mode == "mark" then
+                ns.Memory:Mark()
+                ns:Print("Memory baseline recorded.")
+                return
+            elseif mode ~= "" and mode ~= "gc" then
+                ns:Print("Usage: :mem [mark|gc]")
+                return
+            end
+            local snapshot
+            if mode == "gc" then
+                snapshot = ns.Memory:Collect()
+            end
+            for _, line in ipairs(ns.Memory:Format(snapshot)) do
+                ns:Print(line)
+            end
+        end,
+    },
+    {
         name = "throttle",
         usage = "throttle [reset]",
         desc = "Show throttle status, or close the AH and reload to clear a stuck throttle.",
@@ -798,7 +824,7 @@ function Commands:Run(text)
     word = (word or ""):lower()
     rest = rest or ""
     if ns.UI:IsScanLocked() then
-        local allowed = word == "status" or (word == "scan" and rest:lower() == "status")
+        local allowed = word == "status" or word == "mem" or (word == "scan" and rest:lower() == "status")
         if not allowed then
             ns.UI:SetMessage("Scan lock active. Press Esc to unlock controls while the scan continues.", true)
             return

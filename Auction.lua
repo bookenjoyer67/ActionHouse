@@ -6,6 +6,7 @@ ns.Auction = Auction
 local QUERY_TIMEOUT = 10
 local DIRECT_LIMIT = 90
 local DIRECT_WINDOW = 60
+local CACHE_LIMIT = 2000
 local THROTTLE_STUCK_TEXT =
     "Auction house throttle is stuck (Forever client bug). Run :throttle reset or /reload to close the AH and reload."
 
@@ -167,6 +168,21 @@ function Auction:Init()
     self.queryRaw = ""
     self.favoriteCache = {}
     self.rowKeyCache = {}
+    self.cacheSizes = {
+        itemMeta = 0,
+        keyInfo = 0,
+        rowKeyCache = 0,
+        favoriteCache = 0,
+    }
+    self.browseResultCount = 0
+    self.browseNeedsInfoRebuild = false
+    self.diagnostics = {
+        buildRowsCalls = 0,
+        browseUpdates = 0,
+        browseBuildsDuringScan = 0,
+        ignoredBrowseEvents = 0,
+        maxBrowseRows = 0,
+    }
 
     if ns.Throttle then
         ns.Throttle:Init()
@@ -273,6 +289,7 @@ function Auction:StartTimeout(token)
             return
         end
         self:ClearPending()
+        self:ResetBrowseRequests()
         self.lastError = "Auction house did not respond."
         self:Notify(self.lastError, true)
         self:Touch()
@@ -328,6 +345,52 @@ function Auction:OnThrottleEvent(kind)
     end
 end
 
+function Auction:PutCache(name, key, value)
+    local cache = self[name]
+    if type(cache) ~= "table" then
+        cache = {}
+        self[name] = cache
+    end
+    self.cacheSizes = self.cacheSizes or {}
+    local size = self.cacheSizes[name] or 0
+    if cache[key] == nil then
+        if size >= CACHE_LIMIT then
+            cache = {}
+            self[name] = cache
+            size = 0
+        end
+        size = size + 1
+        self.cacheSizes[name] = size
+    end
+    cache[key] = value
+end
+
+function Auction:RemoveCache(name, key)
+    local cache = self[name]
+    if type(cache) ~= "table" or cache[key] == nil then
+        return
+    end
+    cache[key] = nil
+    self.cacheSizes = self.cacheSizes or {}
+    self.cacheSizes[name] = math.max(0, (self.cacheSizes[name] or 1) - 1)
+end
+
+function Auction:ClearCache(name)
+    self[name] = {}
+    self.cacheSizes = self.cacheSizes or {}
+    self.cacheSizes[name] = 0
+end
+
+function Auction:ResetBrowseRequests()
+    self.browseRequests = {}
+    self.pendingBrowseToken = nil
+end
+
+function Auction:NoteIgnoredBrowseEvent()
+    self.diagnostics = self.diagnostics or {}
+    self.diagnostics.ignoredBrowseEvents = (self.diagnostics.ignoredBrowseEvents or 0) + 1
+end
+
 function Auction:GetItemMeta(itemID)
     if type(itemID) ~= "number" then
         return nil
@@ -355,7 +418,7 @@ function Auction:GetItemMeta(itemID)
         itemLevel = values[5] or 0,
         icon = values[11],
     }
-    self.itemMeta[itemID] = meta
+    self:PutCache("itemMeta", itemID, meta)
     return meta
 end
 
@@ -366,7 +429,7 @@ function Auction:ResolveKeyInfo(key, info)
     end
     self.keyWaiters[key] = nil
     if info then
-        self.keyInfo[key] = info
+        self:PutCache("keyInfo", key, info)
     end
     for _, callback in ipairs(waiter.callbacks) do
         pcall(callback, info)
@@ -634,6 +697,7 @@ function Auction:OnShow()
     self:Init()
     self.active = true
     self:ClearPending()
+    self:ResetBrowseRequests()
     self:ResetThrottleTracking()
     self:GetThrottleState()
     self:CancelCommodityPurchase(true)
@@ -650,7 +714,9 @@ function Auction:OnShow()
     self.favoritesQuery = false
     self.exactSearch = false
     self.queryRaw = ""
-    self.favoriteCache = {}
+    self:ClearCache("favoriteCache")
+    self.browseResultCount = 0
+    self.browseNeedsInfoRebuild = false
     self:Changed(true)
 end
 
@@ -672,6 +738,13 @@ function Auction:OnClose()
     self.favoritesQuery = false
     self.exactSearch = false
     self.queryRaw = ""
+    self.browseResultCount = 0
+    self.browseNeedsInfoRebuild = false
+    self:ResetBrowseRequests()
+    self:ClearCache("itemMeta")
+    self:ClearCache("keyInfo")
+    self:ClearCache("rowKeyCache")
+    self:ClearCache("favoriteCache")
 end
 
 function Auction:ParseSearchInput(text)
@@ -734,6 +807,8 @@ function Auction:Search(text)
     self.rows = {}
     self.rawBrowse = {}
     self.browseSnapshot = {}
+    self.browseResultCount = 0
+    self.browseNeedsInfoRebuild = false
     self.lastError = nil
     self.maxQuantity = nil
     if ns.db and parsed.raw ~= "" then
@@ -861,7 +936,7 @@ function Auction:GetRowItemKey(row)
     if not ok or type(key) ~= "table" then
         return nil
     end
-    self.rowKeyCache[itemID] = key
+    self:PutCache("rowKeyCache", itemID, key)
     return key
 end
 
@@ -875,7 +950,7 @@ function Auction:IsFavoriteKey(itemKey)
     end
     local ok, favorite = call("IsFavoriteItem", itemKey)
     local value = ok and favorite == true or false
-    self.favoriteCache[key] = value
+    self:PutCache("favoriteCache", key, value)
     return value
 end
 
@@ -916,7 +991,7 @@ function Auction:ToggleFavorite(row)
         self:Notify("Favorite failed: " .. tostring(err), true)
         return false
     end
-    self.favoriteCache[key] = not favorite
+    self:PutCache("favoriteCache", key, not favorite)
     local name = tostring(row and row.name or "item")
     if favorite then
         self:Notify("Removed favorite: " .. name .. ".")
@@ -980,6 +1055,8 @@ function Auction:SearchFavorites()
     self.rows = {}
     self.rawBrowse = {}
     self.browseSnapshot = {}
+    self.browseResultCount = 0
+    self.browseNeedsInfoRebuild = false
     self.lastError = nil
     self.maxQuantity = nil
     self:Changed(true)
@@ -1149,68 +1226,144 @@ function Auction:RequestMore()
     self:Touch()
 end
 
+function Auction:NormalizeBrowseResult(result)
+    local itemKey = result and result.itemKey
+    if type(itemKey) ~= "table" then
+        return nil, false
+    end
+    local itemID = itemKey.itemID
+    local keyString = itemKeyString(itemKey)
+    local meta = self:GetItemMeta(itemID)
+    local info = self.keyInfo[keyString]
+    if not info then
+        local infoOk, value = call("GetItemKeyInfo", itemKey)
+        if infoOk and value then
+            info = value
+            self:PutCache("keyInfo", keyString, value)
+        end
+    end
+    local resolvedName = (info and info.itemName) or (meta and meta.name)
+    if self.exactSearch and trim(self.queryText or "") ~= "" then
+        local wanted = trim(self.queryText):lower()
+        if not resolvedName then
+            self:GetKeyInfo(itemKey, function()
+                self.browseNeedsInfoRebuild = true
+            end)
+            return nil, true
+        elseif trim(resolvedName):lower() ~= wanted then
+            return nil, false
+        end
+    end
+    local name = resolvedName or ("Item " .. tostring(itemID or "?"))
+    local quality = (meta and meta.quality) or (info and info.quality) or 1
+    local minPrice = result.minPrice or result.buyout or result.minBid or 0
+    return {
+        view = "browse",
+        itemKey = itemKey,
+        itemID = itemID,
+        itemLink = (meta and meta.link) or result.itemLink,
+        name = name,
+        quality = quality,
+        icon = meta and meta.icon,
+        level = itemKey.itemLevel or (meta and meta.itemLevel) or 0,
+        qty = result.totalQuantity or result.quantity or 0,
+        price = minPrice,
+        buyout = nil,
+        time = "",
+        timeValue = 0,
+        kind = (info and info.isCommodity) and "commodity" or "item",
+        status = result.containsOwnerItem and "yours" or "active",
+        seller = result.containsOwnerItem and "You" or "",
+    },
+        false
+end
+
+function Auction:SetBrowseResults(results, append)
+    results = type(results) == "table" and results or {}
+    local startIndex = 1
+    local canAppend = append and (self.browseResultCount or 0) > 0 and #results >= (self.browseResultCount or 0)
+    if canAppend then
+        startIndex = self.browseResultCount + 1
+    end
+    local newRows = {}
+    local needsInfo = false
+    for index = startIndex, #results do
+        local row, unresolved = self:NormalizeBrowseResult(results[index])
+        if unresolved then
+            needsInfo = true
+        end
+        if row then
+            newRows[#newRows + 1] = row
+        end
+    end
+    local rows
+    if canAppend then
+        rows = self.rows or {}
+        for _, row in ipairs(newRows) do
+            rows[#rows + 1] = row
+        end
+    else
+        rows = newRows
+    end
+    self.rows = rows
+    self.rawBrowse = {}
+    self.browseResultCount = #results
+    if canAppend then
+        self.browseNeedsInfoRebuild = self.browseNeedsInfoRebuild or needsInfo
+    else
+        self.browseNeedsInfoRebuild = needsInfo
+    end
+    self.diagnostics = self.diagnostics or {}
+    self.diagnostics.browseUpdates = (self.diagnostics.browseUpdates or 0) + 1
+    if #rows > (self.diagnostics.maxBrowseRows or 0) then
+        self.diagnostics.maxBrowseRows = #rows
+    end
+    if ns.Scan and type(ns.Scan.IsRunning) == "function" and ns.Scan:IsRunning() then
+        self.diagnostics.browseBuildsDuringScan = (self.diagnostics.browseBuildsDuringScan or 0) + 1
+    end
+end
+
+function Auction:UpdateBrowseRowsMeta(itemID, meta)
+    if not meta then
+        return false
+    end
+    local changed = false
+    for _, row in ipairs(self.rows or {}) do
+        if row.view == "browse" and tonumber(row.itemID) == tonumber(itemID) then
+            if meta.name and row.name ~= meta.name then
+                row.name = meta.name
+                changed = true
+            end
+            if meta.link and not row.itemLink then
+                row.itemLink = meta.link
+                changed = true
+            end
+            if meta.quality and row.quality ~= meta.quality then
+                row.quality = meta.quality
+                changed = true
+            end
+            if meta.icon and row.icon ~= meta.icon then
+                row.icon = meta.icon
+                changed = true
+            end
+            if meta.itemLevel and (tonumber(row.level) or 0) == 0 and meta.itemLevel > 0 then
+                row.level = meta.itemLevel
+                changed = true
+            end
+        end
+    end
+    return changed
+end
+
 function Auction:BuildRows()
+    self.diagnostics = self.diagnostics or {}
+    self.diagnostics.buildRowsCalls = (self.diagnostics.buildRowsCalls or 0) + 1
     local rows = {}
 
     if self.mode == "browse" then
-        for _, result in ipairs(self.rawBrowse or {}) do
-            local itemKey = result.itemKey
-            if type(itemKey) == "table" then
-                local itemID = itemKey.itemID
-                local meta = self:GetItemMeta(itemID)
-                local info = self.keyInfo[itemKeyString(itemKey)]
-                if not info then
-                    local infoOk, value = call("GetItemKeyInfo", itemKey)
-                    if infoOk and value then
-                        info = value
-                        self.keyInfo[itemKeyString(itemKey)] = value
-                    end
-                end
-                local resolvedName = (info and info.itemName) or (meta and meta.name)
-                local include = true
-                if self.exactSearch and trim(self.queryText or "") ~= "" then
-                    local wanted = trim(self.queryText):lower()
-                    if not resolvedName then
-                        self:GetKeyInfo(itemKey, function()
-                            if self.active and self.mode == "browse" and self.exactSearch then
-                                C_Timer.After(0, function()
-                                    if self.active and self.mode == "browse" and self.exactSearch then
-                                        self:BuildRows()
-                                        self:Changed(false)
-                                    end
-                                end)
-                            end
-                        end)
-                        include = false
-                    elseif trim(resolvedName):lower() ~= wanted then
-                        include = false
-                    end
-                end
-                if include then
-                    local name = resolvedName or ("Item " .. tostring(itemID or "?"))
-                    local quality = (meta and meta.quality) or (info and info.quality) or 1
-                    local minPrice = result.minPrice or result.buyout or result.minBid or 0
-                    rows[#rows + 1] = {
-                        view = "browse",
-                        itemKey = itemKey,
-                        itemID = itemID,
-                        itemLink = (meta and meta.link) or result.itemLink,
-                        name = name,
-                        quality = quality,
-                        icon = meta and meta.icon,
-                        level = itemKey.itemLevel or (meta and meta.itemLevel) or 0,
-                        qty = result.totalQuantity or result.quantity or 0,
-                        price = minPrice,
-                        buyout = nil,
-                        time = "",
-                        timeValue = 0,
-                        kind = (info and info.isCommodity) and "commodity" or "item",
-                        status = result.containsOwnerItem and "yours" or "active",
-                        seller = result.containsOwnerItem and "You" or "",
-                    }
-                end
-            end
-        end
+        local ok, results = call("GetBrowseResults")
+        self:SetBrowseResults((ok and type(results) == "table") and results or {}, false)
+        return
     elseif self.mode == "detail" and self.detail and self.detail.isCommodity then
         local itemID = self.detail.itemID
         local ok, count = call("GetNumCommoditySearchResults", itemID)
@@ -1528,23 +1681,25 @@ function Auction:OnEvent(event, ...)
         if not self.active or self.mode ~= "browse" then
             return
         end
+        if self.pending ~= "browse" then
+            self:NoteIgnoredBrowseEvent()
+            return
+        end
         local token
         if #self.browseRequests > 0 then
             token = table.remove(self.browseRequests, 1)
         end
         if token and self.pendingBrowseToken and token ~= self.pendingBrowseToken then
+            self:NoteIgnoredBrowseEvent()
             return
         end
         if token and token == self.pendingBrowseToken then
             self.pendingBrowseToken = nil
         end
-        if self.pending == "browse" then
-            self:ClearPending()
-        end
+        self:ClearPending()
         self.lastError = nil
         local ok, results = call("GetBrowseResults")
-        self.rawBrowse = (ok and type(results) == "table") and results or {}
-        self:BuildRows()
+        self:SetBrowseResults((ok and type(results) == "table") and results or {}, false)
         self:Changed(true)
         if #self.rows == 0 then
             self:Notify("No results.")
@@ -1558,13 +1713,14 @@ function Auction:OnEvent(event, ...)
         if not self.active or self.mode ~= "browse" then
             return
         end
-        if self.pending == "more" then
-            self:ClearPending()
+        if self.pending ~= "more" then
+            self:NoteIgnoredBrowseEvent()
+            return
         end
+        self:ClearPending()
         self.lastError = nil
         local ok, results = call("GetBrowseResults")
-        self.rawBrowse = (ok and type(results) == "table") and results or {}
-        self:BuildRows()
+        self:SetBrowseResults((ok and type(results) == "table") and results or {}, true)
         self:Changed(false)
         return
     end
@@ -1573,9 +1729,7 @@ function Auction:OnEvent(event, ...)
         if not self.active or self.mode ~= "browse" or not self.pending then
             return
         end
-        if self.pending == "browse" and #self.browseRequests > 0 then
-            table.remove(self.browseRequests, 1)
-        end
+        self:ResetBrowseRequests()
         self:ClearPending()
         self.lastError = "Auction house browse failed."
         self:Notify(self.lastError, true)
@@ -1699,17 +1853,35 @@ function Auction:OnEvent(event, ...)
         for _, key in ipairs(keys) do
             self:TryKeyInfo(key)
         end
-        self:BuildRows()
-        self:Changed(false)
+        if self.active then
+            if self.mode == "detail" or (self.mode == "browse" and self.browseNeedsInfoRebuild) then
+                self:BuildRows()
+                self:Changed(false)
+            end
+        end
         return
     end
 
     if event == "GET_ITEM_INFO_RECEIVED" then
         local itemID = ...
         if type(itemID) == "number" then
-            self.itemMeta[itemID] = nil
-            self:BuildRows()
-            self:Changed(false)
+            self:RemoveCache("itemMeta", itemID)
+            if self.active then
+                if self.mode == "browse" then
+                    local meta = self:GetItemMeta(itemID)
+                    local changed = self:UpdateBrowseRowsMeta(itemID, meta)
+                    if self.browseNeedsInfoRebuild then
+                        self:BuildRows()
+                        changed = true
+                    end
+                    if changed then
+                        self:Changed(false)
+                    end
+                elseif self.mode == "detail" then
+                    self:BuildRows()
+                    self:Changed(false)
+                end
+            end
         end
         return
     end

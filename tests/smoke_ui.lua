@@ -732,6 +732,7 @@ local files = {
     "UI/History.lua",
     "UI/Frame.lua",
     "Keymap.lua",
+    "Memory.lua",
     "Commands.lua",
     "Core.lua",
 }
@@ -2719,7 +2720,11 @@ scanFrame.doingFullScan = false
 scanListener:ReceiveEvent("full_incremental_scan_complete")
 ns.UI:SyncScanState()
 check("scan completion clears lock", not ns.UI:IsScanLocked() and not ns.UI.scanOverlay:IsShown())
-check("scan completion restores badge", ns.UI.titleBar.badge:GetText() == "LIVE", ns.UI.titleBar.badge:GetText())
+check(
+    "scan completion removes badge",
+    ns.UI.titleBar.badge:GetText() == "" and not ns.UI.titleBar.badge:IsShown(),
+    ns.UI.titleBar.badge:GetText()
+)
 
 check("scan second start", ns.Scan:Start("incremental") == true)
 ns.UI:SyncScanState()
@@ -2745,5 +2750,112 @@ scanFrame.doingFullScan = false
 ns.Scan:Poll()
 ns.UI:ShowReal()
 ns.UI:SyncScanState()
+
+-- Browse response ownership, incremental append, and memory diagnostics.
+ns.Auction:OnShow()
+ns.UI:ShowReal()
+ns.UI:SetSearch("copper")
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("memory test initial browse rows", #ns.Auction:GetRows() == 2, #ns.Auction:GetRows())
+check("memory test does not retain raw browse data", #ns.Auction.rawBrowse == 0, #ns.Auction.rawBrowse)
+local firstBrowseRow = ns.Auction:GetRows()[1]
+local ignoredBefore = ns.Auction.diagnostics.ignoredBrowseEvents or 0
+table.insert(browseResults, {
+    itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+    minPrice = 999,
+    totalQuantity = 99,
+    containsOwnerItem = false,
+})
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+check("unsolicited scan ADDED ignored", #ns.Auction:GetRows() == 2, #ns.Auction:GetRows())
+check(
+    "unsolicited scan ADDED counted",
+    (ns.Auction.diagnostics.ignoredBrowseEvents or 0) == ignoredBefore + 1,
+    ns.Auction.diagnostics.ignoredBrowseEvents
+)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("unsolicited scan UPDATED ignored", #ns.Auction:GetRows() == 2, #ns.Auction:GetRows())
+check(
+    "unsolicited scan UPDATED counted",
+    (ns.Auction.diagnostics.ignoredBrowseEvents or 0) == ignoredBefore + 2,
+    ns.Auction.diagnostics.ignoredBrowseEvents
+)
+local oldHasFullBrowse = C_AuctionHouse.HasFullBrowseResults
+C_AuctionHouse.HasFullBrowseResults = function()
+    return false
+end
+ns.UI:RequestMore()
+check("memory test requests more", ns.Auction.pending == "more", ns.Auction.pending)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+C_AuctionHouse.HasFullBrowseResults = oldHasFullBrowse
+check("own load more appends rows", #ns.Auction:GetRows() == 3, #ns.Auction:GetRows())
+check("own load more preserves existing row objects", ns.Auction:GetRows()[1] == firstBrowseRow)
+table.remove(browseResults)
+
+local heapBeforeMark = ns.Memory:Snapshot()
+ns.Memory:Mark()
+local memLines = ns.Memory:Format()
+check("memory report has heap line", type(memLines[1]) == "string" and memLines[1]:find("Lua heap", 1, true) ~= nil)
+check("memory report has browse line", type(memLines[3]) == "string" and memLines[3]:find("browse:", 1, true) ~= nil)
+check("memory report has cache line", type(memLines[5]) == "string" and memLines[5]:find("caches:", 1, true) ~= nil)
+check("memory snapshot has row counts", heapBeforeMark.auctionRows == 3 and heapBeforeMark.uiRows == 3)
+ns.Commands:Run("mem")
+ns.Memory:ResetBaseline()
+
+ns.Auction:PutCache("itemMeta", 999999, { name = "test" })
+ns.Auction:ClearCache("itemMeta")
+for index = 1, 2005 do
+    ns.Auction:PutCache("itemMeta", index, true)
+end
+check(
+    "session cache is bounded",
+    ns.Auction.cacheSizes.itemMeta <= 2000 and ns.Auction.cacheSizes.itemMeta > 0,
+    ns.Auction.cacheSizes.itemMeta
+)
+ns.Auction:GetItemMeta(2770)
+ns.Auction:PutCache("keyInfo", "k", { itemName = "x" })
+ns.Auction:PutCache("rowKeyCache", 2770, { itemID = 2770 })
+ns.Auction:PutCache("favoriteCache", "f", true)
+ns.Auction:OnClose()
+check(
+    "AH close clears session caches",
+    ns.Auction.cacheSizes.itemMeta == 0
+        and ns.Auction.cacheSizes.keyInfo == 0
+        and ns.Auction.cacheSizes.rowKeyCache == 0
+        and ns.Auction.cacheSizes.favoriteCache == 0
+)
+check("AH close clears browse request tokens", #ns.Auction.browseRequests == 0)
+
+ns.UI:ShowReal()
+ns.Scan:OnAuctionHouseShow()
+ns.Scan:Start("incremental")
+ns.UI:SyncScanState()
+local snapshotsBeforeAnim = ns.Scan:GetDiagnostics().snapshotCalls
+ns.UI:SyncScanState()
+check(
+    "unchanged running scan reuses snapshot",
+    ns.Scan:GetDiagnostics().snapshotCalls == snapshotsBeforeAnim,
+    ns.Scan:GetDiagnostics().snapshotCalls
+)
+ns.UI:UpdateScanOverlay(0.1)
+ns.UI:UpdateScanOverlay(0.2)
+ns.UI:UpdateScanOverlay(0.3)
+check(
+    "scan overlay animation does not allocate snapshots",
+    ns.Scan:GetDiagnostics().snapshotCalls == snapshotsBeforeAnim,
+    ns.Scan:GetDiagnostics().snapshotCalls
+)
+ns.UI:DismissScanLock()
+scanFrame.doingFullScan = false
+ns.Scan:Poll()
+ns.UI:SyncScanState()
+local snapshotsWhileStopped = ns.Scan:GetDiagnostics().snapshotCalls
+ns.UI:SyncScanState()
+ns.UI:SyncScanState()
+check(
+    "idle UI sync does not allocate scan snapshots",
+    ns.Scan:GetDiagnostics().snapshotCalls == snapshotsWhileStopped,
+    ns.Scan:GetDiagnostics().snapshotCalls
+)
 
 io.write("smoke_ui: ", count, " checks passed\n")
