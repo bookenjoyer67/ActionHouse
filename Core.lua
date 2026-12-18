@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
 ns.addonName = ADDON_NAME
-ns.version = "0.5.5"
+ns.version = "0.8.11"
 ns.features = {
     demo = true,
     probe = true,
@@ -18,6 +18,9 @@ local DEFAULTS = {
     autoShow = true,
     confirm = "always",
     scrolloff = 3,
+    theme = "midnight",
+    customThemes = {},
+    buyQuantityAtPrice = true,
     history = {
         cmd = {},
         search = {},
@@ -162,6 +165,9 @@ events:SetScript("OnEvent", function(_, event, ...)
             ns.disabled = true
             ns:Print("this build targets WoW Forever (wowf, Interface 16001). Client is not supported.")
             return
+        end
+        if ns.Throttle then
+            ns.Throttle:Init()
         end
         if ns.Auction then
             ns.Auction:Init()

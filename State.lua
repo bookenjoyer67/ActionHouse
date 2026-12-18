@@ -374,15 +374,6 @@ function State:StopVisual()
     end
 end
 
-function State:SelectAllVisible()
-    if #self.rows == 0 then
-        return
-    end
-    self.visualAnchor = self.top
-    self.cursor = math.min(#self.rows, self.top + self.rowsVisible - 1)
-    self.mode = "VISUAL"
-end
-
 function State:GetVisualRange()
     if not self.visualAnchor then
         return self.cursor, self.cursor

@@ -5,6 +5,8 @@ Confirm.__index = Confirm
 ns.UI = ns.UI or {}
 ns.UI.Confirm = Confirm
 
+local COLORS = ns.Theme:Current()
+
 function Confirm:New(parent)
     local self = setmetatable({}, Confirm)
     self.frame = CreateFrame("Frame", nil, parent)
@@ -16,17 +18,18 @@ function Confirm:New(parent)
 
     self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
     self.bg:SetAllPoints()
-    self.bg:SetColorTexture(0.03, 0.03, 0.035, 0.98)
+    self.bg:SetColorTexture(COLORS.panelBg[1], COLORS.panelBg[2], COLORS.panelBg[3], COLORS.panelBg[4])
 
     self.borderTop = self.frame:CreateTexture(nil, "BORDER")
     self.borderTop:SetPoint("TOPLEFT")
     self.borderTop:SetPoint("TOPRIGHT")
     self.borderTop:SetHeight(1)
-    self.borderTop:SetColorTexture(0.55, 0.42, 0.12, 1)
+    self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
 
     self.title = self.frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     self.title:SetPoint("TOPLEFT", 16, -14)
     self.title:SetText("Confirm")
+    self.title:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
 
     self.text = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     self.text:SetPoint("TOPLEFT", 16, -44)
@@ -35,11 +38,24 @@ function Confirm:New(parent)
     self.text:SetJustifyH("LEFT")
     self.text:SetJustifyV("TOP")
     self.text:SetWordWrap(true)
+    self.text:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3])
 
     self.hint = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self.hint:SetPoint("BOTTOMLEFT", 16, 14)
     self.hint:SetText("|cff7cfc00y|r confirm    |cffff6060n / Esc|r cancel")
+    self.hint:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
     return self
+end
+
+function Confirm:ApplyTheme()
+    if not self.frame then
+        return
+    end
+    self.bg:SetColorTexture(COLORS.panelBg[1], COLORS.panelBg[2], COLORS.panelBg[3], COLORS.panelBg[4])
+    self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
+    self.title:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
+    self.text:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3])
+    self.hint:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
 end
 
 function Confirm:IsShown()

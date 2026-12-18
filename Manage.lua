@@ -118,12 +118,24 @@ function Manage:Init()
     self.bidRows = {}
     self.pendingKind = nil
     self.pendingToken = nil
+    self.timeoutWaitingForSent = nil
     self.requestSeq = 0
     self.lastError = nil
     self.cancelPending = nil
     self.cancelPin = nil
+    self.cancelWaitingForSent = nil
+    self.cancelTimerToken = 0
     self.bidPending = nil
+    self.bidWaitingForSent = nil
+    self.bidTimerToken = 0
     self.refreshToken = 0
+
+    if ns.Throttle then
+        ns.Throttle:Init()
+        ns.Throttle:Register("manage", function(kind)
+            self:OnThrottleEvent(kind)
+        end)
+    end
 
     self.frame = CreateFrame("Frame")
     self.frame:SetScript("OnEvent", function(_, event, ...)
@@ -182,8 +194,12 @@ function Manage:GetBidRows()
 end
 
 function Manage:GetThrottleLabel()
-    if self.pendingKind then
-        return "thr: query"
+    if ns.Throttle then
+        local label = ns.Throttle:GetLabel()
+        if self.pendingKind and label == "thr: OK" then
+            return "thr: query"
+        end
+        return label
     end
     local auction = ns.Auction
     if not auction or type(auction.GetThrottleState) ~= "function" then
@@ -206,7 +222,9 @@ function Manage:OnShow()
     self.ownedRows = {}
     self.bidRows = {}
     self.cancelPending = nil
+    self.cancelWaitingForSent = nil
     self.bidPending = nil
+    self.bidWaitingForSent = nil
     self.lastError = nil
 end
 
@@ -216,12 +234,95 @@ function Manage:OnClose()
     self.ownedRows = {}
     self.bidRows = {}
     self.cancelPending = nil
+    self.cancelWaitingForSent = nil
     self.bidPending = nil
+    self.bidWaitingForSent = nil
 end
 
 function Manage:ClearPending()
     self.pendingKind = nil
     self.pendingToken = nil
+    self.timeoutWaitingForSent = nil
+end
+
+function Manage:ArmPendingTimeout(kind, token)
+    if ns.Throttle and ns.Throttle:IsQueued() then
+        self.timeoutWaitingForSent = token
+    else
+        self.timeoutWaitingForSent = nil
+        self:StartTimeout(token, kind)
+    end
+end
+
+function Manage:ArmCancelFallback(row)
+    self.cancelTimerToken = (self.cancelTimerToken or 0) + 1
+    local token = self.cancelTimerToken
+    C_Timer.After(4, function()
+        if self.cancelTimerToken ~= token then
+            return
+        end
+        if self.cancelPending == row.auctionID then
+            self.cancelPending = nil
+            self:Notify("Cancel status unknown; refreshing owned auctions.", true)
+            self:RefreshOwned()
+        end
+    end)
+end
+
+function Manage:ArmBidFallback(row)
+    self.bidTimerToken = (self.bidTimerToken or 0) + 1
+    local token = self.bidTimerToken
+    C_Timer.After(2, function()
+        if self.bidTimerToken ~= token then
+            return
+        end
+        if self.bidPending == row.auctionID then
+            self.bidPending = nil
+            self:RefreshBids()
+        end
+    end)
+end
+
+function Manage:OnThrottleEvent(kind)
+    if kind == "sent" then
+        if self.pendingKind and self.timeoutWaitingForSent == self.pendingToken then
+            self.timeoutWaitingForSent = nil
+            self:StartTimeout(self.pendingToken, self.pendingKind)
+        end
+        if self.cancelWaitingForSent then
+            local row = self.cancelWaitingForSent
+            self.cancelWaitingForSent = nil
+            self:ArmCancelFallback(row)
+        end
+        if self.bidWaitingForSent then
+            local row = self.bidWaitingForSent
+            self.bidWaitingForSent = nil
+            self:ArmBidFallback(row)
+        end
+        self:Touch()
+    elseif kind == "dropped" then
+        if self.pendingKind then
+            self:ClearPending()
+            self.lastError = "Auction house dropped the query; try again."
+            self:Notify(self.lastError, true)
+        end
+        if self.cancelWaitingForSent then
+            self.cancelWaitingForSent = nil
+            self.cancelPending = nil
+            self.cancelPin = nil
+            self.lastError = "Auction house dropped the cancel; try again."
+            self:Notify(self.lastError, true)
+        end
+        if self.bidWaitingForSent then
+            self.bidWaitingForSent = nil
+            self.bidPending = nil
+            self.lastError = "Auction house dropped the bid; try again."
+            self:Notify(self.lastError, true)
+        end
+        self:Touch()
+    else
+        self:Touch()
+    end
 end
 
 function Manage:StartTimeout(token, kind)
@@ -242,18 +343,6 @@ function Manage:CanQuery()
     end
     if self.pendingKind then
         return false, "An auction query is already pending."
-    end
-    if ns.Auction and type(ns.Auction.IsQueryPending) == "function" and ns.Auction:IsQueryPending() then
-        return false, "Wait for the current auction query to finish."
-    end
-    if ns.Sell and type(ns.Sell.IsPriceQueryPending) == "function" and ns.Sell:IsPriceQueryPending() then
-        return false, "Wait for the sell price lookup to finish."
-    end
-    if ns.Auction and type(ns.Auction.CheckThrottle) == "function" then
-        local throttleOk, throttleErr = ns.Auction:CheckThrottle()
-        if not throttleOk then
-            return false, throttleErr
-        end
     end
     return true
 end
@@ -278,7 +367,7 @@ function Manage:RefreshOwned()
     self.requestSeq = self.requestSeq + 1
     self.pendingToken = self.requestSeq
     self.lastError = nil
-    self:StartTimeout(self.pendingToken, "owned")
+    self:ArmPendingTimeout("owned", self.pendingToken)
     self:Notify("Loading owned auctions...")
     self:Touch()
     return true
@@ -293,9 +382,10 @@ function Manage:RefreshBids()
 
     local enum = rawget(_G, "Enum")
     local timeSort = enum and enum.AuctionHouseSortOrder and enum.AuctionHouseSortOrder.TimeRemaining or 5
-    local sent, sendErr = call("QueryBids", { { sortOrder = timeSort, reverseSort = false } })
+    local auctionIDs = self:GetBidAuctionIDs()
+    local sent, sendErr = call("QueryBids", { { sortOrder = timeSort, reverseSort = false } }, auctionIDs)
     if not sent then
-        sent, sendErr = call("QueryBids", {})
+        sent, sendErr = call("QueryBids", {}, auctionIDs)
     end
     if not sent then
         self.lastError = "Bids query failed: " .. tostring(sendErr)
@@ -307,7 +397,7 @@ function Manage:RefreshBids()
     self.requestSeq = self.requestSeq + 1
     self.pendingToken = self.requestSeq
     self.lastError = nil
-    self:StartTimeout(self.pendingToken, "bids")
+    self:ArmPendingTimeout("bids", self.pendingToken)
     self:Notify("Loading bids...")
     self:Touch()
     return true
@@ -390,6 +480,20 @@ function Manage:GetAllBids()
         end
     end
     return result
+end
+
+function Manage:GetBidAuctionIDs()
+    local ids = {}
+    for _, info in ipairs(self:GetAllBids()) do
+        local auctionID = type(info) == "table" and tonumber(info.auctionID) or nil
+        if auctionID then
+            ids[#ids + 1] = auctionID
+            if #ids >= 100 then
+                break
+            end
+        end
+    end
+    return ids
 end
 
 function Manage:BuildBidRows()
@@ -484,14 +588,13 @@ function Manage:CancelOwned(row)
     }
     self.lastError = nil
     self:Notify("Cancelling auction...")
+    if ns.Throttle and ns.Throttle:IsQueued() then
+        self.cancelWaitingForSent = row
+    else
+        self.cancelWaitingForSent = nil
+        self:ArmCancelFallback(row)
+    end
     self:Touch()
-    C_Timer.After(4, function()
-        if self.cancelPending == row.auctionID then
-            self.cancelPending = nil
-            self:Notify("Cancel status unknown; refreshing owned auctions.", true)
-            self:RefreshOwned()
-        end
-    end)
     return true
 end
 
@@ -523,13 +626,13 @@ function Manage:RaiseBid(row, amount)
     self.bidPending = row.auctionID
     self.lastError = nil
     self:Notify("Bid sent; refreshing...")
+    if ns.Throttle and ns.Throttle:IsQueued() then
+        self.bidWaitingForSent = row
+    else
+        self.bidWaitingForSent = nil
+        self:ArmBidFallback(row)
+    end
     self:Touch()
-    C_Timer.After(2, function()
-        if self.bidPending == row.auctionID then
-            self.bidPending = nil
-            self:RefreshBids()
-        end
-    end)
     return true
 end
 

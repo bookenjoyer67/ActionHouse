@@ -6,8 +6,8 @@ ns.UI = ns.UI or {}
 ns.UI.Prompt = Prompt
 
 local MAX_HISTORY = 100
-local GHOST_COLOR = { 0.55, 0.55, 0.55 }
 local GHOST_INSET = 2
+local COLORS = ns.Theme:Current()
 
 local function trim(text)
     return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -60,19 +60,19 @@ function Prompt:New(parent)
 
     self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
     self.bg:SetAllPoints()
-    self.bg:SetColorTexture(0.03, 0.03, 0.035, 0.97)
+    self.bg:SetColorTexture(COLORS.panelBg[1], COLORS.panelBg[2], COLORS.panelBg[3], COLORS.panelBg[4])
 
     self.borderTop = self.frame:CreateTexture(nil, "BORDER")
     self.borderTop:SetPoint("TOPLEFT")
     self.borderTop:SetPoint("TOPRIGHT")
     self.borderTop:SetHeight(1)
-    self.borderTop:SetColorTexture(0.45, 0.36, 0.16, 1)
+    self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
 
     self.prefix = self.frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     self.prefix:SetPoint("LEFT", 8, 0)
     self.prefix:SetWidth(22)
     self.prefix:SetJustifyH("LEFT")
-    self.prefix:SetTextColor(0.95, 0.82, 0.35)
+    self.prefix:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
 
     self.edit = CreateFrame("EditBox", nil, self.frame)
     self.edit:SetPoint("LEFT", self.prefix, "RIGHT", 2, 0)
@@ -92,7 +92,7 @@ function Prompt:New(parent)
     self.ghost:SetHeight(20)
     self.ghost:SetJustifyH("LEFT")
     self.ghost:SetWordWrap(false)
-    self.ghost:SetTextColor(GHOST_COLOR[1], GHOST_COLOR[2], GHOST_COLOR[3])
+    self.ghost:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
     self.ghost:Hide()
 
     self.measure = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
@@ -134,6 +134,16 @@ function Prompt:New(parent)
     self.suggest = false
     self.suggestStack = {}
     return self
+end
+
+function Prompt:ApplyTheme()
+    if not self.frame then
+        return
+    end
+    self.bg:SetColorTexture(COLORS.panelBg[1], COLORS.panelBg[2], COLORS.panelBg[3], COLORS.panelBg[4])
+    self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
+    self.prefix:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
+    self.ghost:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
 end
 
 function Prompt:IsShown()
@@ -347,11 +357,14 @@ function Prompt:Complete(direction)
     direction = direction or 1
     if self.suggest then
         if direction < 0 then
-            self:UndoSuggestion()
-        else
+            if self.suggestStack and #self.suggestStack > 0 then
+                self:UndoSuggestion()
+                return
+            end
+        elseif self.suggestionCandidate then
             self:AcceptSuggestion()
+            return
         end
-        return
     end
     local text = self.edit:GetText()
 

@@ -1,5 +1,119 @@
 # Changelog
 
+## 0.8.11
+
+- Fix Bids tab querying by passing the required `auctionIDs` table to `C_AuctionHouse.QueryBids`, eliminating the persistent `Bids query failed: bad argument #2` error.
+
+## 0.8.10
+
+- Render cursor and visual row highlights as a single composited background color instead of stacked translucent textures, fixing the cursor appearing to skip alternating rows and keeping cursor contrast consistent across stripes.
+
+## 0.8.9
+
+- Allow `Enter` in Sell visual mode to open the batch posting form for selected stacks, matching `p`.
+
+## 0.8.8
+
+- Fix Rosé Pine uncommon/rare quality colors so green items appear green and rare items appear blue.
+- Soften the commodity name box with lower fill and border opacity and slightly tighter padding.
+
+## 0.8.7
+
+- Draw the commodity marker as a small box around the item name (using the theme accent color) instead of a separate `C` badge.
+- Replace the favorite star glyph with an ASCII `* ` marker so it renders reliably in WoW fonts.
+
+## 0.8.6
+
+- Fix theme quality color indexing so item-quality colors map correctly to quality levels 0–7; common items no longer inherit the poor-quality gray in themes with quality overrides.
+
+## 0.8.5
+
+- Restore item-quality color for commodity item names and add a commodity marker.
+
+## 0.8.4
+
+- Make visual mode clearly visible across all built-in themes with stronger tinted fills, distinct visual-bar accents, and improved contrast between visual selection and cursor highlighting.
+
+## 0.8.3
+
+- Highlight commodity item names with the theme accent color instead of the muted common-quality gray, while preserving selected-row contrast.
+
+## 0.8.2
+
+- Enforce exact-name quoted searches client-side using resolved item names, excluding partial matches such as “Copper Claymore” when searching `"Copper Ore"`.
+
+## 0.8.1
+
+- Allow lowercase `b` in visual Buy mode to trigger multi-lot commodity buying, matching `B` and `Enter`.
+
+## 0.8.0
+
+- Add built-in themes: `dracula`, `gruvbox-dark`, `tokyo-night`, `rose-pine`.
+- Add custom themes saved in `ActionHouseDB.customThemes` with commands (`:theme create`, `:theme set`, `:theme delete`, `:theme slots`) and picker workflows (`c` copy highlighted theme, `e` edit slots, `Delete` remove custom theme).
+- Make the theme picker scrollable for larger theme lists.
+- Add command-line history previews for `:`: matching recent commands appear as grey suffix text, `Tab` accepts/completes, and `Shift-Tab` restores the previous prefix.
+
+## 0.7.3
+
+- Improve muted text contrast across themes, especially over selected/visual row backgrounds.
+- Add theme-aware `selectedText` colors and use them for dim columns on highlighted rows; brighten low-contrast `dim` colors in Catppuccin Frappé/Macchiato/Latte and other themes.
+
+## 0.7.2
+
+- Theme picker now switches themes live as you move the highlight or hover over a theme; Enter or Esc closes the picker.
+
+## 0.7.1
+
+- Rename the `capuchin` theme to `espresso` and migrate saved `capuchin` settings to `espresso`.
+- Add all four Catppuccin themes: `catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, and `catppuccin-latte`.
+- `:theme` with no argument opens an interactive theme picker with color swatches and keyboard/mouse selection; `:theme <name>` still switches directly.
+
+## 0.7.0
+
+- Fix exact quoted Browse searches returning no results by including Blizzard's default quality filters alongside `ExactMatch`.
+- Separate cursor and visual selection rendering: cursor rows use an accent fill, left bar, and outline; visual ranges use a distinct tinted fill.
+- Add a central theme system with five themes: `midnight`, `parchment`, `highcontrast`, `nord`, and `capuchin`.
+- Add `:theme [name]` and `:set theme=<name>` with live theme switching across all UI panels.
+
+## 0.6.2
+
+- Add quoted exact searches: `"Item Name"` adds the native `AuctionHouseFilter.ExactMatch` filter, while quoted item IDs, `item:<id>`, and item links open that exact item's detail lots directly through its item key.
+- Preserve quoted exact search input in the search prompt and reject empty or unclosed quoted queries.
+
+## 0.6.1
+
+- Add auction favorites: press `f` in Buy or Upgrades to toggle a favorite, starred rows in lists, and `:favorites` / `:fav` to search favorites using the native favorites API.
+- Add visual multi-lot commodity buying: select commodity price rows with `v`/`V`, then press `B` or `Enter` to buy the combined quantity; the quote confirmation shows multi-lot context and actual total.
+
+## 0.6.0
+
+- Add a shared native auction-house throttle tracker based on `IsThrottledMessageSystemReady` and the `AUCTION_HOUSE_THROTTLED_*` events.
+- Allow searches, detail queries, owned/bids queries, auto-price lookups, bids, cancels, and posts to enter the client's native throttle queue instead of being rejected by addon-side busy checks or cross-module locks.
+- Start response timeouts only after the native `MESSAGE_SENT` event rather than while a request is queued.
+- Replace fixed bid/cancel/post refresh timers with sent/response lifecycle handling and keep the `STUCK` diagnostic only for the real Forever stuck-throttle bug.
+- Update the batch sell progress panel with native lifecycle states (waiting/queued/sending/confirming/multisell/posted/failed/cancelled), an overall progress bar, and multi-sell counts from Blizzard events.
+
+## 0.5.9
+
+- Fix batch posting on WoW Forever: send one client post request with the selected total quantity instead of calling restricted post APIs from event callbacks, which triggered `Interface action failed because of an AddOn` and post timeouts.
+- Drive sell-form stack progress from Blizzard multi-sell events and cancel remaining client stacks with `CancelSell`.
+
+## 0.5.8
+
+- Add a per-stack progress panel to the sell form while posting, with pending/posting/confirming/posted/failed statuses and an animated bar for the active stack.
+- Lock sell-form input while posting so repeated Enter/edits no longer interfere with the queue.
+- Press Esc during posting to cancel remaining stacks after the current in-flight stack finishes.
+
+## 0.5.7
+
+- `V` now behaves like `v`, starting visual selection on the current row.
+- Batch selling now includes an editable Quantity field for the total items posted across selected stacks, so you can post less than the full selected amount.
+
+## 0.5.6
+
+- Auto-fill the commodity buy quantity prompt with the amount available at the selected price. Toggle with `:set buyqty=on|off` (default on); explicit counts and typed values still override it.
+- Batch-post multiple bag stacks of the same item from Sell: select stacks with visual mode (`v`/`V`) and press `p` to open one form and post each stack with the same duration and price.
+
 ## 0.5.5
 
 - Add `:scan [incremental|replicate|status]` to start an Auctionator auction house scan when Auctionator is installed.

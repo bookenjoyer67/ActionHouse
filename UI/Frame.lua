@@ -3,16 +3,7 @@ local UI = ns.UI or {}
 
 ns.UI = UI
 
-local COLORS = {
-    bg = { 0.025, 0.025, 0.03, 0.97 },
-    border = { 0.45, 0.36, 0.16, 1 },
-    text = { 0.85, 0.85, 0.85 },
-    dim = { 0.55, 0.55, 0.55 },
-    gold = { 1.0, 0.82, 0.0 },
-    red = { 1.0, 0.35, 0.35 },
-    green = { 0.4, 1.0, 0.4 },
-    purple = { 0.72, 0.55, 1.0 },
-}
+local COLORS = ns.Theme:Current()
 
 local MODE_COLORS = {
     NORMAL = COLORS.text,
@@ -22,6 +13,7 @@ local MODE_COLORS = {
     COMMAND = COLORS.green,
     CONFIRM = COLORS.gold,
     HELP = COLORS.green,
+    THEME = COLORS.gold,
     KEYTEST = COLORS.green,
 }
 
@@ -46,6 +38,9 @@ function UI:Init()
         return
     end
 
+    if ns.Theme then
+        ns.Theme:Init()
+    end
     self.state = ns.State.New()
     self.state.scrolloff = (ns.db and ns.db.scrolloff) or 3
     self.log = {}
@@ -75,7 +70,7 @@ function UI:CreateFrame()
     blocker:EnableMouse(true)
     blocker.bg = blocker:CreateTexture(nil, "BACKGROUND")
     blocker.bg:SetAllPoints()
-    blocker.bg:SetColorTexture(0, 0, 0, 0.45)
+    blocker.bg:SetColorTexture(COLORS.blockerBg[1], COLORS.blockerBg[2], COLORS.blockerBg[3], COLORS.blockerBg[4])
     blocker:SetScript("OnMouseDown", function()
         self:FocusKeys()
     end)
@@ -111,6 +106,7 @@ function UI:CreateFrame()
     frame.bg:SetAllPoints()
     frame.bg:SetColorTexture(COLORS.bg[1], COLORS.bg[2], COLORS.bg[3], COLORS.bg[4])
 
+    frame.edgeTextures = {}
     local function edge(anchorA, anchorB, width, height)
         local tex = frame:CreateTexture(nil, "BORDER")
         tex:SetPoint(anchorA)
@@ -122,6 +118,7 @@ function UI:CreateFrame()
             tex:SetHeight(height)
         end
         tex:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
+        frame.edgeTextures[#frame.edgeTextures + 1] = tex
         return tex
     end
     edge("TOPLEFT", "TOPRIGHT", nil, 1)
@@ -147,7 +144,7 @@ function UI:CreateFrame()
 
     titleBar.bg = titleBar:CreateTexture(nil, "BACKGROUND")
     titleBar.bg:SetAllPoints()
-    titleBar.bg:SetColorTexture(0.05, 0.05, 0.06, 0.95)
+    titleBar.bg:SetColorTexture(COLORS.titleBg[1], COLORS.titleBg[2], COLORS.titleBg[3], COLORS.titleBg[4])
 
     titleBar.title = fs(titleBar, "GameFontNormalLarge")
     titleBar.title:SetPoint("LEFT", 12, 0)
@@ -276,7 +273,7 @@ function UI:CreateFrame()
     status:SetHeight(22)
     status.bg = status:CreateTexture(nil, "BACKGROUND")
     status.bg:SetAllPoints()
-    status.bg:SetColorTexture(0.05, 0.05, 0.06, 0.95)
+    status.bg:SetColorTexture(COLORS.statusBg[1], COLORS.statusBg[2], COLORS.statusBg[3], COLORS.statusBg[4])
 
     status.left = fs(status, "GameFontHighlightSmall")
     status.left:SetPoint("LEFT", 10, 0)
@@ -294,6 +291,7 @@ function UI:CreateFrame()
     self.help = ns.UI.Help:New(frame)
     self.confirm = ns.UI.Confirm:New(frame)
     self.sellForm = ns.UI.SellForm:New(frame)
+    self.themePicker = ns.UI.ThemePicker:New(frame)
 
     frame:SetScript("OnShow", function()
         if self.blocker then
@@ -518,6 +516,9 @@ function UI:SetTab(tab)
     if self.sellForm and self.sellForm:IsShown() then
         self.sellForm:Hide()
     end
+    if self.themePicker and self.themePicker:IsShown() then
+        self.themePicker:Hide()
+    end
 
     self.state:ClearTransient()
     self.state:StopVisual()
@@ -535,7 +536,7 @@ function UI:SetTab(tab)
         self.upgradesSig = ns.Upgrades:Signature()
     end
     local hints = {
-        buy = "Buy: / search, Enter drill, b bid, B buyout.",
+        buy = "Buy: / search, Enter drill, b bid, B buyout, f favorite; visual B buys lots.",
         sell = "Sell: select a bag item, p to post.",
         owned = "Owned: x cancel, r refresh.",
         bids = "Bids: Enter/b raise, B buyout, r refresh.",
@@ -601,10 +602,20 @@ function UI:Refresh()
 
     for tab, button in pairs(self.tabButtons) do
         if tab == self.state.tab then
-            button.bg:SetColorTexture(0.18, 0.14, 0.06, 0.95)
+            button.bg:SetColorTexture(
+                COLORS.tabActiveBg[1],
+                COLORS.tabActiveBg[2],
+                COLORS.tabActiveBg[3],
+                COLORS.tabActiveBg[4]
+            )
             setColor(button.text, COLORS.gold)
         else
-            button.bg:SetColorTexture(0, 0, 0, 0)
+            button.bg:SetColorTexture(
+                COLORS.tabInactiveBg[1],
+                COLORS.tabInactiveBg[2],
+                COLORS.tabInactiveBg[3],
+                COLORS.tabInactiveBg[4]
+            )
             setColor(button.text, COLORS.dim)
         end
     end
@@ -710,6 +721,10 @@ function UI:RefreshDetails()
 end
 
 local function throttleLabel()
+    if ns.Throttle then
+        ns.Throttle:RefreshReady()
+        return ns.Throttle:GetLabel()
+    end
     if not ns.Compat then
         return "thr: ?"
     end
@@ -761,13 +776,22 @@ function UI:UpdateStatus()
     elseif not self.state.demo and (tab == "owned" or tab == "bids") then
         throttle = ns.Manage:GetThrottleLabel()
     elseif not self.state.demo and tab == "sell" then
-        throttle = ns.Sell:IsPriceQueryPending() and "thr: price" or "thr: local"
+        throttle = throttleLabel()
+        if ns.Sell:IsPriceQueryPending() and throttle == "thr: OK" then
+            throttle = "thr: price"
+        end
     elseif not self.state.demo and tab == "upgrades" and ns.Upgrades then
         throttle = ns.Upgrades:StatusLabel()
     else
         throttle = throttleLabel()
     end
-    if not self.state.demo and ns.Auction and ns.Auction.IsThrottleStuck and ns.Auction:IsThrottleStuck() then
+    if
+        not self.state.demo
+        and (
+            (ns.Throttle and ns.Throttle:GetState().stuck)
+            or (ns.Auction and ns.Auction.IsThrottleStuck and ns.Auction:IsThrottleStuck())
+        )
+    then
         throttle = "thr: STUCK"
     end
     local right = string.format("%s   %s", throttle, ns.Money.FormatShort(safeMoney()))
@@ -820,6 +844,73 @@ function UI:UpdateStatus()
         setColor(self.searchBar.query, COLORS.text)
         self.searchBar.stats:SetText(stats)
     end
+end
+
+function UI:ApplyTheme()
+    if not self.frame then
+        return
+    end
+    if self.blocker and self.blocker.bg then
+        self.blocker.bg:SetColorTexture(
+            COLORS.blockerBg[1],
+            COLORS.blockerBg[2],
+            COLORS.blockerBg[3],
+            COLORS.blockerBg[4]
+        )
+    end
+    self.frame.bg:SetColorTexture(COLORS.bg[1], COLORS.bg[2], COLORS.bg[3], COLORS.bg[4])
+    for _, tex in ipairs(self.frame.edgeTextures or {}) do
+        tex:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
+    end
+    if self.titleBar then
+        self.titleBar.bg:SetColorTexture(COLORS.titleBg[1], COLORS.titleBg[2], COLORS.titleBg[3], COLORS.titleBg[4])
+        setColor(self.titleBar.title, COLORS.gold)
+        setColor(self.titleBar.badge, COLORS.dim)
+        setColor(self.titleBar.hint, COLORS.dim)
+    end
+    if self.closeButton and self.closeButton.text then
+        setColor(self.closeButton.text, COLORS.dim)
+    end
+    if self.searchBar then
+        setColor(self.searchBar.label, COLORS.dim)
+        setColor(self.searchBar.stats, COLORS.dim)
+    end
+    if self.detail then
+        setColor(self.detail, COLORS.text)
+    end
+    if self.message then
+        setColor(self.message, COLORS.dim)
+    end
+    if self.statusBar then
+        self.statusBar.bg:SetColorTexture(
+            COLORS.statusBg[1],
+            COLORS.statusBg[2],
+            COLORS.statusBg[3],
+            COLORS.statusBg[4]
+        )
+        setColor(self.statusBar.left, COLORS.text)
+        setColor(self.statusBar.right, COLORS.text)
+    end
+    if self.list and self.list.ApplyTheme then
+        self.list:ApplyTheme()
+    end
+    if self.prompt and self.prompt.ApplyTheme then
+        self.prompt:ApplyTheme()
+    end
+    if self.help and self.help.ApplyTheme then
+        self.help:ApplyTheme()
+    end
+    if self.confirm and self.confirm.ApplyTheme then
+        self.confirm:ApplyTheme()
+    end
+    if self.sellForm and self.sellForm.ApplyTheme then
+        self.sellForm:ApplyTheme()
+    end
+    if self.themePicker and self.themePicker.ApplyTheme then
+        self.themePicker:ApplyTheme()
+    end
+    self:Refresh()
+    self:UpdateStatus()
 end
 
 function UI:OnUpdate(elapsed)
@@ -875,11 +966,56 @@ function UI:OpenCommand()
     self.prompt:Open(":", "", "cmd", function(text)
         ns.Commands:Run(text)
     end, function(text)
-        return ns.Commands:Complete(text)
-    end)
+        return self:CommandPromptMatches(text)
+    end, nil, true)
 end
 
 local SEARCH_HISTORY_LIMIT = 20
+
+function UI:CommandHistoryMatches(text)
+    local prompt = ns.UI.Prompt
+    local history = prompt and prompt.GetHistory and prompt.GetHistory("cmd") or {}
+    local current = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("^:", "")
+    local needle = current:lower()
+    local results = {}
+    local seen = {}
+    for index = #history, 1, -1 do
+        local entry = tostring(history[index] or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("^:", "")
+        local key = entry:lower()
+        if entry ~= "" and entry ~= current and not seen[key] then
+            if needle == "" or key:sub(1, #needle) == needle then
+                seen[key] = true
+                results[#results + 1] = entry
+                if #results >= SEARCH_HISTORY_LIMIT then
+                    break
+                end
+            end
+        end
+    end
+    return results
+end
+
+function UI:CommandPromptMatches(text)
+    local results = {}
+    local seen = {}
+    local function add(candidate)
+        candidate = tostring(candidate or "")
+        local key = candidate:lower()
+        if candidate ~= "" and not seen[key] and key ~= tostring(text or ""):lower() then
+            seen[key] = true
+            results[#results + 1] = candidate
+        end
+    end
+    for _, entry in ipairs(self:CommandHistoryMatches(text)) do
+        add(entry)
+    end
+    if ns.Commands and ns.Commands.Complete then
+        for _, entry in ipairs(ns.Commands:Complete(text) or {}) do
+            add(entry)
+        end
+    end
+    return results
+end
 
 function UI:RememberSearch(text)
     local prompt = ns.UI.Prompt
@@ -1127,6 +1263,19 @@ function UI:ShowHelp()
     self.help:Show()
 end
 
+function UI:OpenThemePicker()
+    self:Init()
+    if not self:IsShown() then
+        if not self:CanUse() then
+            return
+        end
+        self:ShowDefaultView()
+    end
+    if self.themePicker then
+        self.themePicker:Show()
+    end
+end
+
 function UI:HideHelp()
     self.help:Hide()
 end
@@ -1231,8 +1380,9 @@ function UI:DemoVisualAction(action)
         return
     end
     local selected = #selection
-    local label = action == "cancel" and "cancel" or "post"
-    local text = string.format("Demo %s: %d selected %s?", label, selected, selected == 1 and "auction" or "auctions")
+    local label = action == "cancel" and "cancel" or (action == "buy" and "buy" or "post")
+    local noun = action == "buy" and "lots" or (selected == 1 and "auction" or "auctions")
+    local text = string.format("Demo %s: %d selected %s?", label, selected, noun)
     self.state:StopVisual()
     self:OpenConfirm(text, function()
         self:SetMessage(string.format("Demo %s confirmed for %d selected rows.", label, selected))
@@ -1357,10 +1507,18 @@ function UI:PromptCommodityQuantity(row, defaultQuantity)
         return
     end
     local maxQuantity = ns.Auction:GetCommodityMaxQuantity()
-    defaultQuantity = math.max(1, math.floor(tonumber(defaultQuantity) or 1))
+    local explicit = tonumber(defaultQuantity)
+    if explicit then
+        defaultQuantity = math.max(1, math.floor(explicit))
+    elseif ns.db and ns.db.buyQuantityAtPrice == false then
+        defaultQuantity = 1
+    else
+        defaultQuantity = ns.Auction:GetCommodityPriceQuantity(row) or 1
+    end
     if maxQuantity and defaultQuantity > maxQuantity then
         defaultQuantity = maxQuantity
     end
+    defaultQuantity = math.max(1, math.floor(defaultQuantity))
     self.prompt:Open("qty", tostring(defaultQuantity), "qty", function(text)
         local quantity, err
         if text:match("^%s*$") then
@@ -1437,13 +1595,28 @@ function UI:ShowCommodityQuote(quote)
         ns.Auction:ConfirmCommodityPurchase()
         return
     end
-    local text = string.format(
-        "Buy %dx %s for %s (%s each)?",
-        quote.quantity,
-        tostring(quote.name or "commodity"),
-        ns.Money.Format(quote.totalPrice),
-        ns.Money.FormatShort(quote.unitPrice)
-    )
+    local text
+    if quote.source == "selection" then
+        text = string.format(
+            "Buy %dx %s across %d price lots for %s total (up to %s each)?",
+            quote.quantity,
+            tostring(quote.name or "commodity"),
+            tonumber(quote.lotCount) or 1,
+            ns.Money.Format(quote.totalPrice),
+            ns.Money.FormatShort(quote.maxPrice or quote.unitPrice)
+        )
+        if quote.estimatedTotal and quote.estimatedTotal ~= quote.totalPrice then
+            text = text .. string.format(" Selected estimate: %s.", ns.Money.Format(quote.estimatedTotal))
+        end
+    else
+        text = string.format(
+            "Buy %dx %s for %s (%s each)?",
+            quote.quantity,
+            tostring(quote.name or "commodity"),
+            ns.Money.Format(quote.totalPrice),
+            ns.Money.FormatShort(quote.unitPrice)
+        )
+    end
     self:OpenConfirm(text, function()
         ns.Auction:ConfirmCommodityPurchase()
     end, function()
@@ -1523,7 +1696,7 @@ function UI:BuySelected(quantity)
         if quantity and quantity > 0 then
             ns.Auction:StartCommodityPurchase(row, quantity)
         else
-            self:PromptCommodityQuantity(row, 1)
+            self:PromptCommodityQuantity(row, quantity)
         end
     elseif row.view == "item" then
         if (row.buyout or 0) > 0 then
@@ -1693,12 +1866,26 @@ function UI:PrimaryAction(action, count)
             self:SetMessage("No row selected.", true)
             return
         end
-        count = math.max(1, tonumber(count) or 1)
+        if self.state.visualAnchor and (action == nil or action == "buy" or action == "buyout") then
+            local selection = self.state:GetSelection()
+            self.state:StopVisual()
+            self:Refresh()
+            ns.Auction:StartCommoditySelectionPurchase(selection)
+            return
+        end
+        if self.state.visualAnchor and action == "bid" then
+            self:SetMessage("Buying is single-target only for bids. Esc leaves visual mode.", true)
+            return
+        end
+        local explicitCount = tonumber(count)
+        if explicitCount then
+            explicitCount = math.max(1, math.floor(explicitCount))
+        end
         if action == nil then
             if row.view == "browse" then
                 ns.Auction:OpenItem(row)
             elseif row.view == "commodity" then
-                self:PromptCommodityQuantity(row, count)
+                self:PromptCommodityQuantity(row, explicitCount)
             elseif row.view == "item" then
                 if (row.buyout or 0) > 0 then
                     self:ConfirmBuyout(row)
@@ -1710,7 +1897,7 @@ function UI:PrimaryAction(action, count)
         end
         if action == "buy" or action == "buyout" then
             if row.view == "commodity" then
-                self:PromptCommodityQuantity(row, count)
+                self:PromptCommodityQuantity(row, explicitCount)
             elseif row.view == "item" then
                 if action == "buy" and (row.buyout or 0) <= 0 then
                     self:ConfirmBid(row)
@@ -1739,12 +1926,26 @@ function UI:PrimaryAction(action, count)
             self:SetMessage("Sell uses p to open the posting form.", true)
             return
         end
-        if not row then
+        local selection
+        if self.state.visualAnchor then
+            selection = self.state:GetSelection()
+        elseif row then
+            selection = { row }
+        else
+            selection = {}
+        end
+        if #selection == 0 then
             self:SetMessage("No bag item selected.", true)
             return
         end
-        if not ns.Sell:OpenForm(row) then
-            return
+        if self.state.visualAnchor then
+            self.state:StopVisual()
+            self:Refresh()
+        end
+        if #selection > 1 then
+            ns.Sell:OpenBatchForm(selection)
+        else
+            ns.Sell:OpenForm(selection[1])
         end
         return
     end
@@ -1799,6 +2000,10 @@ function UI:RequestClose()
         self.help:Hide()
         return
     end
+    if self.themePicker and self.themePicker:IsShown() then
+        self.themePicker:Hide()
+        return
+    end
     self:CloseAH()
 end
 
@@ -1828,6 +2033,9 @@ function UI:Hide()
     end
     if self.help then
         self.help:Hide()
+    end
+    if self.themePicker then
+        self.themePicker:Hide()
     end
     self:ReleaseKeys()
     if self.frame then

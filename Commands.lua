@@ -128,25 +128,16 @@ local COMMANDS = {
             if auction then
                 auction:Init()
             end
-            local ready
-            if auction then
-                ready = auction:GetThrottleState()
-            end
-            local stuck = auction and auction.IsThrottleStuck and auction:IsThrottleStuck() or false
-            local downFor = auction and auction.throttleDownFor or 0
-            ns:Print(
-                string.format(
-                    "throttle ready=%s stuck=%s downFor=%.0fs AH open=%s",
-                    tostring(ready),
-                    tostring(stuck),
-                    downFor,
-                    tostring(ns.Compat:IsAuctionHouseOpen())
-                )
-            )
-            if stuck then
-                ns:Print("Run :throttle reset to close the AH and reload.")
-            elseif ready == false then
-                ns:Print("Waiting for the auction house throttle.")
+            if ns.Throttle then
+                ns.Throttle:Init()
+                ns.Throttle:RefreshReady()
+                ns:Print(string.format("AH open=%s", tostring(ns.Compat:IsAuctionHouseOpen())))
+                for _, line in ipairs(ns.Throttle:GetStatusLines()) do
+                    ns:Print("  throttle." .. line)
+                end
+                if ns.Throttle:GetState().stuck then
+                    ns:Print("Run :throttle reset to close the AH and reload.")
+                end
             end
         end,
     },
@@ -392,9 +383,9 @@ local COMMANDS = {
     {
         name = "set",
         usage = "set <key>=<value>",
-        desc = "Change settings: auto, confirm, scrolloff.",
+        desc = "Change settings: auto, confirm, scrolloff, buyqty, theme.",
         complete = function()
-            return { "auto=", "confirm=", "scrolloff=" }
+            return { "auto=", "confirm=", "scrolloff=", "buyqty=", "theme=" }
         end,
         run = function(rest)
             local key, value = rest:match("^([%w_]+)%s*=%s*(.*)$")
@@ -425,6 +416,30 @@ local COMMANDS = {
                 ns.UI.state.scrolloff = ns.db.scrolloff
                 ns.UI:SetMessage("scrolloff = " .. ns.db.scrolloff)
                 ns.UI:Refresh()
+            elseif key == "buyqty" then
+                if
+                    value ~= "on"
+                    and value ~= "off"
+                    and value ~= "true"
+                    and value ~= "false"
+                    and value ~= "1"
+                    and value ~= "0"
+                then
+                    ns.UI:SetMessage("buyqty must be on or off.", true)
+                    return
+                end
+                ns.db.buyQuantityAtPrice = value == "on" or value == "true" or value == "1"
+                ns.UI:SetMessage("buyqty = " .. (ns.db.buyQuantityAtPrice and "on" or "off"))
+            elseif key == "theme" then
+                if not ns.Theme or not ns.Theme:IsValid(value) then
+                    ns.UI:SetMessage(
+                        "theme must be one of: " .. (ns.Theme and table.concat(ns.Theme:GetNames(), ", ") or "midnight"),
+                        true
+                    )
+                    return
+                end
+                ns.Theme:Set(value, true)
+                ns.UI:SetMessage("theme = " .. ns.Theme:Name())
             else
                 ns.UI:SetMessage("Unknown setting: " .. key, true)
             end
@@ -541,6 +556,96 @@ local COMMANDS = {
             end
             local ok, message = ns.Scan:Start(arg == "" and "auto" or arg)
             ns:Notify(message, not ok)
+        end,
+    },
+    {
+        name = "favorites",
+        aliases = { "fav" },
+        usage = "favorites",
+        desc = "Search your favorite auction items.",
+        run = function()
+            if ns.UI.state.demo then
+                ns:Notify("Favorites are unavailable in demo mode.", true)
+                return
+            end
+            if not ns.Auction:IsActive() then
+                ns:Notify("Open the auction house first.", true)
+                return
+            end
+            ns.UI:SetTab("buy")
+            ns.Auction:SearchFavorites()
+        end,
+    },
+    {
+        name = "theme",
+        usage = "theme [name]",
+        desc = "Open the theme picker, or switch directly to a named theme.",
+        complete = function()
+            local results = { "create", "set", "delete", "slots" }
+            for _, name in ipairs(ns.Theme and ns.Theme:GetNames() or {}) do
+                results[#results + 1] = name
+            end
+            return results
+        end,
+        run = function(rest)
+            local text = tostring(rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if text == "" then
+                ns.UI:OpenThemePicker()
+                return
+            end
+
+            local sub, tail = text:match("^(%S+)%s*(.*)$")
+            sub = (sub or ""):lower()
+            tail = tail or ""
+            if sub == "slots" then
+                ns.UI:SetMessage("slots: " .. table.concat(ns.Theme:GetEditableSlots(), ", "))
+                return
+            elseif sub == "create" then
+                local name, base = tail:match("^(%S+)%s+from%s+(%S+)$")
+                if not name then
+                    name = tail:match("^(%S+)$")
+                end
+                if not name then
+                    ns.UI:SetMessage("Usage: theme create <name> [from <base>]", true)
+                    return
+                end
+                local ok, result = ns.Theme:CreateCustom(name, base)
+                if not ok then
+                    ns.UI:SetMessage(result or "Could not create theme.", true)
+                    return
+                end
+                ns.Theme:Set(result, true)
+                ns.UI:SetMessage("created custom theme = " .. result)
+                return
+            elseif sub == "delete" then
+                local ok, err = ns.Theme:DeleteCustom(tail)
+                if not ok then
+                    ns.UI:SetMessage(err or "Could not delete theme.", true)
+                    return
+                end
+                ns.UI:SetMessage("deleted custom theme = " .. tail)
+                return
+            elseif sub == "set" then
+                local name, slot, value = tail:match("^(%S+)%s+(%S+)%s+(%S+)$")
+                if not name then
+                    ns.UI:SetMessage("Usage: theme set <name> <slot> <#rrggbb[aa]>", true)
+                    return
+                end
+                local ok, result = ns.Theme:SetCustomColor(name, slot, value)
+                if not ok then
+                    ns.UI:SetMessage(result or "Could not set color.", true)
+                    return
+                end
+                ns.UI:SetMessage(slot .. " = " .. tostring(result))
+                return
+            end
+
+            local ok, err = ns.Theme:Set(text, true)
+            if not ok then
+                ns.UI:SetMessage(err or "Unknown theme.", true)
+                return
+            end
+            ns.UI:SetMessage("theme = " .. ns.Theme:Name())
         end,
     },
 }
