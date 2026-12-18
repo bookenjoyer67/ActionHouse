@@ -11,6 +11,9 @@ local THEME_GAGS = {
     murloc = "murloc",
 }
 
+local SCAN_SPINNER = { "|", "/", "-", "\\" }
+local SCAN_BAR_WIDTH = 420
+
 local MODE_COLORS = {
     NORMAL = COLORS.text,
     VISUAL = COLORS.purple,
@@ -30,6 +33,27 @@ end
 
 local function setColor(text, color)
     text:SetTextColor(color[1], color[2], color[3])
+end
+
+local function scanNow()
+    local getTime = rawget(_G, "GetTime")
+    if type(getTime) == "function" then
+        local ok, value = pcall(getTime)
+        if ok and tonumber(value) then
+            return value
+        end
+    end
+    return 0
+end
+
+local function formatElapsed(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    local minutes = math.floor(seconds / 60)
+    local remainder = seconds % 60
+    if minutes >= 60 then
+        return string.format("%d:%02d:%02d", math.floor(minutes / 60), minutes % 60, remainder)
+    end
+    return string.format("%d:%02d", minutes, remainder)
 end
 
 local function safeMoney()
@@ -301,10 +325,14 @@ function UI:CreateFrame()
     self.themePicker = ns.UI.ThemePicker:New(frame)
     self.historyPanel = ns.UI.HistoryPanel and ns.UI.HistoryPanel:New(frame)
     self:CreateThemeEffects(frame)
+    self:CreateScanUI(frame)
 
     frame:SetScript("OnShow", function()
         if self.blocker then
             self.blocker:Show()
+        end
+        if ns.Scan and self.SyncScanState then
+            self:SyncScanState()
         end
         self:FocusKeys()
     end)
@@ -312,8 +340,240 @@ function UI:CreateFrame()
         if self.blocker then
             self.blocker:Hide()
         end
+        self:HideScanOverlay()
         self:ReleaseKeys()
     end)
+end
+
+function UI:CreateScanUI(frame)
+    local shield = CreateFrame("Frame", "ActionHouseScanShield", UIParent)
+    shield:SetAllPoints(UIParent)
+    shield:SetFrameStrata("FULLSCREEN_DIALOG")
+    shield:SetFrameLevel(900)
+    shield:EnableMouse(true)
+    shield:SetScript("OnMouseDown", function()
+        self:FocusKeys()
+    end)
+    shield:Hide()
+    self.scanShield = shield
+
+    local overlay = CreateFrame("Frame", nil, frame)
+    overlay:SetAllPoints(frame)
+    overlay:SetFrameLevel(frame:GetFrameLevel() + 120)
+    overlay:EnableMouse(true)
+    overlay:Hide()
+    self.scanOverlay = overlay
+
+    overlay.dim = overlay:CreateTexture(nil, "BACKGROUND")
+    overlay.dim:SetAllPoints()
+    overlay.dim:SetColorTexture(COLORS.blockerBg[1], COLORS.blockerBg[2], COLORS.blockerBg[3], 0.9)
+
+    local panel = CreateFrame("Frame", nil, overlay)
+    panel:SetSize(560, 244)
+    panel:SetPoint("CENTER", overlay, "CENTER", 0, 0)
+    panel:SetFrameLevel(overlay:GetFrameLevel() + 1)
+    panel:EnableMouse(true)
+    overlay.panel = panel
+
+    panel.bg = panel:CreateTexture(nil, "BACKGROUND")
+    panel.bg:SetAllPoints()
+    panel.bg:SetColorTexture(COLORS.panelBg[1], COLORS.panelBg[2], COLORS.panelBg[3], COLORS.panelBg[4])
+    panel.borderTop = panel:CreateTexture(nil, "BORDER")
+    panel.borderTop:SetPoint("TOPLEFT")
+    panel.borderTop:SetPoint("TOPRIGHT")
+    panel.borderTop:SetHeight(1)
+    panel.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
+    panel.borderBottom = panel:CreateTexture(nil, "BORDER")
+    panel.borderBottom:SetPoint("BOTTOMLEFT")
+    panel.borderBottom:SetPoint("BOTTOMRIGHT")
+    panel.borderBottom:SetHeight(1)
+    panel.borderBottom:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
+
+    overlay.spinner = fs(panel, "GameFontNormalLarge")
+    overlay.spinner:SetPoint("TOPLEFT", 24, -22)
+    overlay.spinner:SetWidth(22)
+    setColor(overlay.spinner, COLORS.gold)
+
+    overlay.title = fs(panel, "GameFontNormalLarge")
+    overlay.title:SetPoint("LEFT", overlay.spinner, "RIGHT", 6, 0)
+    overlay.title:SetText("Scanning auction house")
+    setColor(overlay.title, COLORS.gold)
+
+    overlay.kind = fs(panel, "GameFontHighlightSmall")
+    overlay.kind:SetPoint("TOPLEFT", 24, -58)
+    setColor(overlay.kind, COLORS.dim)
+
+    overlay.percent = fs(panel, "GameFontNormal")
+    overlay.percent:SetPoint("TOPRIGHT", -24, -54)
+    overlay.percent:SetJustifyH("RIGHT")
+    setColor(overlay.percent, COLORS.text)
+
+    overlay.barBg = panel:CreateTexture(nil, "ARTWORK")
+    overlay.barBg:SetPoint("TOPLEFT", 24, -90)
+    overlay.barBg:SetSize(SCAN_BAR_WIDTH, 14)
+    overlay.barBg:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], 0.55)
+
+    overlay.barFill = panel:CreateTexture(nil, "OVERLAY")
+    overlay.barFill:SetHeight(14)
+    overlay.barFill:SetWidth(2)
+    overlay.barFill:SetPoint("LEFT", overlay.barBg, "LEFT", 0, 0)
+    overlay.barFill:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
+
+    overlay.elapsed = fs(panel, "GameFontHighlightSmall")
+    overlay.elapsed:SetPoint("TOPLEFT", 24, -116)
+    setColor(overlay.elapsed, COLORS.dim)
+
+    overlay.lockNote = fs(panel, "GameFontHighlightSmall")
+    overlay.lockNote:SetPoint("BOTTOMLEFT", 24, 50)
+    overlay.lockNote:SetText("Auction actions are blocked so they cannot interfere with the scan.")
+    setColor(overlay.lockNote, COLORS.text)
+
+    overlay.hint = fs(panel, "GameFontNormalSmall")
+    overlay.hint:SetPoint("BOTTOMLEFT", 24, 24)
+    overlay.hint:SetText("Esc: unlock controls (the scan keeps running)")
+    setColor(overlay.hint, COLORS.gold)
+end
+
+function UI:PrepareScanLock()
+    if self.prompt and self.prompt:IsShown() then
+        self.prompt:Close(false)
+    end
+    if self.confirm and self.confirm:IsShown() then
+        self.confirm:Close()
+    end
+    if self.sellForm and self.sellForm:IsShown() then
+        self.sellForm:Hide()
+    end
+    if self.themePicker and self.themePicker:IsShown() then
+        self.themePicker:Hide()
+    end
+    if self.historyPanel and self.historyPanel:IsShown() then
+        self.historyPanel:Hide()
+    end
+    if self.help and self.help:IsShown() then
+        self.help:Hide()
+    end
+    self.state.mode = "NORMAL"
+    self.state:ClearTransient()
+    self.state:StopVisual()
+    self.scanAnimTime = 0
+end
+
+function UI:IsScanLocked()
+    if not self.frame or not self.frame:IsShown() or not self.state or self.state.demo then
+        return false
+    end
+    if not ns.Scan or type(ns.Scan.Poll) ~= "function" then
+        return false
+    end
+    ns.Scan:Poll()
+    local snapshot = ns.Scan:GetSnapshot()
+    return snapshot.running and snapshot.session ~= self.scanDismissedSession
+end
+
+function UI:BlockScanAction()
+    if not self:IsScanLocked() then
+        return false
+    end
+    if not self.scanOverlay or not self.scanOverlay:IsShown() then
+        self:SyncScanState()
+    end
+    return true
+end
+
+function UI:HideScanOverlay()
+    if self.scanOverlay then
+        self.scanOverlay:Hide()
+    end
+    if self.scanShield then
+        self.scanShield:Hide()
+    end
+end
+
+function UI:DismissScanLock()
+    local snapshot = ns.Scan and ns.Scan:GetSnapshot()
+    if not snapshot or not snapshot.running then
+        self:HideScanOverlay()
+        return false
+    end
+    self.scanDismissedSession = snapshot.session
+    self:HideScanOverlay()
+    self.state.mode = "NORMAL"
+    self:SetMessage("Controls unlocked. Auctionator scan continues in the background.")
+    self:UpdateStatus()
+    self:FocusKeys()
+    return true
+end
+
+function UI:UpdateScanOverlay(elapsed)
+    local overlay = self.scanOverlay
+    if not overlay or not overlay:IsShown() or not ns.Scan then
+        return
+    end
+    local snapshot = ns.Scan:GetSnapshot()
+    if not snapshot.running then
+        return
+    end
+    self.scanAnimTime = (self.scanAnimTime or 0) + (elapsed or 0)
+    local frameIndex = math.floor(self.scanAnimTime * 8) % #SCAN_SPINNER + 1
+    overlay.spinner:SetText(SCAN_SPINNER[frameIndex])
+    overlay.kind:SetText(snapshot.kindLabel or "Scan")
+
+    if snapshot.hasProgress then
+        local fraction = math.max(0, math.min(1, tonumber(snapshot.progress) or 0))
+        local width = math.max(2, math.floor(SCAN_BAR_WIDTH * fraction + 0.5))
+        overlay.barFill:ClearAllPoints()
+        overlay.barFill:SetPoint("LEFT", overlay.barBg, "LEFT", 0, 0)
+        overlay.barFill:SetWidth(width)
+        overlay.percent:SetText(string.format("%d%%", math.floor(fraction * 100 + 0.5)))
+    else
+        local barWidth = 96
+        local travel = math.max(1, SCAN_BAR_WIDTH - barWidth)
+        local position = math.floor(((self.scanAnimTime * 0.42) % 1) * travel)
+        overlay.barFill:ClearAllPoints()
+        overlay.barFill:SetPoint("LEFT", overlay.barBg, "LEFT", position, 0)
+        overlay.barFill:SetWidth(barWidth)
+        overlay.percent:SetText("Waiting for scan data...")
+    end
+
+    local elapsedSeconds = scanNow() - (snapshot.startedAt or scanNow())
+    overlay.elapsed:SetText(formatElapsed(elapsedSeconds) .. " elapsed")
+end
+
+function UI:SyncScanState()
+    if not self.frame or not self.scanOverlay then
+        return
+    end
+    if self.scanSyncing then
+        return
+    end
+    self.scanSyncing = true
+
+    local snapshot
+    if ns.Scan and type(ns.Scan.Poll) == "function" then
+        ns.Scan:Poll()
+        snapshot = ns.Scan:GetSnapshot()
+    end
+    local running = snapshot and snapshot.running and not self.state.demo
+    local locked = running and snapshot.session ~= self.scanDismissedSession
+    if locked then
+        if self.scanLockSession ~= snapshot.session then
+            self.scanLockSession = snapshot.session
+            self:PrepareScanLock()
+            self:SetMessage("Scan running. Actions are locked; press Esc to unlock while the scan continues.")
+        end
+        self.scanOverlay:Show()
+        self.scanShield:Show()
+        self:UpdateScanOverlay(0)
+    else
+        self:HideScanOverlay()
+        if not running then
+            self.scanLockSession = nil
+        end
+    end
+    self.scanSnapshot = snapshot
+    self.scanSyncing = false
+    self:UpdateStatus()
 end
 
 function UI:CreateKeyCatcher()
@@ -504,6 +764,9 @@ local function defaultSortFor(tab)
 end
 
 function UI:SetTab(tab)
+    if self:BlockScanAction() then
+        return
+    end
     self:ClearShiftComparison()
     if ns.Manage and self.state.tab == "owned" and tab ~= "owned" then
         ns.Manage.cancelPin = nil
@@ -817,16 +1080,27 @@ function UI:UpdateStatus()
     setColor(self.statusBar.right, throttle == "thr: STUCK" and COLORS.red or COLORS.text)
 
     local badge = "LIVE"
+    local badgeColor = COLORS.dim
     if self.state.keytest then
         badge = "KEY TEST"
+        badgeColor = COLORS.green
     elseif self.state.demo then
         badge = "DEMO"
+        badgeColor = COLORS.gold
+    end
+    local scanSnapshot = ns.Scan and type(ns.Scan.GetSnapshot) == "function" and ns.Scan:GetSnapshot() or nil
+    if scanSnapshot and scanSnapshot.running and not self.state.demo then
+        local percent = scanSnapshot.hasProgress
+                and string.format(" %d%%", math.floor(scanSnapshot.progress * 100 + 0.5))
+            or ""
+        badge = "SCANNING" .. percent
+        if scanSnapshot.session == self.scanDismissedSession then
+            badge = badge .. " (UNLOCKED)"
+        end
+        badgeColor = COLORS.gold
     end
     self.titleBar.badge:SetText(badge)
-    setColor(
-        self.titleBar.badge,
-        self.state.keytest and COLORS.green or (self.state.demo and COLORS.gold or COLORS.dim)
-    )
+    setColor(self.titleBar.badge, badgeColor)
 
     if self.message then
         self.message:SetText(self.messageText or "")
@@ -1104,6 +1378,9 @@ end
 
 function UI:OnUpdate(elapsed)
     self:UpdateThemeGag(elapsed)
+    if self.scanOverlay and self.scanOverlay:IsShown() then
+        self:UpdateScanOverlay(elapsed)
+    end
     if not self.state or self.state.demo then
         self:ClearShiftComparison()
         return
@@ -1111,6 +1388,11 @@ function UI:OnUpdate(elapsed)
     if not self.frame or not self.frame:IsShown() then
         self:ClearShiftComparison()
         return
+    end
+    self.scanPoll = (self.scanPoll or 0) + (elapsed or 0)
+    if self.scanPoll >= 0.1 then
+        self.scanPoll = 0
+        self:SyncScanState()
     end
     if self.state.tab == "upgrades" and not ns.Upgrades then
         self:ClearShiftComparison()
@@ -1149,6 +1431,9 @@ function UI:ShowDefaultView()
 end
 
 function UI:OpenCommand()
+    if self:BlockScanAction() then
+        return
+    end
     self:Init()
     if not self:IsShown() then
         self:ShowDefaultView()
@@ -1238,6 +1523,9 @@ function UI:SearchHistoryMatches(text)
 end
 
 function UI:OpenSearch()
+    if self:BlockScanAction() then
+        return
+    end
     self:Init()
     if not self:IsShown() then
         self:ShowDefaultView()
@@ -1261,6 +1549,9 @@ function UI:OpenSearch()
 end
 
 function UI:SetSearch(text)
+    if self:BlockScanAction() then
+        return
+    end
     self:RememberSearch(text)
     if self:IsLive() then
         ns.Auction:Search(text)
@@ -1271,6 +1562,9 @@ function UI:SetSearch(text)
 end
 
 function UI:SetFilter(text)
+    if self:BlockScanAction() then
+        return
+    end
     if self:IsLive() then
         self:SetMessage("Live server filters come next; use / to search the auction house.", true)
         return
@@ -1280,6 +1574,9 @@ function UI:SetFilter(text)
 end
 
 function UI:SetSort(field, asc)
+    if self:BlockScanAction() then
+        return
+    end
     self.state.sort.field = field
     self.state.sort.asc = asc ~= false
     if self:IsLive() then
@@ -1302,6 +1599,9 @@ end
 
 function UI:ShowDemo(tab)
     self:Init()
+    if self:BlockScanAction() then
+        return
+    end
     if not self:CanUse() then
         return
     end
@@ -1370,6 +1670,9 @@ function UI:ShowReal()
 end
 
 function UI:Toggle()
+    if self:BlockScanAction() then
+        return
+    end
     if self:IsShown() then
         self:Hide()
         return
@@ -1848,6 +2151,9 @@ function UI:Back()
 end
 
 function UI:RefreshAll()
+    if self:BlockScanAction() then
+        return
+    end
     if self.state.demo then
         self:LoadRows(true)
         self:Refresh()
@@ -1869,6 +2175,9 @@ function UI:RefreshAll()
 end
 
 function UI:RequestMore()
+    if self:BlockScanAction() then
+        return
+    end
     if self.state.tab == "buy" and not self.state.demo then
         ns.Auction:RequestMore()
         return
@@ -2031,6 +2340,9 @@ function UI:UpdateShiftComparison()
 end
 
 function UI:SearchUpgrade(row)
+    if self:BlockScanAction() then
+        return
+    end
     if not row or not row.name or row.name == "" then
         self:SetMessage("No upgrade selected.", true)
         return
@@ -2047,6 +2359,9 @@ function UI:SearchUpgrade(row)
 end
 
 function UI:PrimaryAction(action, count)
+    if self:BlockScanAction() then
+        return
+    end
     if self.state.demo then
         if action then
             self:DemoAction(action, count)
@@ -2187,6 +2502,9 @@ function UI:PrimaryAction(action, count)
 end
 
 function UI:SearchSelected()
+    if self:BlockScanAction() then
+        return
+    end
     local row = self.state:GetSelected()
     if not row then
         self:SetMessage("No row selected.", true)
@@ -2203,6 +2521,9 @@ function UI:SearchSelected()
 end
 
 function UI:RequestClose()
+    if self:BlockScanAction() then
+        return
+    end
     if self.confirm and self.confirm:IsShown() then
         self.confirm:Resolve(false)
         return
@@ -2227,6 +2548,7 @@ function UI:CloseAH()
 end
 
 function UI:Hide()
+    self:HideScanOverlay()
     self:ClearShiftComparison()
     self.hoverUpgrade = nil
     self.hoverUpgradeRow = nil
@@ -2289,6 +2611,9 @@ end
 
 function UI:OnAuctionHouseShow()
     self:Init()
+    if ns.Scan and type(ns.Scan.OnAuctionHouseShow) == "function" then
+        ns.Scan:OnAuctionHouseShow()
+    end
     if ns.Auction then
         ns.Auction:OnShow()
     end
@@ -2310,6 +2635,10 @@ end
 function UI:OnAuctionHouseClosed()
     if not self.frame then
         return
+    end
+    if ns.Scan and type(ns.Scan.OnAuctionHouseClosed) == "function" then
+        ns.Scan:OnAuctionHouseClosed()
+        self:SyncScanState()
     end
     if ns.Auction then
         ns.Auction:OnClose()

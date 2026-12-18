@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add a blocking scan overlay with live progress, elapsed time, and an indeterminate indicator when Auctionator has not reported progress yet. Auction actions are blocked while the lock is active; `Esc` unlocks controls without stopping the scan, and the title badge keeps showing background scan progress.
 - Add price history tracking: live item detail views and completed Auctionator scans record per-item samples in `ActionHouseDB.priceHistory`; the item detail line shows a trend summary and `:history [itemID|name|clear]` opens a chart/statistics panel.
 - Add six WoW-inspired built-in themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, and `molten-core`.
 - Add joke themes `flash-bang` and `sap`, with one-shot visual gags on deliberate selection, plus `:set gags=on|off` to disable them.

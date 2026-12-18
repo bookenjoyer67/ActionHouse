@@ -797,6 +797,13 @@ function Commands:Run(text)
     local word, rest = text:match("^(%S+)%s*(.*)$")
     word = (word or ""):lower()
     rest = rest or ""
+    if ns.UI:IsScanLocked() then
+        local allowed = word == "status" or (word == "scan" and rest:lower() == "status")
+        if not allowed then
+            ns.UI:SetMessage("Scan lock active. Press Esc to unlock controls while the scan continues.", true)
+            return
+        end
+    end
     local command = LOOKUP[word]
     if not command then
         ns.UI:SetMessage("Unknown command: " .. word .. " (try :help)", true)

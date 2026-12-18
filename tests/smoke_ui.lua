@@ -722,6 +722,7 @@ local files = {
     "Auction.lua",
     "Sell.lua",
     "Manage.lua",
+    "Scan.lua",
     "UI/List.lua",
     "UI/Prompt.lua",
     "UI/Help.lua",
@@ -2617,5 +2618,132 @@ ns.UI.prompt:RefreshSuggestion()
 ns.UI.prompt:Complete(1)
 check("command completion fallback works", ns.UI.prompt.edit:GetText() == "probe", ns.UI.prompt.edit:GetText())
 ns.UI.prompt:Close()
+
+-- Scan lock and unlocked scan indicator.
+ns.Compat.ahOpen = true
+ns.UI:ShowReal()
+local scanListener
+local scanFrame = {
+    doingFullScan = false,
+    InitiateScan = function(self)
+        self.doingFullScan = true
+    end,
+}
+local replicateFrame = {
+    inProgress = false,
+    CanInitiate = function()
+        return true
+    end,
+    InitiateScan = function(self)
+        self.inProgress = true
+    end,
+}
+_G.Auctionator = {
+    State = {
+        IncrementalScanFrameRef = scanFrame,
+        FullScanFrameRef = replicateFrame,
+    },
+    Config = {
+        Options = { REPLICATE_SCAN = "replicate" },
+        Get = function()
+            return false
+        end,
+    },
+    EventBus = {
+        Register = function(_, listener)
+            scanListener = listener
+        end,
+    },
+}
+
+ns.UI:OpenCommand()
+check("scan test prompt opened", ns.UI:IsPromptOpen())
+local scanStartOk = ns.Scan:Start("incremental")
+check("scan test started", scanStartOk == true)
+ns.UI:SyncScanState()
+check("scan lock closes open prompt", not ns.UI:IsPromptOpen())
+check("scan lock shows overlay", ns.UI.scanOverlay:IsShown())
+check("scan lock shows mouse shield", ns.UI.scanShield:IsShown())
+check("scan lock blocks actions", ns.UI:IsScanLocked() == true)
+check(
+    "scan lock title badge",
+    ns.UI.titleBar.badge:GetText():find("SCANNING", 1, true) ~= nil,
+    ns.UI.titleBar.badge:GetText()
+)
+
+local cursorBeforeScanKey = ns.UI.state.cursor
+ns.Keymap:OnKey("j", "J")
+check("scan lock blocks movement key", ns.UI.state.cursor == cursorBeforeScanKey)
+ns.Keymap:OnKey("/", "/")
+check("scan lock blocks search prompt", not ns.UI:IsPromptOpen())
+ns.Commands:Run("more")
+check(
+    "scan lock blocks commands",
+    tostring(ns.UI.messageText):find("Scan lock active", 1, true) ~= nil,
+    ns.UI.messageText
+)
+local queryBeforeScanAction = ns.Auction.queryText
+ns.Auction:Search("copper ore")
+check("scan lock blocks service search", ns.Auction.queryText == queryBeforeScanAction)
+
+local scanSessionBeforeDismiss = ns.Scan:GetSnapshot().session
+ns.Keymap:OnKey("Esc", "ESCAPE")
+check("scan Esc unlocks controls", ns.UI:IsScanLocked() == false)
+check("scan Esc hides overlay", not ns.UI.scanOverlay:IsShown())
+check("scan Esc hides mouse shield", not ns.UI.scanShield:IsShown())
+check("scan Esc keeps scan running", ns.Scan:GetSnapshot().running == true)
+check(
+    "scan Esc keeps session",
+    ns.Scan:GetSnapshot().session == scanSessionBeforeDismiss,
+    ns.Scan:GetSnapshot().session
+)
+check(
+    "scan unlocked message",
+    tostring(ns.UI.messageText):find("continues in the background", 1, true) ~= nil,
+    ns.UI.messageText
+)
+
+scanListener:ReceiveEvent("full_incremental_scan_progress", 0.5)
+ns.UI:SyncScanState()
+check("scan progress does not relock dismissed session", not ns.UI.scanOverlay:IsShown() and not ns.UI:IsScanLocked())
+check(
+    "scan unlocked indicator stays visible",
+    ns.UI.titleBar.badge:GetText():find("SCANNING 50% (UNLOCKED)", 1, true) ~= nil,
+    ns.UI.titleBar.badge:GetText()
+)
+local cursorBeforeUnlockedKey = ns.UI.state.cursor
+ns.Keymap:OnKey("j", "J")
+check("scan unlocked movement works", ns.UI.state.cursor ~= cursorBeforeUnlockedKey)
+
+scanFrame.doingFullScan = false
+scanListener:ReceiveEvent("full_incremental_scan_complete")
+ns.UI:SyncScanState()
+check("scan completion clears lock", not ns.UI:IsScanLocked() and not ns.UI.scanOverlay:IsShown())
+check("scan completion restores badge", ns.UI.titleBar.badge:GetText() == "LIVE", ns.UI.titleBar.badge:GetText())
+
+check("scan second start", ns.Scan:Start("incremental") == true)
+ns.UI:SyncScanState()
+check("scan new session locks again", ns.UI:IsScanLocked() and ns.UI.scanOverlay:IsShown())
+scanFrame.doingFullScan = false
+ns.Scan:Poll()
+ns.UI:SyncScanState()
+check("scan external poll completion unlocks", not ns.UI:IsScanLocked())
+
+scanFrame.doingFullScan = true
+ns.UI:SyncScanState()
+check("scan detects externally started scan", ns.UI:IsScanLocked() and ns.UI.scanOverlay:IsShown())
+ns.Scan:OnAuctionHouseClosed()
+ns.UI:SyncScanState()
+scanFrame.doingFullScan = false
+check("scan AH close cleans up lock", not ns.UI:IsScanLocked() and not ns.UI.scanOverlay:IsShown())
+
+ns.UI:ShowDemo("buy")
+scanFrame.doingFullScan = true
+ns.UI:SyncScanState()
+check("scan demo mode has no lock", not ns.UI.scanOverlay:IsShown() and not ns.UI:IsScanLocked())
+scanFrame.doingFullScan = false
+ns.Scan:Poll()
+ns.UI:ShowReal()
+ns.UI:SyncScanState()
 
 io.write("smoke_ui: ", count, " checks passed\n")

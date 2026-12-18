@@ -35,6 +35,10 @@ local function call(name, ...)
     return true, values[2], values[3], values[4]
 end
 
+local function scanLocked()
+    return ns.UI and type(ns.UI.IsScanLocked) == "function" and ns.UI:IsScanLocked() or false
+end
+
 local function safeText(value)
     local isSecret = rawget(_G, "issecretvalue")
     if type(isSecret) == "function" then
@@ -384,6 +388,9 @@ function Sell:SchedulePriceRetry(form)
 end
 
 function Sell:RequestPrice(form, isRetry)
+    if scanLocked() then
+        return false
+    end
     if self.form ~= form or self.posting or form.priceQueryToken then
         return false
     end
@@ -501,6 +508,9 @@ function Sell:IsPriceQueryPending()
 end
 
 function Sell:RefreshPrice()
+    if scanLocked() then
+        return
+    end
     local form = self.form
     if not form then
         self:Notify("Open a sell form first.", true)
@@ -1664,6 +1674,9 @@ function Sell:CancelPendingPost()
 end
 
 function Sell:SendPostRequest(job)
+    if scanLocked() then
+        return false
+    end
     local anchor = job.stacks[1]
     if not anchor then
         self:CompletePostJob(job)
@@ -1784,6 +1797,9 @@ function Sell:HandleMultisellUpdate(numPosted, total)
 end
 
 function Sell:PostForm(form, confirmed)
+    if scanLocked() then
+        return false
+    end
     if not form or form ~= self.form then
         return false
     end

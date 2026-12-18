@@ -419,6 +419,26 @@ eq("scan cooldown no call", replicateCalls, 1)
 eq("scan cooldown uses next message", scanMessage, "Next replicate scan in 5 minutes.")
 check("scan status ready", Scan:Status():find("Auctionator ready", 1, true) ~= nil, Scan:Status())
 
+local sessionsBeforeExternal = Scan:GetSnapshot().session
+incrementalFrame.doingFullScan = true
+local externalRunning, externalKind = Scan:IsScanning()
+eq("scan detects external frame scan", externalRunning, true)
+eq("scan external kind", externalKind, "incremental")
+local externalSnapshot = Scan:GetSnapshot()
+check("scan external opens a new session", externalSnapshot.session > sessionsBeforeExternal)
+eq("scan external starts indeterminate", externalSnapshot.hasProgress, false)
+Scan:Poll()
+eq("scan poll keeps same session", Scan:GetSnapshot().session, externalSnapshot.session)
+registeredListener:ReceiveEvent("full_incremental_scan_progress", 0.35)
+check("scan external receives progress", Scan:GetSnapshot().hasProgress == true)
+eq("scan external progress value", Scan:GetSnapshot().progress, 0.35)
+Scan:OnAuctionHouseClosed()
+eq("scan AH close ends session", Scan:GetSnapshot().running, false)
+incrementalFrame.doingFullScan = false
+registeredListener:ReceiveEvent("full_incremental_scan_complete")
+eq("scan late complete does not reopen session", Scan:GetSnapshot().running, false)
+eq("scan late complete keeps session id", Scan:GetSnapshot().session, externalSnapshot.session)
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
     os.exit(1)
