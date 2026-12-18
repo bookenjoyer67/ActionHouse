@@ -14,6 +14,8 @@ local state = {
     startedAt = 0,
     progressAt = 0,
     closed = false,
+    snapshotCalls = 0,
+    revision = 0,
 }
 
 local listener = {}
@@ -108,6 +110,7 @@ local function beginSession(kind)
     end
     local stamp = now()
     state.session = (state.session or 0) + 1
+    state.revision = (state.revision or 0) + 1
     state.active = true
     state.kind = kind or "incremental"
     state.progress = 0
@@ -122,6 +125,7 @@ local function finishSession(kind, outcome)
         return false
     end
     state.active = false
+    state.revision = (state.revision or 0) + 1
     state.kind = kind or state.kind
     if outcome == "complete" then
         state.progress = 1
@@ -199,6 +203,7 @@ function listener:ReceiveEvent(eventName, ...)
             state.progress = math.max(0, math.min(1, progress))
             state.hasProgress = true
             state.progressAt = now()
+            state.revision = (state.revision or 0) + 1
         end
     elseif suffix == "complete" then
         finishSession(kind, "complete")
@@ -294,7 +299,16 @@ function Scan:OnAuctionHouseShow()
     self:Poll()
 end
 
+function Scan:IsRunning()
+    return state.active and true or false
+end
+
+function Scan:GetRevision()
+    return state.revision or 0
+end
+
 function Scan:GetSnapshot()
+    state.snapshotCalls = (state.snapshotCalls or 0) + 1
     return {
         running = state.active,
         session = state.session or 0,
@@ -304,6 +318,12 @@ function Scan:GetSnapshot()
         hasProgress = state.hasProgress and true or false,
         startedAt = state.startedAt or 0,
         progressAt = state.progressAt or 0,
+    }
+end
+
+function Scan:GetDiagnostics()
+    return {
+        snapshotCalls = state.snapshotCalls or 0,
     }
 end
 

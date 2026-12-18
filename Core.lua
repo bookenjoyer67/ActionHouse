@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
 ns.addonName = ADDON_NAME
-ns.version = "0.8.11"
+ns.version = "0.8.13"
 ns.features = {
     demo = true,
     probe = true,
@@ -134,7 +134,7 @@ function ns:SaveProbe(lines)
 end
 
 local function showUsage()
-    ns:Print("commands: /ahv | live | demo [tab] | status | throttle | probe | keytest | toggle | help")
+    ns:Print("commands: /ahv | live | demo [tab] | status | mem | throttle | probe | keytest | toggle | help")
     ns:Print("in game: ? help  : commands  / search  Enter drill-in  b bid  B buyout")
     ns:Print("  :sell  :owned  :bids  :post  :cancel  :raise [money]  :price")
     ns:Print("  :search <text>  :filter <expr>  :sort <field> [asc|desc]  :set <key>=<value>")

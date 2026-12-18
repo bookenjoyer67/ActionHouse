@@ -92,7 +92,7 @@ local LINES = {
     "COMMANDS",
     "  :help  :demo [buy|sell|owned|bids]  :probe [live]",
     "  :probedump  :keytest  :toggle  :focus  :b / :blizzard  :q",
-    "  :status  :back  :refresh  :live  :more",
+    "  :status  :mem [mark|gc]  :back  :refresh  :live  :more",
     "  :sell  :owned  :bids  :upgrades  :tab <name>",
     "  :search <text>  :clear  :filter <expr>",
     "  :sort <field> [asc|desc]  :set <key>=<value>",

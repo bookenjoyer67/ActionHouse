@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.8.13
+
+- Remove the redundant `LIVE` badge from the title bar; status badges remain for demo mode, key tests, and scanning.
+- Add `:mem [mark|gc]` memory diagnostics and reduce runtime memory churn: ignore unsolicited Auctionator scan results in the browse list, append loaded pages instead of rebuilding all rows, drop duplicate raw browse storage, clear and cap session caches, and stop allocating scan snapshots while idle.
+
+## 0.8.12
 
 - Add a blocking scan overlay with live progress, elapsed time, and an indeterminate indicator when Auctionator has not reported progress yet. Auction actions are blocked while the lock is active; `Esc` unlocks controls without stopping the scan, and the title badge keeps showing background scan progress.
 - Add price history tracking: live item detail views and completed Auctionator scans record per-item samples in `ActionHouseDB.priceHistory`; the item detail line shows a trend summary and `:history [itemID|name|clear]` opens a chart/statistics panel.
