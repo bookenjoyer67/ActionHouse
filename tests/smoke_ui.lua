@@ -5,6 +5,7 @@ local postItemNeedsConfirmation = false
 local sellBatchEnabled = false
 local throttleReady = true
 local favoriteItemID = nil
+local favoriteAvailable = true
 local favoriteMaxed = false
 local keyInfoDelayedFor = nil
 
@@ -480,7 +481,7 @@ C_AuctionHouse = {
         calls.startPurchase = { itemID = itemID, quantity = quantity }
     end,
     FavoritesAreAvailable = function()
-        return true
+        return favoriteAvailable
     end,
     HasFavorites = function()
         return favoriteItemID ~= nil
@@ -591,6 +592,8 @@ C_AuctionHouse = {
     end,
     CancelAuction = function(auctionID)
         calls.cancelAuction = auctionID
+        calls.cancelAuctions = calls.cancelAuctions or {}
+        calls.cancelAuctions[#calls.cancelAuctions + 1] = auctionID
     end,
     CancelSell = function()
         calls.cancelSell = true
@@ -1084,6 +1087,48 @@ ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 check("favorites query label", ns.Auction:GetQueryLabel() == "favorites", ns.Auction:GetQueryLabel())
 check("favorites rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 
+calls.searchFavorites = nil
+ns.UI:ShowReal()
+check(
+    "default open requests favorites",
+    calls.searchFavorites ~= nil and ns.Auction.favoritesQuery == true and ns.UI.state.tab == "buy",
+    calls.searchFavorites and ns.Auction.favoritesQuery
+)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check("default open stays on favorites", ns.Auction:GetQueryLabel() == "favorites" and ns.UI.state:GetRowCount() == 2)
+
+favoriteItemID = nil
+calls.searchFavorites = nil
+ns.UI:ShowReal()
+check(
+    "default open with no favorites stays empty favorites",
+    calls.searchFavorites == nil
+        and ns.Auction.favoritesQuery == true
+        and ns.UI.state:GetRowCount() == 0
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("No favorite items", 1, true) ~= nil,
+    ns.UI.messageText
+)
+
+favoriteItemID = 2770
+favoriteAvailable = false
+calls.searchFavorites = nil
+ns.UI:ShowReal()
+check(
+    "unavailable favorites fall back to normal buy",
+    calls.searchFavorites == nil
+        and ns.Auction.favoritesQuery == false
+        and ns.Auction.hasQueried == false
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("not available", 1, true) ~= nil,
+    ns.UI.messageText
+)
+favoriteAvailable = true
+calls.searchFavorites = nil
+ns.UI:ShowReal()
+check("favorites default restored", calls.searchFavorites ~= nil and ns.Auction.favoritesQuery == true)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 ns.UI:PrimaryAction()
@@ -1227,6 +1272,122 @@ check(
 )
 ns.Auction:CancelCommodityPurchase(true)
 
+-- Bulk selection including own commodity listings.
+commodityResults[1].containsOwnerItem = true
+ns.Auction:BuildRows()
+ns.UI:LoadRows(true)
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+calls.startPurchase = nil
+calls.cancelAuctions = {}
+ns.UI:PrimaryAction("buy")
+check(
+    "own-lot bulk selection asks before cancelling",
+    ns.UI.confirm:IsShown()
+        and calls.startPurchase == nil
+        and #(calls.cancelAuctions or {}) == 0
+        and type(ns.UI.confirm.text:GetText()) == "string"
+        and ns.UI.confirm.text:GetText():find("your own", 1, true) ~= nil
+        and ns.UI.confirm.text:GetText():find("40 items", 1, true) ~= nil,
+    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+)
+ns.UI.confirm:Resolve(false)
+check(
+    "declining own-lot cancel makes no calls",
+    ns.Auction.ownCancel == nil and calls.startPurchase == nil and #(calls.cancelAuctions or {}) == 0
+)
+
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("buy")
+ns.UI.confirm:Resolve(true)
+check(
+    "accepting cancels own lot before buying",
+    ns.Auction.ownCancel ~= nil
+        and calls.cancelAuctions ~= nil
+        and #calls.cancelAuctions == 1
+        and calls.cancelAuctions[1] == 101
+        and calls.startPurchase == nil,
+    calls.cancelAuctions and #calls.cancelAuctions
+)
+ns.Auction:OnEvent("AUCTION_CANCELED", 101)
+check(
+    "bulk buy continues with other sellers after cancel",
+    ns.Auction.ownCancel == nil
+        and calls.startPurchase ~= nil
+        and calls.startPurchase.quantity == 40
+        and ns.Auction.purchase ~= nil
+        and ns.Auction.purchase.lotCount == 1,
+    calls.startPurchase and calls.startPurchase.quantity
+)
+ns.Auction:CancelCommodityPurchase(true)
+
+commodityResults[1].containsOwnerItem = true
+commodityResults[2].containsOwnerItem = true
+ns.Auction:BuildRows()
+ns.UI:LoadRows(true)
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+calls.startPurchase = nil
+calls.cancelAuctions = {}
+ns.UI:PrimaryAction("buy")
+check(
+    "own-only bulk selection offers cancellation",
+    ns.UI.confirm:IsShown()
+        and type(ns.UI.confirm.text:GetText()) == "string"
+        and ns.UI.confirm.text:GetText():find("only your own", 1, true) ~= nil,
+    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+)
+ns.UI.confirm:Resolve(true)
+check(
+    "own-only selection starts first cancellation",
+    calls.cancelAuctions ~= nil and #calls.cancelAuctions == 1 and calls.cancelAuctions[1] == 101,
+    calls.cancelAuctions and #calls.cancelAuctions
+)
+ns.Auction:OnEvent("AUCTION_CANCELED", 101)
+check(
+    "own-only selection queues next cancellation",
+    calls.cancelAuctions ~= nil and #calls.cancelAuctions == 2 and calls.cancelAuctions[2] == 102,
+    calls.cancelAuctions and #calls.cancelAuctions
+)
+ns.Auction:OnEvent("AUCTION_CANCELED", 102)
+check("own-only selection does not purchase", calls.startPurchase == nil and ns.Auction.ownCancel == nil)
+ns.Auction:ClearPending()
+ns.Auction:ResetBrowseRequests()
+
+commodityResults[1].containsOwnerItem = true
+commodityResults[2].containsOwnerItem = false
+ns.Auction:BuildRows()
+ns.UI:LoadRows(true)
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+calls.startPurchase = nil
+calls.cancelAuctions = {}
+ns.UI:PrimaryAction("buy")
+ns.UI.confirm:Resolve(true)
+ns.Auction:OnEvent("UI_ERROR_MESSAGE", "Auction cancel failed.")
+check(
+    "cancel error aborts bulk continuation",
+    ns.Auction.ownCancel == nil and calls.startPurchase == nil and #(calls.cancelAuctions or {}) == 1
+)
+ns.Auction:OnEvent("AUCTION_CANCELED", 101)
+check(
+    "late cancel event cannot resume aborted bulk purchase",
+    calls.startPurchase == nil and ns.Auction.ownCancel == nil
+)
+
+commodityResults[1].containsOwnerItem = false
+ns.Auction:BuildRows()
+ns.UI:LoadRows(true)
+
 ns.UI:Back()
 check("back to browse", ns.Auction.mode == "browse" and #ns.UI.state.rows == 2, ns.Auction.mode)
 ns.UI.state:SetCursor(2)
@@ -1262,6 +1423,23 @@ ns.UI:SetTab("sell")
 check("sell tab", ns.UI.state.tab == "sell", ns.UI.state.tab)
 check("sell rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 check("sell row view", ns.UI.state.rows[1].view == "sell", ns.UI.state.rows[1].view)
+ns.UI:SetSearch("")
+check("empty sell search stays on sell", ns.UI.state.tab == "sell", ns.UI.state.tab)
+calls.browse = nil
+ns.UI:SetSearch("no-such-bag-item")
+check(
+    "zero-result sell search switches to buy",
+    ns.UI.state.tab == "buy"
+        and calls.browse ~= nil
+        and calls.browse.searchString == "no-such-bag-item"
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("No bag matches", 1, true) ~= nil,
+    ns.UI.state.tab .. " / " .. tostring(calls.browse and calls.browse.searchString)
+)
+ns.Auction:ClearPending()
+ns.Auction:ResetBrowseRequests()
+ns.UI:SetTab("sell")
+check("sell restored after fallback search", ns.UI.state.tab == "sell" and ns.UI.state:GetRowCount() == 2)
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 ns.UI:PrimaryAction("post")
@@ -2623,7 +2801,7 @@ ns.UI.prompt:Close()
 
 -- Scan lock and unlocked scan indicator.
 ns.Compat.ahOpen = true
-ns.UI:ShowReal()
+ns.UI:ShowReal({ favorites = false })
 local scanListener
 local scanFrame = {
     doingFullScan = false,
@@ -2749,12 +2927,12 @@ ns.UI:SyncScanState()
 check("scan demo mode has no lock", not ns.UI.scanOverlay:IsShown() and not ns.UI:IsScanLocked())
 scanFrame.doingFullScan = false
 ns.Scan:Poll()
-ns.UI:ShowReal()
+ns.UI:ShowReal({ favorites = false })
 ns.UI:SyncScanState()
 
 -- Browse response ownership, incremental append, and memory diagnostics.
 ns.Auction:OnShow()
-ns.UI:ShowReal()
+ns.UI:ShowReal({ favorites = false })
 ns.UI:SetSearch("copper")
 ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 check("memory test initial browse rows", #ns.Auction:GetRows() == 2, #ns.Auction:GetRows())
@@ -2827,7 +3005,7 @@ check(
 )
 check("AH close clears browse request tokens", #ns.Auction.browseRequests == 0)
 
-ns.UI:ShowReal()
+ns.UI:ShowReal({ favorites = false })
 ns.Scan:OnAuctionHouseShow()
 ns.Scan:Start("incremental")
 ns.UI:SyncScanState()

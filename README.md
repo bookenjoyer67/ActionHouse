@@ -23,7 +23,7 @@ This build is for Forever only. It does not target retail or other Classic clien
 ## Quick start
 
 - `/ahv` — show or hide ActionHouse.
-- Open the auction house — ActionHouse opens automatically by default.
+- Open the auction house — ActionHouse opens automatically to your favorites by default.
 - `/` — search; a grey suffix previews a recent search, `Tab` accepts it, `Shift-Tab` restores the previous prefix.
 - `:blizzard` — hide ActionHouse and return to Blizzard's auction house.
 - `/ahv demo` — try every screen with fixture data. Demo mode never sends real auction house actions.
@@ -40,13 +40,15 @@ Type `?` in the window for the full keymap, or `:help`.
 - Drill into an item to see its lots and commodity quantities.
 - Sort by name or price; load more results with `m`.
 - Bid, buy out, and buy commodity quantities with a quantity prompt; commodity quantities default to the amount available at the selected price (toggle with `:set buyqty=on|off`).
-- Visual-buy multiple commodity price lots at once: select lots with `v`/`V` and press `b`, `B`, or `Enter`; the client buys cheapest-first and the quote confirm shows the actual total.
+- Visual-buy multiple commodity price lots at once: select lots with `v`/`V` and press `b`, `B`, or `Enter`; the client buys cheapest-first and the quote confirm shows the actual total. If the selection includes your own listings, ActionHouse offers to cancel them and then continues buying the remaining selected quantity from other sellers.
+- Opening the auction house defaults to the Buy tab's favorites view. If you have no favorites yet, it stays there and tells you to press `f` on an item to add one.
 - Toggle auction favorites with `f` on a Buy or Upgrades item (marked with `*` in the list) and search them with `:favorites`.
 - Reads the server throttle and reports query errors instead of failing silently.
 
 ### Sell
 
 - Lists auctionable items from your bags.
+- Searching the bag list with no matches automatically switches to Buy and searches the auction house for the same text.
 - Posting form for quantity, duration, starting bid, buyout, and unit price.
 - Auto-price from the lowest matching listing minus 1c when Blizzard's auto-price is available.
 - Shows deposit, expected total, and the price source.
