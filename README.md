@@ -131,6 +131,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:live` | live Buy view while the auction house is open |
 | `:status` | diagnostics |
 | `:mem [mark\|gc]` | memory counters; `mark` records a baseline, `gc` collects garbage first |
+| `:update [on\|off]` | show or toggle in-game notices when another ActionHouse user has a newer version |
 | `:throttle [reset]` | throttle state; `reset` closes the AH and reloads |
 | `:reload` | close the AH and reload the UI |
 | `:search <text>` | set search text; wrap in quotes for exact name or quoted item ID/link |
@@ -181,6 +182,10 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 ActionHouse does not add its own confirmation before posting. Press `Enter` or `p` to post. If the client requires confirmation, Blizzard's confirmation dialog appears and the post completes when you accept it.
 
 When batch-posting selected stacks, ActionHouse sends one auction house post request with the selected total quantity; the client splits it into the required stacks and reports multi-sell progress. Each post may show Blizzard's confirmation dialog, and posting stops with a partial-post message if the client reports a failure. The form shows per-stack progress; pressing `Esc` while posting cancels the remaining client multi-sell stacks.
+
+## Update notices
+
+When ActionHouse users share a guild, party, or raid, their clients quietly exchange their addon version over WoW addon messages. A client that sees a newer ActionHouse version prints a one-time local CurseForge update reminder. No regular chat messages are sent, no player names or other data are shared, and notices can be disabled with `:update off`.
 
 ## Troubleshooting
 

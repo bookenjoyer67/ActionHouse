@@ -733,6 +733,7 @@ local files = {
     "UI/Frame.lua",
     "Keymap.lua",
     "Memory.lua",
+    "UpdateCheck.lua",
     "Commands.lua",
     "Core.lua",
 }
@@ -2857,5 +2858,107 @@ check(
     ns.Scan:GetDiagnostics().snapshotCalls == snapshotsWhileStopped,
     ns.Scan:GetDiagnostics().snapshotCalls
 )
+
+-- Addon-to-addon update notices.
+check("update version compare older", ns.UpdateCheck.CompareVersions("0.8.13", "0.8.14") == -1)
+check("update version compare equal", ns.UpdateCheck.CompareVersions("0.8.14", "0.8.14") == 0)
+check("update version compare newer", ns.UpdateCheck.CompareVersions("0.9.0", "0.8.14") == 1)
+
+local oldChatInfo = _G.C_ChatInfo
+local oldIsInGuild = _G.IsInGuild
+local oldIsInGroup = _G.IsInGroup
+local oldIsInRaid = _G.IsInRaid
+local oldPrint = ns.Print
+local updateSends = {}
+local updatePrefix
+local updateMessages = {}
+_G.C_ChatInfo = {
+    RegisterAddonMessagePrefix = function(prefix)
+        updatePrefix = prefix
+        return true
+    end,
+    SendAddonMessage = function(prefix, message, channel)
+        updateSends[#updateSends + 1] = { prefix = prefix, message = message, channel = channel }
+        return true
+    end,
+}
+_G.IsInGuild = function()
+    return true
+end
+_G.IsInGroup = function()
+    return false
+end
+_G.IsInRaid = function()
+    return false
+end
+ns.Print = function(_, text)
+    updateMessages[#updateMessages + 1] = tostring(text)
+end
+ns.db.updateNotices = true
+ns.UpdateCheck.notified = {}
+ns.UpdateCheck.lastSent = {}
+ns.UpdateCheck.highestSeen = nil
+check("update notices init", ns.UpdateCheck:Init() == true)
+check("update prefix registered", updatePrefix == "AHVERSION", updatePrefix)
+flushTimers()
+check("update broadcast sent in guild", #updateSends == 1, #updateSends)
+check(
+    "update broadcast payload",
+    updateSends[1] and updateSends[1].prefix == "AHVERSION" and updateSends[1].message == "AHV1|" .. ns.version,
+    updateSends[1] and updateSends[1].message
+)
+check("update broadcast channel guild", updateSends[1] and updateSends[1].channel == "GUILD")
+ns.UpdateCheck:Broadcast()
+check("update broadcast rate limited", #updateSends == 1, #updateSends)
+
+local updatesBefore = #updateMessages
+check(
+    "update ignores same version",
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|" .. ns.version, "GUILD", "Old") == false
+)
+check(
+    "update ignores malformed version",
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|banana", "GUILD", "Bad") == false
+)
+check("update ignores wrong prefix", ns.UpdateCheck:ReceiveAddonMessage("OTHER", "AHV1|9.9.9", "GUILD", "Bad") == false)
+check(
+    "update shows newer version notice",
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.0", "GUILD", "Helper-Realm") == true
+)
+check(
+    "update notice mentions CurseForge and sender",
+    #updateMessages == updatesBefore + 1
+        and updateMessages[#updateMessages]:find("0.9.0", 1, true) ~= nil
+        and updateMessages[#updateMessages]:find("CurseForge", 1, true) ~= nil
+        and updateMessages[#updateMessages]:find("Helper-Realm", 1, true) ~= nil,
+    updateMessages[#updateMessages]
+)
+check(
+    "update notice not repeated for same version",
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.0", "GUILD", "Helper") == false
+)
+check(
+    "update status shows seen version",
+    ns.UpdateCheck:Status():find("0.9.0", 1, true) ~= nil,
+    ns.UpdateCheck:Status()
+)
+
+ns.Commands:Run("update off")
+check("update off setting", ns.db.updateNotices == false and not ns.UpdateCheck:IsEnabled())
+check(
+    "update off ignores messages",
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|1.0.0", "GUILD", "Helper") == false
+)
+ns.Commands:Run("update on")
+check("update on setting", ns.db.updateNotices == true and ns.UpdateCheck:IsEnabled())
+ns.Commands:Run("set update=off")
+check("update set off", ns.db.updateNotices == false and not ns.UpdateCheck:IsEnabled())
+ns.Commands:Run("update on")
+
+_G.C_ChatInfo = oldChatInfo
+_G.IsInGuild = oldIsInGuild
+_G.IsInGroup = oldIsInGroup
+_G.IsInRaid = oldIsInRaid
+ns.Print = oldPrint
 
 io.write("smoke_ui: ", count, " checks passed\n")

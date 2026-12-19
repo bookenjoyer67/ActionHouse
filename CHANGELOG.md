@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.14
+
+- Add optional in-game update notices between ActionHouse users: clients quietly share their version over guild, party, or raid addon messages, and older clients print a one-time local CurseForge update reminder when they encounter a newer version. Disable with `:update off` or `:set update=off`; `:update` shows status.
+
 ## 0.8.13
 
 - Remove the redundant `LIVE` badge from the title bar; status badges remain for demo mode, key tests, and scanning.

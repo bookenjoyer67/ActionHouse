@@ -409,9 +409,9 @@ local COMMANDS = {
     {
         name = "set",
         usage = "set <key>=<value>",
-        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, theme.",
+        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, update, theme.",
         complete = function()
-            return { "auto=", "confirm=", "scrolloff=", "buyqty=", "gags=", "theme=" }
+            return { "auto=", "confirm=", "scrolloff=", "buyqty=", "gags=", "update=", "theme=" }
         end,
         run = function(rest)
             local key, value = rest:match("^([%w_]+)%s*=%s*(.*)$")
@@ -470,6 +470,23 @@ local COMMANDS = {
                 end
                 ns.db.themeGags = value == "on" or value == "true" or value == "1"
                 ns.UI:SetMessage("gags = " .. (ns.db.themeGags and "on" or "off"))
+            elseif key == "update" or key == "updates" then
+                if
+                    value ~= "on"
+                    and value ~= "off"
+                    and value ~= "true"
+                    and value ~= "false"
+                    and value ~= "1"
+                    and value ~= "0"
+                then
+                    ns.UI:SetMessage("update notices must be on or off.", true)
+                    return
+                end
+                ns.db.updateNotices = value == "on" or value == "true" or value == "1"
+                if ns.UpdateCheck then
+                    ns.UpdateCheck:ApplySetting()
+                end
+                ns.UI:SetMessage("update notices = " .. (ns.db.updateNotices and "on" or "off"))
             elseif key == "theme" then
                 if not ns.Theme or not ns.Theme:IsValid(value) then
                     ns.UI:SetMessage(
@@ -507,6 +524,33 @@ local COMMANDS = {
         desc = "Show the addon version and target client.",
         run = function()
             ns:Notify(string.format("ActionHouse %s for WoW Forever %s", ns.version, ns.Compat:GetBuildString()))
+        end,
+    },
+    {
+        name = "update",
+        usage = "update [on|off]",
+        desc = "Show or change in-game notices when another ActionHouse user has a newer version.",
+        complete = function()
+            return { "on", "off" }
+        end,
+        run = function(rest)
+            local mode = tostring(rest or ""):lower():gsub("%s+", "")
+            if mode == "on" or mode == "off" then
+                ns.db.updateNotices = mode == "on"
+                if ns.UpdateCheck then
+                    ns.UpdateCheck:ApplySetting()
+                end
+                ns.UI:SetMessage("update notices = " .. mode)
+                return
+            elseif mode ~= "" and mode ~= "status" then
+                ns.UI:SetMessage("Usage: :update [on|off]", true)
+                return
+            end
+            local status = ns.UpdateCheck and ns.UpdateCheck:Status() or ("version " .. tostring(ns.version))
+            ns:Print(status)
+            if ns.UI and ns.UI:IsShown() then
+                ns.UI:SetMessage(status)
+            end
         end,
     },
     {
@@ -824,7 +868,10 @@ function Commands:Run(text)
     word = (word or ""):lower()
     rest = rest or ""
     if ns.UI:IsScanLocked() then
-        local allowed = word == "status" or word == "mem" or (word == "scan" and rest:lower() == "status")
+        local allowed = word == "status"
+            or word == "mem"
+            or word == "update"
+            or (word == "scan" and rest:lower() == "status")
         if not allowed then
             ns.UI:SetMessage("Scan lock active. Press Esc to unlock controls while the scan continues.", true)
             return
