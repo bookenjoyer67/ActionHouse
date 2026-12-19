@@ -502,9 +502,7 @@ function SellForm:Render()
         local field = form.fields and form.fields[index]
         if field then
             local prefix = index == form.selected and "> " or "  "
-            line:SetText(
-                string.format("%s%-12s %s", prefix, ns.Sell:FieldLabel(field), ns.Sell:FieldDisplay(form, field))
-            )
+            line:SetText(string.format("%s%-12s %s", prefix, ns.Sell:FieldLabel(field), ns.Sell:FieldDisplay(field)))
             if index == form.selected then
                 line:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
             else
@@ -563,7 +561,7 @@ function SellForm:EditSelected()
     if field.kind == "money" then
         initial = field.value > 0 and ns.Money.Format(field.value) or ""
     elseif field.kind == "duration" then
-        initial = ns.Sell:FieldDisplay(form, field)
+        initial = ns.Sell:FieldDisplay(field)
     else
         initial = tostring(field.value)
     end

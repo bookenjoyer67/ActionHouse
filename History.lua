@@ -401,10 +401,6 @@ function History:SeriesForKey(key, windowSeconds, field)
     return result
 end
 
-function History:Series(itemID, itemKey, windowSeconds, field)
-    return self:SeriesForKey(self:KeyFor(itemID, itemKey), windowSeconds, field)
-end
-
 function History:SummarizeSamples(samples, opts)
     opts = opts or {}
     local field = opts.field
@@ -526,8 +522,6 @@ function History:SummarizeSamples(samples, opts)
         trend = trend,
         ema = emaSeries[n],
         emaSeries = emaSeries,
-        firstAt = tonumber(points[1].t) or 0,
-        lastAt = tonumber(points[n].t) or 0,
     }
 end
 

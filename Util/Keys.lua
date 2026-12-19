@@ -140,10 +140,3 @@ function Keys.FromEvent(key)
     local alt = _G.IsAltKeyDown and _G.IsAltKeyDown() or false
     return Keys.Normalize(key, shift, ctrl, alt)
 end
-
----Whether a token is a plain printable character useful for text-adjacent bindings.
----@param token string
----@return boolean
-function Keys.IsPrintable(token)
-    return type(token) == "string" and #token == 1
-end

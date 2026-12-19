@@ -233,7 +233,7 @@ function UpdateCheck:NotifyNewer(remoteVersion, sender)
     return true
 end
 
-function UpdateCheck:ReceiveAddonMessage(prefix, message, channel, sender)
+function UpdateCheck:ReceiveAddonMessage(prefix, message, _channel, sender)
     if not self:IsEnabled() or prefix ~= PREFIX or type(message) ~= "string" then
         return false
     end

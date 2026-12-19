@@ -6,17 +6,6 @@ ns.Memory = Memory
 
 local baseline
 
-local function countEntries(value)
-    if type(value) ~= "table" then
-        return 0
-    end
-    local count = 0
-    for _ in pairs(value) do
-        count = count + 1
-    end
-    return count
-end
-
 local function historyStats()
     local store = ns.db and ns.db.priceHistory
     local items = store and store.items
@@ -45,7 +34,6 @@ function Memory:Snapshot()
     local caches = auction.cacheSizes or {}
     local uiState = ns.UI and ns.UI.state
     local uiRows = uiState and type(uiState.rows) == "table" and #uiState.rows or 0
-    local rawRows = uiState and type(uiState.rawRows) == "table" and #uiState.rawRows or 0
     local scan = ns.Scan and type(ns.Scan.GetDiagnostics) == "function" and ns.Scan:GetDiagnostics() or {}
     return {
         heapKiB = heapKiB,
@@ -55,7 +43,6 @@ function Memory:Snapshot()
         auctionRows = type(auction.rows) == "table" and #auction.rows or 0,
         rawBrowse = type(auction.rawBrowse) == "table" and #auction.rawBrowse or 0,
         uiRows = uiRows,
-        uiRawRows = rawRows,
         logEntries = ns.UI and type(ns.UI.log) == "table" and #ns.UI.log or 0,
         itemMeta = caches.itemMeta or 0,
         keyInfo = caches.keyInfo or 0,

@@ -279,11 +279,6 @@ function Scan:Poll()
     end
 end
 
-function Scan:Observe()
-    ensureListener()
-    self:Poll()
-end
-
 function Scan:OnAuctionHouseClosed()
     state.closed = true
     if state.active then

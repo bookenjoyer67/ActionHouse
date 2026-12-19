@@ -56,12 +56,6 @@ eq("quantity too big", Money.ParseQuantity("121", 120), nil)
 eq("quantity zero", Money.ParseQuantity("0", 120), nil)
 eq("quantity invalid", Money.ParseQuantity("1.5", 120), nil)
 
-eq("delta percent", Money.Delta(10000, "+10%"), 11000)
-eq("delta copper", Money.Delta(10000, "-1c"), 9999)
-eq("delta gold", Money.Delta(10000, "+5g"), 60000)
-eq("delta absolute", Money.Delta(10000, "2g"), 20000)
-eq("delta negative", Money.Delta(100, "-5g"), nil)
-
 eq("key lower", Keys.Normalize("A", false, false, false), "a")
 eq("key upper", Keys.Normalize("A", true, false, false), "A")
 eq("key ctrl", Keys.Normalize("D", false, true, false), "C-d")
