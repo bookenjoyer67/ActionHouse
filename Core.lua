@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
 ns.addonName = ADDON_NAME
-ns.version = "0.8.13"
+ns.version = "0.8.14"
 ns.features = {
     demo = true,
     probe = true,
@@ -22,6 +22,7 @@ local DEFAULTS = {
     customThemes = {},
     buyQuantityAtPrice = true,
     themeGags = true,
+    updateNotices = true,
     history = {
         cmd = {},
         search = {},
@@ -134,7 +135,7 @@ function ns:SaveProbe(lines)
 end
 
 local function showUsage()
-    ns:Print("commands: /ahv | live | demo [tab] | status | mem | throttle | probe | keytest | toggle | help")
+    ns:Print("commands: /ahv | live | demo [tab] | status | mem | update | throttle | probe | keytest | toggle | help")
     ns:Print("in game: ? help  : commands  / search  Enter drill-in  b bid  B buyout")
     ns:Print("  :sell  :owned  :bids  :post  :cancel  :raise [money]  :price")
     ns:Print("  :search <text>  :filter <expr>  :sort <field> [asc|desc]  :set <key>=<value>")
@@ -189,6 +190,9 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
         if ns.Manage then
             ns.Manage:Init()
+        end
+        if ns.UpdateCheck then
+            ns.UpdateCheck:Init()
         end
         if not ns.Compat:HasFunction("SendBrowseQuery") then
             ns:Print(
