@@ -24,12 +24,37 @@ This build is for Forever only. It does not target retail or other Classic clien
 
 - `/ahv` — show or hide ActionHouse.
 - Open the auction house — ActionHouse opens automatically to your favorites by default.
-- `/` — search; a grey suffix previews a recent search, `Tab` accepts it, `Shift-Tab` restores the previous prefix.
+- `/` — search; a grey suffix previews a recent search, `Tab` accepts it, `Shift-Tab` restores the previous prefix. A zero-result search from Sell, Owned, Bids, or Upgrades switches to Buy and searches there.
 - `:blizzard` — hide ActionHouse and return to Blizzard's auction house.
 - `/ahv demo` — try every screen with fixture data. Demo mode never sends real auction house actions.
 - `/ahv status` — show load, query, throttle, and UI diagnostics.
 
 Type `?` in the window for the full keymap, or `:help`.
+
+## Interactive tutorial
+
+The first time ActionHouse opens normally on an account, the interactive tutorial starts automatically and plays every lesson in order. Progress is stored account-wide in `ActionHouseDB`, so lessons stay completed across characters.
+
+- Lessons run in demo mode with fixture data and never send real auction house requests.
+- The tour covers navigation, search, buying and confirmations, visual mode and batch buying, selling, owned auctions, bids, help and commands, themes, favorites and price history, and settings and diagnostics. Perform the action described in the coach card to continue.
+- Lessons are one continuous sequence with no separate core or optional tracks. The **Contents** button next to **Skip** opens a scrollable table of contents listing every lesson; choose any lesson to jump straight to it. Use `j`/`k` or the mouse wheel to scroll the list.
+- The themes lesson runs `:theme` to open the theme picker, lets you choose a palette with `j`/`k`, and applies the selected theme with `Enter`; the choice is kept.
+- **Skip** advances past the current step. Finishing or skipping the last step of a lesson automatically starts the next lesson, and the final completion screen appears after the last lesson.
+- Typing and shortcuts are never captured during a lesson. `Esc` keeps its normal meaning; combat pauses the lesson. Closing ActionHouse or switching to live pauses the tour at the current step.
+- Exiting or finishing returns to the live or demo view you came from. A tour opened outside the auction house can leave demo mode open for practice.
+
+```
+/ahv tutorial                       open the tutorial table of contents
+:help                               use the "Take the tour" button
+:tutorial                           open the tutorial table of contents
+:tutorial start                     start or replay from the first lesson
+:tutorial start themes              start or replay a specific lesson, then continue from there
+:tutorial stop                      pause and return to the previous view
+:tutorial reset                     clear account-wide tutorial progress
+:tutorial status                    print progress to chat
+```
+
+Lesson IDs are `core` (Getting around, including visual mode), `themes`, `history`, and `power` (Settings and diagnostics).
 
 ## Features
 
@@ -96,7 +121,7 @@ Type `?` in the window for the full keymap, or `:help`.
 - Command line with completion and history.
 - `y`/`n` confirmations for buying, bidding, and cancelling.
 - Keyboard capture pauses in combat.
-- Window position, history, and settings persist.
+- Window position, text size, history, and settings persist.
 
 ## Keymap
 
@@ -119,6 +144,8 @@ Type `?` in the window for the full keymap, or `:help`.
 | `b` / `B` / `Enter` in visual | buy selected commodity price lots together |
 | `x` / `Delete` | cancel (Owned) |
 | `v` / `V` | visual mode on the current row (in Sell, select stacks before `p`/`Enter` to batch post) |
+| `+` / `-` | enlarge / shrink text in 5% steps (80–130%, default 100%, saved) |
+| `Backspace` | back |
 | `Esc` | clear pending keys or close |
 | `q` / `Q` | close ActionHouse / close the auction house |
 
@@ -129,6 +156,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | Command | Description |
 | --- | --- |
 | `:help` | keymap and command reference |
+| `:tutorial [start [lesson]\|stop\|reset\|status]` | account-wide interactive tutorial; `start` accepts `core`, `themes`, `history`, or `power` |
 | `:demo [buy\|sell\|owned\|bids]` | fixture data, no real auction house actions |
 | `:live` | live Buy view while the auction house is open |
 | `:status` | diagnostics |
@@ -139,7 +167,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:search <text>` | set search text; wrap in quotes for exact name or quoted item ID/link |
 | `:filter <expr>` | local filter |
 | `:sort <field> [asc\|desc]` | sort |
-| `:set <key>=<value>` | `auto`, `confirm`, `scrolloff` |
+| `:set <key>=<value>` | `auto`, `confirm`, `scrolloff`, `text` (80–130%) |
 | `:buy [qty]` | buy a commodity quantity |
 | `:bid [money]` | bid or raise a bid |
 | `:raise [money]` | raise the selected bid |

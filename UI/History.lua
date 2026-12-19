@@ -12,6 +12,22 @@ local SAMPLE_ROWS = 10
 local CHART_WIDTH = 620
 local CHART_HEIGHT = 108
 local BAR_GAP = 2
+local COLUMN_SPECS = {
+    { key = "age", header = "AGE", width = 80, gap = 0, justify = "LEFT" },
+    { key = "market", header = "MARKET", width = 120, gap = 8, justify = "RIGHT" },
+    { key = "low", header = "LOW", width = 120, gap = 12, justify = "RIGHT" },
+    { key = "qty", header = "QTY", width = 70, gap = 12, justify = "RIGHT" },
+    { key = "src", header = "SOURCE", width = 80, gap = 12, justify = "LEFT" },
+    { key = "change", header = "CHANGE", width = 100, gap = 8, justify = "RIGHT" },
+}
+local COLUMN_KEYS = {}
+for index, column in ipairs(COLUMN_SPECS) do
+    COLUMN_KEYS[index] = column.key
+end
+
+local function S(value)
+    return ns.Fonts:Scale(value)
+end
 
 local function money(value)
     value = tonumber(value) or 0
@@ -97,24 +113,24 @@ function HistoryPanel:New(parent)
     self.borderTop:SetHeight(1)
     self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
 
-    self.title = self.frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    self.title = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormalLarge")
     self.title:SetPoint("TOPLEFT", 16, -14)
     self.title:SetText("Price history")
     setColor(self.title, COLORS.gold)
 
-    self.close = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.close = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.close:SetPoint("TOPRIGHT", -16, -16)
     self.close:SetText("q / Esc closes")
     setColor(self.close, COLORS.dim)
 
-    self.summaryLine1 = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.summaryLine1 = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.summaryLine1:SetPoint("TOPLEFT", 16, -42)
     self.summaryLine1:SetPoint("TOPRIGHT", -16, -42)
     self.summaryLine1:SetJustifyH("LEFT")
     self.summaryLine1:SetWordWrap(false)
     setColor(self.summaryLine1, COLORS.text)
 
-    self.summaryLine2 = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.summaryLine2 = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.summaryLine2:SetPoint("TOPLEFT", 16, -60)
     self.summaryLine2:SetPoint("TOPRIGHT", -16, -60)
     self.summaryLine2:SetJustifyH("LEFT")
@@ -134,17 +150,17 @@ function HistoryPanel:New(parent)
         bar:Hide()
         self.bars[index] = bar
     end
-    self.chartMin = self.chart:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.chartMin = ns.Fonts:Create(self.chart, "ARTWORK", "GameFontHighlightSmall")
     self.chartMin:SetPoint("LEFT", self.chart, "RIGHT", 6, -40)
     self.chartMin:SetJustifyH("LEFT")
     setColor(self.chartMin, COLORS.dim)
 
-    self.chartMax = self.chart:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.chartMax = ns.Fonts:Create(self.chart, "ARTWORK", "GameFontHighlightSmall")
     self.chartMax:SetPoint("LEFT", self.chart, "RIGHT", 6, 40)
     self.chartMax:SetJustifyH("LEFT")
     setColor(self.chartMax, COLORS.dim)
 
-    self.empty = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    self.empty = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlight")
     self.empty:SetPoint("TOPLEFT", 16, -120)
     self.empty:SetPoint("TOPRIGHT", -16, -120)
     self.empty:SetJustifyH("LEFT")
@@ -152,60 +168,35 @@ function HistoryPanel:New(parent)
     self.empty:SetText("")
     setColor(self.empty, COLORS.dim)
 
-    self.header = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    self.header:SetPoint("TOPLEFT", 16, -206)
-    self.header:SetPoint("TOPRIGHT", -16, -206)
-    self.header:SetJustifyH("LEFT")
-    self.header:SetWordWrap(false)
-    setColor(self.header, COLORS.dim)
+    self.headerFields = {}
+    for index, column in ipairs(COLUMN_SPECS) do
+        local label = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
+        label:SetJustifyH(column.justify)
+        label:SetWordWrap(false)
+        label:SetText(column.header)
+        setColor(label, COLORS.dim)
+        self.headerFields[index] = label
+    end
 
     self.rows = {}
     for index = 1, SAMPLE_ROWS do
         local row = {}
         row.bg = self.frame:CreateTexture(nil, "BACKGROUND")
-        row.bg:SetPoint("TOPLEFT", 12, -228 - ((index - 1) * 18))
-        row.bg:SetPoint("TOPRIGHT", -12, -228 - ((index - 1) * 18))
         row.bg:SetHeight(17)
         row.bg:Hide()
 
-        row.age = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
-        row.age:SetPoint("LEFT", 16, -236 - ((index - 1) * 18))
-        row.age:SetWidth(80)
-        row.age:SetJustifyH("LEFT")
-
-        row.market = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
-        row.market:SetPoint("LEFT", row.age, "RIGHT", 8, 0)
-        row.market:SetWidth(120)
-        row.market:SetJustifyH("RIGHT")
-
-        row.low = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
-        row.low:SetPoint("LEFT", row.market, "RIGHT", 12, 0)
-        row.low:SetWidth(120)
-        row.low:SetJustifyH("RIGHT")
-
-        row.qty = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
-        row.qty:SetPoint("LEFT", row.low, "RIGHT", 12, 0)
-        row.qty:SetWidth(70)
-        row.qty:SetJustifyH("RIGHT")
-
-        row.src = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
-        row.src:SetPoint("LEFT", row.qty, "RIGHT", 12, 0)
-        row.src:SetWidth(80)
-        row.src:SetJustifyH("LEFT")
-
-        row.change = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
-        row.change:SetPoint("LEFT", row.src, "RIGHT", 8, 0)
-        row.change:SetWidth(100)
-        row.change:SetJustifyH("RIGHT")
-
-        for _, key in ipairs({ "age", "market", "low", "qty", "src", "change" }) do
-            setColor(row[key], COLORS.text)
-            row[key]:Hide()
+        for _, column in ipairs(COLUMN_SPECS) do
+            local label = ns.Fonts:Create(self.frame, "ARTWORK", "ChatFontNormal")
+            label:SetJustifyH(column.justify)
+            label:SetWordWrap(false)
+            setColor(label, COLORS.text)
+            label:Hide()
+            row[column.key] = label
         end
         self.rows[index] = row
     end
 
-    self.footer = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.footer:SetPoint("BOTTOMLEFT", 16, 12)
     self.footer:SetText("j/k scroll   Esc close")
     setColor(self.footer, COLORS.dim)
@@ -215,7 +206,132 @@ function HistoryPanel:New(parent)
     self.summary = nil
     self.now = 0
     self.scroll = 0
+    self.chartWidth = S(CHART_WIDTH)
+    self.chartHeight = S(CHART_HEIGHT)
+    self:Layout()
     return self
+end
+
+function HistoryPanel:Layout()
+    if not self.frame then
+        return
+    end
+    local parent = self.frame:GetParent()
+    local parentWidth = parent and parent.GetWidth and parent:GetWidth() or 0
+    local parentHeight = parent and parent.GetHeight and parent:GetHeight() or 0
+    local width = S(680)
+    local height = S(470)
+    if parentWidth and parentWidth > 0 then
+        width = math.min(width, math.max(S(240), parentWidth - S(20)))
+    end
+    if parentHeight and parentHeight > 0 then
+        height = math.min(height, math.max(S(240), parentHeight - S(20)))
+    end
+    self.frame:SetSize(width, height)
+
+    local baseWidth = math.max(1, S(680))
+    local widthFactor = width / baseWidth
+    local function W(value)
+        return S(value) * widthFactor
+    end
+
+    local chartTop = S(86)
+    local chartLeft = S(30)
+    local chartGap = S(6)
+    local labelGutter = S(72)
+    local rightMargin = S(12)
+    local chartHeight = S(CHART_HEIGHT)
+    local chartWidth = math.max(S(40), width - chartLeft - chartGap - labelGutter - rightMargin)
+    local chartLabelWidth = math.max(S(24), labelGutter - chartGap)
+    self.chartWidth = chartWidth
+    self.chartHeight = chartHeight
+    self.chartLabelWidth = chartLabelWidth
+    self.chartLabelLeft = chartLeft + chartWidth + chartGap
+
+    self.title:ClearAllPoints()
+    self.title:SetPoint("TOPLEFT", S(16), -S(14))
+    self.title:SetPoint("TOPRIGHT", -S(108), -S(14))
+    self.title:SetWordWrap(false)
+    self.title:SetJustifyH("LEFT")
+    self.close:ClearAllPoints()
+    self.close:SetPoint("TOPRIGHT", -S(16), -S(16))
+    self.summaryLine1:ClearAllPoints()
+    self.summaryLine1:SetPoint("TOPLEFT", S(16), -S(42))
+    self.summaryLine1:SetPoint("TOPRIGHT", -S(16), -S(42))
+    self.summaryLine2:ClearAllPoints()
+    self.summaryLine2:SetPoint("TOPLEFT", S(16), -S(60))
+    self.summaryLine2:SetPoint("TOPRIGHT", -S(16), -S(60))
+    self.chart:ClearAllPoints()
+    self.chart:SetPoint("TOPLEFT", chartLeft, -chartTop)
+    self.chart:SetSize(chartWidth, chartHeight)
+    self.chartMin:ClearAllPoints()
+    self.chartMin:SetPoint("LEFT", self.chart, "RIGHT", chartGap, -S(40))
+    self.chartMin:SetWidth(chartLabelWidth)
+    self.chartMin:SetJustifyH("LEFT")
+    self.chartMax:ClearAllPoints()
+    self.chartMax:SetPoint("LEFT", self.chart, "RIGHT", chartGap, S(40))
+    self.chartMax:SetWidth(chartLabelWidth)
+    self.chartMax:SetJustifyH("LEFT")
+    self.empty:ClearAllPoints()
+    self.empty:SetPoint("TOPLEFT", S(16), -S(120))
+    self.empty:SetPoint("TOPRIGHT", -S(16), -S(120))
+
+    local columnLayout = {}
+    local cursor = S(16)
+    for _, column in ipairs(COLUMN_SPECS) do
+        local columnWidth = W(column.width)
+        columnLayout[#columnLayout + 1] = {
+            key = column.key,
+            x = cursor,
+            width = columnWidth,
+            justify = column.justify,
+        }
+        cursor = cursor + columnWidth + W(column.gap)
+    end
+    self.columnLayout = columnLayout
+
+    local rowHeight = S(18)
+    local rowTop = S(228)
+    local headerTop = S(206)
+    local headerCenterY = -(headerTop + rowHeight / 2)
+    for index, label in ipairs(self.headerFields) do
+        local column = columnLayout[index]
+        label:ClearAllPoints()
+        label:SetPoint("LEFT", self.frame, "TOPLEFT", column.x, headerCenterY)
+        label:SetWidth(column.width)
+        label:SetJustifyH(column.justify)
+    end
+
+    local bgHeight = math.max(S(12), rowHeight - S(1))
+    for index, row in ipairs(self.rows) do
+        local offset = (index - 1) * rowHeight
+        local top = rowTop + offset
+        row.bg:ClearAllPoints()
+        row.bg:SetPoint("TOPLEFT", S(12), -top)
+        row.bg:SetPoint("TOPRIGHT", -S(12), -top)
+        row.bg:SetHeight(bgHeight)
+        local centerY = -(top + bgHeight / 2)
+        for columnIndex, column in ipairs(COLUMN_SPECS) do
+            local label = row[column.key]
+            local layout = columnLayout[columnIndex]
+            label:ClearAllPoints()
+            label:SetPoint("LEFT", self.frame, "TOPLEFT", layout.x, centerY)
+            label:SetWidth(layout.width)
+            label:SetJustifyH(layout.justify)
+        end
+    end
+
+    local footerReserve = S(34)
+    local visibleRows = math.floor((height - footerReserve - rowTop) / rowHeight)
+    if visibleRows < 1 then
+        visibleRows = 1
+    elseif visibleRows > SAMPLE_ROWS then
+        visibleRows = SAMPLE_ROWS
+    end
+    self.visibleRows = visibleRows
+
+    self.footer:ClearAllPoints()
+    self.footer:SetPoint("BOTTOMLEFT", S(16), S(12))
 end
 
 function HistoryPanel:IsShown()
@@ -235,11 +351,13 @@ function HistoryPanel:ApplyTheme()
     setColor(self.chartMin, COLORS.dim)
     setColor(self.chartMax, COLORS.dim)
     setColor(self.empty, COLORS.dim)
-    setColor(self.header, COLORS.dim)
+    for _, label in ipairs(self.headerFields) do
+        setColor(label, COLORS.dim)
+    end
     setColor(self.footer, COLORS.dim)
     self.chartBg:SetColorTexture(COLORS.rowStripe1[1], COLORS.rowStripe1[2], COLORS.rowStripe1[3], 1)
     for _, row in ipairs(self.rows) do
-        for _, key in ipairs({ "age", "market", "low", "qty", "src", "change" }) do
+        for _, key in ipairs(COLUMN_KEYS) do
             setColor(row[key], COLORS.text)
         end
     end
@@ -264,7 +382,9 @@ function HistoryPanel:Render()
         self.summaryLine1:SetText("")
         self.summaryLine2:SetText("")
         self.chart:Hide()
-        self.header:SetText("")
+        for _, label in ipairs(self.headerFields) do
+            label:Hide()
+        end
         self.footer:SetText("Esc close")
         self.empty:SetText(
             self.emptyText
@@ -273,7 +393,7 @@ function HistoryPanel:Render()
         self.empty:Show()
         for _, row in ipairs(self.rows) do
             row.bg:Hide()
-            for _, key in ipairs({ "age", "market", "low", "qty", "src", "change" }) do
+            for _, key in ipairs(COLUMN_KEYS) do
                 row[key]:Hide()
             end
         end
@@ -294,8 +414,11 @@ function HistoryPanel:Render()
     local total = #values
     local barCount = math.min(MAX_BARS, total)
     local color = trendColor(self.summary.trend)
-    local slotWidth = CHART_WIDTH / math.max(1, barCount)
-    local barWidth = math.max(1, math.floor(slotWidth) - BAR_GAP)
+    local chartWidth = self.chartWidth or S(CHART_WIDTH)
+    local chartHeight = self.chartHeight or S(CHART_HEIGHT)
+    local barGap = S(BAR_GAP)
+    local slotWidth = chartWidth / math.max(1, barCount)
+    local barWidth = math.max(1, math.floor(slotWidth) - barGap)
     local range = (self.summary.max or 0) - (self.summary.min or 0)
     for index = 1, MAX_BARS do
         local bar = self.bars[index]
@@ -309,10 +432,10 @@ function HistoryPanel:Render()
             if range > 0 then
                 normalized = (value - self.summary.min) / range
             end
-            local height = math.max(2, math.floor(4 + normalized * (CHART_HEIGHT - 8)))
-            local x = math.floor((index - 1) * slotWidth) + math.floor(BAR_GAP / 2)
+            local height = math.max(2, math.floor(S(4) + normalized * (chartHeight - S(8))))
+            local x = math.floor((index - 1) * slotWidth) + math.floor(barGap / 2)
             bar:ClearAllPoints()
-            bar:SetPoint("BOTTOMLEFT", self.chart, "BOTTOMLEFT", x, 2)
+            bar:SetPoint("BOTTOMLEFT", self.chart, "BOTTOMLEFT", x, S(2))
             bar:SetSize(barWidth, height)
             local alpha = (index == barCount) and 1 or 0.82
             bar:SetColorTexture(color[1], color[2], color[3], alpha)
@@ -322,22 +445,27 @@ function HistoryPanel:Render()
         end
     end
 
-    self.header:SetText(
-        string.format("%-10s %10s %10s %6s %-8s %10s", "AGE", "MARKET", "LOW", "QTY", "SOURCE", "CHANGE")
-    )
-    local maxScroll = math.max(0, #self.samples - SAMPLE_ROWS)
+    for _, label in ipairs(self.headerFields) do
+        label:Show()
+    end
+    local visibleRows = self.visibleRows or SAMPLE_ROWS
+    local sampleCount = #self.samples
+    local maxScroll = math.max(0, sampleCount - visibleRows)
     if self.scroll > maxScroll then
         self.scroll = maxScroll
     end
     if self.scroll < 0 then
         self.scroll = 0
     end
-    local sampleCount = #self.samples
     for slot = 1, SAMPLE_ROWS do
         local row = self.rows[slot]
-        local sampleIndex = sampleCount - self.scroll - slot + 1
-        local sample = self.samples[sampleIndex]
+        local sample
+        if slot <= visibleRows then
+            local sampleIndex = sampleCount - self.scroll - slot + 1
+            sample = self.samples[sampleIndex]
+        end
         if sample then
+            local sampleIndex = sampleCount - self.scroll - slot + 1
             local previous = self.samples[sampleIndex - 1]
             local currentPrice = tonumber(sample.market) or tonumber(sample.min) or 0
             local previousPrice = previous and (tonumber(previous.market) or tonumber(previous.min)) or nil
@@ -364,22 +492,23 @@ function HistoryPanel:Render()
             else
                 setColor(row.change, COLORS.text)
             end
-            for _, key in ipairs({ "age", "market", "low", "qty", "src", "change" }) do
+            for _, key in ipairs(COLUMN_KEYS) do
                 row[key]:Show()
             end
         else
             row.bg:Hide()
-            for _, key in ipairs({ "age", "market", "low", "qty", "src", "change" }) do
+            for _, key in ipairs(COLUMN_KEYS) do
                 row[key]:Hide()
             end
         end
     end
     self.footer:SetText(
-        string.format("j/k scroll   Esc close   %d/%d", math.min(sampleCount, self.scroll + SAMPLE_ROWS), sampleCount)
+        string.format("j/k scroll   Esc close   %d/%d", math.min(sampleCount, self.scroll + visibleRows), sampleCount)
     )
 end
 
 function HistoryPanel:Show()
+    self:Layout()
     self:Render()
     self.frame:Show()
     if ns.UI then
@@ -406,6 +535,9 @@ function HistoryPanel:Hide()
         self.previousMode = nil
         ns.UI:UpdateStatus()
         ns.UI:FocusKeys()
+    end
+    if ns.Tutorial then
+        ns.Tutorial:Notify("history_closed")
     end
 end
 
@@ -474,6 +606,7 @@ function HistoryPanel:Scroll(delta)
 end
 
 function HistoryPanel:Key(token)
+    local visibleRows = self.visibleRows or SAMPLE_ROWS
     if token == "Esc" or token == "q" or token == "Q" then
         self:Hide()
     elseif token == "j" or token == "Down" then
@@ -484,12 +617,12 @@ function HistoryPanel:Key(token)
         self.scroll = 0
         self:Render()
     elseif token == "G" then
-        self.scroll = math.max(0, #self.samples - SAMPLE_ROWS)
+        self.scroll = math.max(0, #self.samples - visibleRows)
         self:Render()
     elseif token == "C-d" or token == "PageDown" then
-        self:Scroll(SAMPLE_ROWS)
+        self:Scroll(visibleRows)
     elseif token == "C-u" or token == "PageUp" then
-        self:Scroll(-SAMPLE_ROWS)
+        self:Scroll(-visibleRows)
     end
     return true
 end

@@ -75,6 +75,31 @@ local function itemDetails(itemID, itemLink)
     return itemNameFromLink(itemLink) or ("Item " .. tostring(itemID or "?")), 1, itemLink, nil
 end
 
+local kindCache = {}
+
+local function itemKind(itemKey)
+    if type(itemKey) ~= "table" then
+        return "item"
+    end
+    local key = table.concat({
+        tostring(itemKey.itemID or 0),
+        tostring(itemKey.itemLevel or 0),
+        tostring(itemKey.itemSuffix or 0),
+        tostring(itemKey.battlePetSpeciesID or 0),
+    }, ":")
+    local cached = kindCache[key]
+    if cached then
+        return cached
+    end
+    local ok, info = call("GetItemKeyInfo", itemKey)
+    if ok and type(info) == "table" then
+        local kind = info.isCommodity and "commodity" or "item"
+        kindCache[key] = kind
+        return kind
+    end
+    return "item"
+end
+
 local function formatSeconds(seconds)
     seconds = tonumber(seconds)
     if not seconds or seconds <= 0 then
@@ -452,6 +477,7 @@ function Manage:BuildOwnedRows()
                 quality = quality or 1,
                 icon = icon,
                 qty = tonumber(info.quantity) or 1,
+                kind = itemKind(info.itemKey),
                 price = tonumber(info.bidAmount) or 0,
                 bidAmount = tonumber(info.bidAmount) or 0,
                 buyout = tonumber(info.buyoutAmount) or 0,
@@ -535,6 +561,7 @@ function Manage:BuildBidRows()
                 quality = quality or 1,
                 icon = icon,
                 qty = qty,
+                kind = itemKind(info.itemKey),
                 price = tonumber(info.bidAmount) or tonumber(info.minBid) or 0,
                 bidAmount = tonumber(info.bidAmount) or 0,
                 minBid = tonumber(info.minBid) or tonumber(info.bidAmount) or 0,

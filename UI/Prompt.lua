@@ -68,7 +68,7 @@ function Prompt:New(parent)
     self.borderTop:SetHeight(1)
     self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
 
-    self.prefix = self.frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    self.prefix = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormal")
     self.prefix:SetPoint("LEFT", 8, 0)
     self.prefix:SetWidth(22)
     self.prefix:SetJustifyH("LEFT")
@@ -81,6 +81,7 @@ function Prompt:New(parent)
     self.edit:SetAutoFocus(false)
     self.edit:SetMaxLetters(255)
     self.edit:SetFontObject(ChatFontNormal)
+    ns.Fonts:Attach(self.edit)
     self.edit:SetTextInsets(2, 2, 0, 0)
     self.edit:SetScript("OnEnterPressed", function()
         self:Submit()
@@ -88,14 +89,14 @@ function Prompt:New(parent)
     self.edit:SetScript("OnEscapePressed", function()
         self:Close()
     end)
-    self.ghost = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
+    self.ghost = ns.Fonts:Create(self.frame, "ARTWORK", "ChatFontNormal")
     self.ghost:SetHeight(20)
     self.ghost:SetJustifyH("LEFT")
     self.ghost:SetWordWrap(false)
     self.ghost:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
     self.ghost:Hide()
 
-    self.measure = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
+    self.measure = ns.Fonts:Create(self.frame, "ARTWORK", "ChatFontNormal")
     self.measure:SetPoint("TOPLEFT", self.frame, "TOPLEFT", -1000, 0)
     self.measure:SetAlpha(0)
 
@@ -133,7 +134,27 @@ function Prompt:New(parent)
     self.historyIndex = nil
     self.suggest = false
     self.suggestStack = {}
+    self:Layout()
     return self
+end
+
+function Prompt:Layout()
+    if not self.frame then
+        return
+    end
+    local scale = function(value)
+        return ns.Fonts:Scale(value)
+    end
+    self.frame:SetHeight(scale(26))
+    self.prefix:ClearAllPoints()
+    self.prefix:SetPoint("LEFT", scale(8), 0)
+    self.prefix:SetWidth(scale(22))
+    self.edit:ClearAllPoints()
+    self.edit:SetPoint("LEFT", self.prefix, "RIGHT", scale(2), 0)
+    self.edit:SetPoint("RIGHT", self.frame, "RIGHT", -scale(8), 0)
+    self.edit:SetHeight(scale(20))
+    self.edit:SetTextInsets(scale(2), scale(2), 0, 0)
+    self.ghost:SetHeight(scale(20))
 end
 
 function Prompt:ApplyTheme()
@@ -267,7 +288,8 @@ function Prompt:RefreshSuggestion()
     local used = self.measure:GetStringWidth() or 0
     self.measure:SetText(suffix)
     local suffixWidth = self.measure:GetStringWidth() or 0
-    local available = (self.edit:GetWidth() or 0) - (GHOST_INSET * 2)
+    local inset = ns.Fonts:Scale(GHOST_INSET)
+    local available = (self.edit:GetWidth() or 0) - (inset * 2)
     if used + suffixWidth > available then
         self:ClearSuggestion()
         return
@@ -276,7 +298,7 @@ function Prompt:RefreshSuggestion()
     self.suggestionCandidate = candidate
     self.ghost:SetText(suffix)
     self.ghost:ClearAllPoints()
-    self.ghost:SetPoint("LEFT", self.edit, "LEFT", GHOST_INSET + used, 0)
+    self.ghost:SetPoint("LEFT", self.edit, "LEFT", inset + used, 0)
     self.ghost:Show()
 end
 

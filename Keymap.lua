@@ -84,6 +84,13 @@ function Keymap:OnKey(token, raw)
         return ui.help:Key(token)
     end
 
+    if state.mode == "TUTORIAL" then
+        if ui.tutorialPanel then
+            return ui.tutorialPanel:Key(token)
+        end
+        return true
+    end
+
     if state.mode == "SELLFORM" then
         return ui.sellForm:Key(token)
     end
@@ -231,7 +238,13 @@ function Keymap:OnKey(token, raw)
     elseif token == "R" then
         ui:RefreshAll()
         return true
-    elseif token == "Backspace" or token == "-" then
+    elseif token == "+" then
+        ui:AdjustTextScale(1)
+        return true
+    elseif token == "-" then
+        ui:AdjustTextScale(-1)
+        return true
+    elseif token == "Backspace" then
         ui:Back()
         return true
     elseif token == "Enter" or token == "o" then
