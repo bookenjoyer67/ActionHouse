@@ -1,15 +1,6 @@
 local ADDON_NAME, ns = ...
 
-ns.addonName = ADDON_NAME
 ns.version = "0.8.14"
-ns.features = {
-    demo = true,
-    probe = true,
-    buy = true,
-    sell = true,
-    owned = true,
-    bids = true,
-}
 ns.disabled = false
 ns.sawAuctionHouse = false
 
@@ -63,9 +54,13 @@ local function initDatabase()
         account.autoShow = true
     end
     account.version = 2
-    account.loadedAt = time()
-    account.loadedBuild = ns.Compat and ns.Compat:GetBuildString() or "?"
-    account.loadedVersion = ns.version
+    account.loadedAt = nil
+    account.loadedBuild = nil
+    account.loadedVersion = nil
+    account.lastAuctionHouseShow = nil
+    account.lastShowBuild = nil
+    account.lastAuctionHouseClose = nil
+    account.lastBuySearch = nil
 
     local character = _G.ActionHouseCharDB
     if type(character) ~= "table" then
@@ -76,10 +71,6 @@ local function initDatabase()
 
     ns.db = account
     ns.charDB = character
-end
-
-function ns:IsReady()
-    return not self.disabled and self.db ~= nil
 end
 
 function ns:Print(text)
@@ -221,8 +212,6 @@ events:SetScript("OnEvent", function(_, event, ...)
             ns.Compat.ahOpen = true
         end
         ns.UI:Init()
-        ns.db.lastAuctionHouseShow = time()
-        ns.db.lastShowBuild = ns.Compat and ns.Compat:GetBuildString() or "?"
         ns.UI:OnAuctionHouseShow()
         if not ns.db.autoShow and not ns.sawAuctionHouse then
             ns.sawAuctionHouse = true
@@ -232,7 +221,6 @@ events:SetScript("OnEvent", function(_, event, ...)
         if ns.Compat then
             ns.Compat.ahOpen = false
         end
-        ns.db.lastAuctionHouseClose = time()
         if ns.UI then
             ns.UI:OnAuctionHouseClosed()
         end

@@ -223,7 +223,7 @@ function UI:CreateFrame()
         tabs[#tabs + 1] = tab
     end
     tabs[#tabs + 1] = "upgrades"
-    for index, tab in ipairs(tabs) do
+    for _, tab in ipairs(tabs) do
         local button = CreateFrame("Button", nil, tabBar)
         button:SetSize(90, 22)
         if previous then
@@ -1442,7 +1442,7 @@ function UI:GetRowsVisible()
 end
 
 function UI:ShowDefaultView()
-    if ns.Compat and ns.Compat:IsAuctionHouseOpen() and ns.features and ns.features.buy then
+    if ns.Compat and ns.Compat:IsAuctionHouseOpen() then
         self:ShowReal()
     else
         self:ShowDemo(self.state.tab)
@@ -1759,11 +1759,6 @@ function UI:KeytestKey(token, raw)
     return true
 end
 
-function UI:SetMode(mode)
-    self.state.mode = mode
-    self:UpdateStatus()
-end
-
 function UI:ShowHelp()
     self:Init()
     if not self:IsShown() then
@@ -1807,10 +1802,6 @@ function UI:OpenThemePicker()
     if self.themePicker then
         self.themePicker:Show()
     end
-end
-
-function UI:HideHelp()
-    self.help:Hide()
 end
 
 function UI:OpenConfirm(text, onYes, onNo, returnMode)
@@ -2063,7 +2054,7 @@ function UI:PromptCommodityQuantity(row, defaultQuantity)
             self:SetMessage(err or "Invalid quantity.", true)
             return
         end
-        ns.Auction:StartCommodityPurchase(row, quantity)
+        ns.Auction:StartCommodityPurchase(quantity)
     end, nil, true)
 end
 
@@ -2233,7 +2224,7 @@ function UI:BuySelected(quantity)
     end
     if row.view == "commodity" then
         if quantity and quantity > 0 then
-            ns.Auction:StartCommodityPurchase(row, quantity)
+            ns.Auction:StartCommodityPurchase(quantity)
         else
             self:PromptCommodityQuantity(row, quantity)
         end
@@ -2643,11 +2634,7 @@ function UI:OnAuctionHouseShow()
         ns.Manage:OnShow()
     end
     if ns.db and ns.db.autoShow then
-        if ns.features and ns.features.buy then
-            self:ShowReal()
-        else
-            ns:Print("auction house detected, but live Buy is unavailable. Use /ahv demo.")
-        end
+        self:ShowReal()
     end
 end
 

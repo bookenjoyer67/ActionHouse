@@ -302,7 +302,6 @@ function Sell:ApplyDefaultPrice(form)
 
     form.autoPrice = self:ShouldAutoPopulatePrice()
     local defaultPrice = self:GetDefaultPrice(form)
-    form.defaultPrice = defaultPrice
     form.priceTouched = false
     form.priceOwn = false
     form.priceLookup = nil
@@ -410,8 +409,6 @@ function Sell:RequestPrice(form, isRetry)
         end
     end
 
-    local auction = ns.Auction
-
     local sorts
     if form.commodity then
         sorts = { { sortOrder = enumSort("Price", 0), reverseSort = false } }
@@ -426,19 +423,14 @@ function Sell:RequestPrice(form, isRetry)
         splitOwned = true
     end
 
-    local sent, sendErr = call(sendName, form.itemKey, sorts, splitOwned)
+    local sent = call(sendName, form.itemKey, sorts, splitOwned)
     if not sent then
         form.priceLookup = "failed"
-        form.priceQueryError = tostring(sendErr or "unknown")
         if not isRetry then
             self:SchedulePriceRetry(form)
         end
         return false
     end
-    if auction and auction.RecordDirectSearch then
-        auction:RecordDirectSearch()
-    end
-
     local token = (form.priceQuerySeq or 0) + 1
     form.priceQuerySeq = token
     form.priceQueryToken = token
@@ -850,7 +842,7 @@ function Sell:GetFormQuantity(form)
     return total
 end
 
-function Sell:FieldDisplay(form, field)
+function Sell:FieldDisplay(field)
     if not field then
         return ""
     end
@@ -1446,42 +1438,6 @@ function Sell:SaveDefaults(form)
     end
 end
 
-function Sell:GetFormConfirmation(form)
-    if not form then
-        return ""
-    end
-    local totalQuantity = self:GetFormQuantity(form)
-    local quantityText = string.format("%dx", totalQuantity)
-    if form.stacks then
-        quantityText = string.format("%d stacks (%dx)", #self:GetFormStacks(form), totalQuantity)
-    end
-    local duration = self:GetField(form, "duration")
-    local deposit = self:GetDeposit(form)
-    if form.commodity then
-        local unit = self:GetField(form, "unitPrice")
-        return string.format(
-            "Post %s %s for %s each (%s total), %s? Deposit: %s",
-            quantityText,
-            tostring(form.name),
-            formatMoney(unit and unit.value),
-            formatMoney(self:GetTotal(form)),
-            DURATION_LABEL[duration.value] or "?",
-            deposit and ns.Money.Format(deposit) or "unknown"
-        )
-    end
-    local bid = self:GetField(form, "bid")
-    local buyout = self:GetField(form, "buyout")
-    return string.format(
-        "Post %s %s, %s, bid %s, buyout %s? Deposit: %s",
-        quantityText,
-        tostring(form.name),
-        DURATION_LABEL[duration.value] or "?",
-        formatMoney(bid and bid.value),
-        formatMoney(buyout and buyout.value),
-        deposit and ns.Money.Format(deposit) or "unknown"
-    )
-end
-
 local function cachePendingPost(commodity, ...)
     local frame = rawget(_G, "AuctionHouseFrame")
     local sellFrame
@@ -1844,7 +1800,6 @@ function Sell:HandlePostSuccess()
     end
     local job = self.postJob
     if not job then
-        local form = self.postForm
         self.posting = false
         self.postForm = nil
         self.lastError = nil

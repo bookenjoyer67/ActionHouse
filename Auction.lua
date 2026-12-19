@@ -4,11 +4,7 @@ local Auction = {}
 ns.Auction = Auction
 
 local QUERY_TIMEOUT = 10
-local DIRECT_LIMIT = 90
-local DIRECT_WINDOW = 60
 local CACHE_LIMIT = 2000
-local THROTTLE_STUCK_TEXT =
-    "Auction house throttle is stuck (Forever client bug). Run :throttle reset or /reload to close the AH and reload."
 
 local function getAPI()
     return rawget(_G, "C_AuctionHouse")
@@ -55,24 +51,6 @@ end
 
 local function trim(text)
     return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
-local function now()
-    local getTime = rawget(_G, "GetTime")
-    if type(getTime) == "function" then
-        local ok, value = pcall(getTime)
-        if ok and type(value) == "number" then
-            return value
-        end
-    end
-    local timeFn = rawget(_G, "time")
-    if type(timeFn) == "function" then
-        local ok, value = pcall(timeFn)
-        if ok and type(value) == "number" then
-            return value
-        end
-    end
-    return 0
 end
 
 local function itemKeyString(itemKey)
@@ -153,13 +131,10 @@ function Auction:Init()
     self.itemMeta = {}
     self.keyInfo = {}
     self.keyWaiters = {}
-    self.searchTimes = {}
     self.sortField = "price"
     self.sortAsc = true
-    self.throttleDownSince = nil
     self.throttleDownFor = 0
     self.throttleStuck = false
-    self.throttleWatchToken = 0
     self.browseRequests = {}
     self.pendingBrowseToken = nil
     self.timeoutWaitingForSent = nil
@@ -477,39 +452,16 @@ function Auction:GetKeyInfo(itemKey, callback)
 end
 
 function Auction:ResetThrottleTracking()
-    self.throttleDownSince = nil
     self.throttleDownFor = 0
     self.throttleStuck = false
-    self.throttleWatchToken = (self.throttleWatchToken or 0) + 1
-    if ns.Throttle then
-        ns.Throttle:ResetStuckTracking()
-    end
-end
-
-function Auction:NoteThrottle(ready)
-    if ns.Throttle then
-        self.throttleDownSince = ns.Throttle.downSince
-        self.throttleDownFor = ns.Throttle.downFor or 0
-        self.throttleStuck = ns.Throttle.stuck and true or false
-        return
-    end
+    ns.Throttle:ResetStuckTracking()
 end
 
 function Auction:GetThrottleState()
-    if ns.Throttle then
-        local ready = ns.Throttle:RefreshReady()
-        self:NoteThrottle(ready)
-        return ready
-    end
-    local fn = apiFunction("IsThrottledMessageSystemReady")
-    if not fn then
-        return nil
-    end
-    local ok, ready = pcall(fn)
-    if ok and type(ready) == "boolean" then
-        return ready
-    end
-    return nil
+    local ready = ns.Throttle:RefreshReady()
+    self.throttleDownFor = ns.Throttle.downFor or 0
+    self.throttleStuck = ns.Throttle.stuck and true or false
+    return ready
 end
 
 function Auction:IsThrottleStuck()
@@ -517,36 +469,15 @@ function Auction:IsThrottleStuck()
     return self.throttleStuck and true or false
 end
 
-function Auction:CheckThrottle()
-    local ready = self:GetThrottleState()
-    if self.throttleStuck then
-        return false, THROTTLE_STUCK_TEXT
-    end
-    return true
-end
-
 function Auction:GetThrottleLabel()
-    if ns.Throttle then
-        local label = ns.Throttle:GetLabel()
-        if self.pending and label == "thr: OK" then
-            return "thr: query"
-        end
-        if self.throttleStuck then
-            return "thr: STUCK"
-        end
-        return label
-    end
-    if self.pending then
+    local label = ns.Throttle:GetLabel()
+    if self.pending and label == "thr: OK" then
         return "thr: query"
     end
-    local ready = self:GetThrottleState()
     if self.throttleStuck then
         return "thr: STUCK"
     end
-    if ready == nil then
-        return "thr: ?"
-    end
-    return ready and "thr: OK" or "thr: WAIT"
+    return label
 end
 
 function Auction:PrepareForReload()
@@ -558,28 +489,7 @@ function Auction:PrepareForReload()
     end
 end
 
-function Auction:PruneSearchTimes()
-    local current = now()
-    for index = #self.searchTimes, 1, -1 do
-        if current - self.searchTimes[index] >= DIRECT_WINDOW then
-            table.remove(self.searchTimes, index)
-        end
-    end
-end
-
-function Auction:GetDirectWait()
-    self:PruneSearchTimes()
-    if #self.searchTimes < DIRECT_LIMIT then
-        return 0
-    end
-    return math.max(0, self.searchTimes[1] + DIRECT_WINDOW - now())
-end
-
-function Auction:RecordDirectSearch()
-    self.searchTimes[#self.searchTimes + 1] = now()
-end
-
-function Auction:CanQuery(direct)
+function Auction:CanQuery()
     if not self.active then
         return false, "Auction house is not open."
     end
@@ -811,9 +721,6 @@ function Auction:Search(text)
     self.browseNeedsInfoRebuild = false
     self.lastError = nil
     self.maxQuantity = nil
-    if ns.db and parsed.raw ~= "" then
-        ns.db.lastBuySearch = parsed.raw
-    end
 
     if parsed.exact and parsed.itemID then
         local madeOk, key = call("MakeItemKey", parsed.itemID, 0, 0, 0)
@@ -879,7 +786,7 @@ function Auction:SendBrowseSearch()
     if scanLocked() then
         return false
     end
-    local ok, err = self:CanQuery(false)
+    local ok, err = self:CanQuery()
     if not ok then
         self:Notify(err, true)
         return
@@ -1118,7 +1025,7 @@ function Auction:SendDetailSearch()
     if not self.active or not self.detail then
         return
     end
-    local ok, err = self:CanQuery(true)
+    local ok, err = self:CanQuery()
     if not ok then
         self:Notify(err, true)
         return
@@ -1130,7 +1037,6 @@ function Auction:SendDetailSearch()
         self:Notify(self.lastError, true)
         return
     end
-    self:RecordDirectSearch()
     self.requestSeq = (self.requestSeq or 0) + 1
     self.pending = "detail"
     self.pendingToken = self.requestSeq
@@ -1480,7 +1386,7 @@ function Auction:GetCommodityPriceQuantity(row)
     return total > 0 and total or nil
 end
 
-function Auction:StartCommodityPurchase(row, quantity)
+function Auction:StartCommodityPurchase(quantity)
     if scanLocked() then
         return
     end

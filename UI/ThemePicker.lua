@@ -139,7 +139,7 @@ function ThemePicker:ApplyTheme()
     end
 end
 
-function ThemePicker:StyleRow(row, index, highlighted)
+function ThemePicker:StyleRow(row, _index, highlighted)
     if highlighted then
         row.highlight:SetColorTexture(
             COLORS.cursorFill[1],

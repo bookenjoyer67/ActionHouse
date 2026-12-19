@@ -1280,10 +1280,10 @@ check(
     calls.search and calls.search.itemKey and calls.search.itemKey.itemID == 2770,
     calls.search and calls.search.itemKey and calls.search.itemKey.itemID
 )
-check("sell price lookup allows other queries", ns.Auction:CanQuery(true))
+check("sell price lookup allows other queries", ns.Auction:CanQuery())
 throttleReady = false
 ns.Throttle:RefreshReady()
-check("throttle false does not block queries", ns.Auction:CanQuery(true))
+check("throttle false does not block queries", ns.Auction:CanQuery())
 check("throttle wait label", ns.Throttle:GetLabel() == "thr: WAIT", ns.Throttle:GetLabel())
 ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
 check("throttle queued label", ns.Throttle:GetLabel() == "thr: QUEUED 1", ns.Throttle:GetLabel())

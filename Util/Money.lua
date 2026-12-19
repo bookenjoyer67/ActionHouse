@@ -15,10 +15,6 @@ local function trim(text)
     return (text:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
-function Money.Trim(text)
-    return trim(text or "")
-end
-
 ---Parse money text into copper.
 ---Accepts "1g 2s 3c", "1g2s3c", "1.5g", "2g50s", "15000c", or bare "15000" as copper.
 ---@param text string
@@ -159,53 +155,4 @@ function Money.ParseQuantity(text, maxQuantity, allowZero)
     end
 
     return quantity
-end
-
----Apply a delta expression such as "+10%", "-1c", or "+5g" to a copper value.
----@param current number
----@param expression string
----@return number|nil value
----@return string|nil err
-function Money.Delta(current, expression)
-    current = math.max(0, math.floor(tonumber(current) or 0))
-    if type(expression) ~= "string" then
-        return nil, "delta must be text"
-    end
-
-    local value = trim(expression)
-    if value == "" then
-        return nil, "empty delta"
-    end
-
-    local percentText = value:match("^([%+%-]?%d+%.?%d*)%%$")
-    if percentText then
-        local percent = tonumber(percentText)
-        if not percent then
-            return nil, "invalid percentage"
-        end
-        local result = math.floor(current * (1 + (percent / 100)) + 0.5)
-        if result < 0 then
-            return nil, "result is negative"
-        end
-        return result
-    end
-
-    local sign = value:sub(1, 1)
-    if sign == "+" or sign == "-" then
-        local amount, err = Money.Parse(value:sub(2))
-        if not amount then
-            return nil, err
-        end
-        local result = sign == "+" and (current + amount) or (current - amount)
-        if result < 0 then
-            return nil, "result is negative"
-        end
-        return result
-    end
-
-    local absolute, err = Money.Parse(value)
-    if not absolute then
-        return nil, err
-    end
-    return absolute
 end

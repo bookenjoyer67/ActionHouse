@@ -345,15 +345,6 @@ function State:EnsureVisible(rowsVisible, scrolloff)
     self.top = clamp(self.top, 1, maxTop)
 end
 
-function State:GetVisible()
-    local result = {}
-    local last = math.min(#self.rows, self.top + self.rowsVisible - 1)
-    for index = self.top, last do
-        result[#result + 1] = self.rows[index]
-    end
-    return result
-end
-
 function State:GetSelected()
     return self.rows[self.cursor]
 end
@@ -403,10 +394,6 @@ function State:TakeCount()
     local count = tonumber(self.count)
     self.count = ""
     return count or 1
-end
-
-function State:ClearCount()
-    self.count = ""
 end
 
 function State:ClearPending()
