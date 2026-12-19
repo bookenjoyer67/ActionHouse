@@ -198,6 +198,15 @@ local function sortValue(row, field)
     if field == "price" then
         return row.bid or row.price or row.unitPrice or 0
     elseif field == "buyout" then
+        if row.kind == "commodity" or row.view == "commodity" or row.view == "browse" then
+            local values = { row.price, row.unitPrice, row.buyout }
+            for index = 1, 3 do
+                local price = tonumber(values[index])
+                if price and price > 0 then
+                    return price
+                end
+            end
+        end
         return row.buyout or 0
     elseif field == "qty" then
         return row.qty or row.quantity or 0

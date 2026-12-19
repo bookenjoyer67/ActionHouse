@@ -25,10 +25,15 @@ local MODE_COLORS = {
     THEME = COLORS.gold,
     HISTORY = COLORS.gold,
     KEYTEST = COLORS.green,
+    TUTORIAL = COLORS.gold,
 }
 
 local function fs(parent, template, layer)
-    return parent:CreateFontString(nil, layer or "ARTWORK", template or "GameFontHighlight")
+    return ns.Fonts:Create(parent, layer or "ARTWORK", template or "GameFontHighlight")
+end
+
+local function S(value)
+    return ns.Fonts:Scale(value)
 end
 
 local function setColor(text, color)
@@ -74,6 +79,9 @@ function UI:Init()
     end
     self.state = ns.State.New()
     self.state.scrolloff = (ns.db and ns.db.scrolloff) or 3
+    if ns.Tutorial then
+        ns.Tutorial.ui = self
+    end
     self.log = {}
     self.columnTab = nil
 
@@ -223,6 +231,7 @@ function UI:CreateFrame()
         tabs[#tabs + 1] = tab
     end
     tabs[#tabs + 1] = "upgrades"
+    self.tabOrder = tabs
     for _, tab in ipairs(tabs) do
         local button = CreateFrame("Button", nil, tabBar)
         button:SetSize(90, 22)
@@ -324,8 +333,10 @@ function UI:CreateFrame()
     self.sellForm = ns.UI.SellForm:New(frame)
     self.themePicker = ns.UI.ThemePicker:New(frame)
     self.historyPanel = ns.UI.HistoryPanel and ns.UI.HistoryPanel:New(frame)
+    self.tutorialPanel = ns.UI.TutorialPanel and ns.UI.TutorialPanel:New(frame)
     self:CreateThemeEffects(frame)
     self:CreateScanUI(frame)
+    self:LayoutTextScale()
 
     frame:SetScript("OnShow", function()
         if self.blocker then
@@ -434,6 +445,176 @@ function UI:CreateScanUI(frame)
     setColor(overlay.hint, COLORS.gold)
 end
 
+function UI:LayoutTextScale()
+    if not self.frame then
+        return
+    end
+
+    if self.titleBar then
+        self.titleBar:SetHeight(S(28))
+        if self.titleBar.title then
+            self.titleBar.title:ClearAllPoints()
+            self.titleBar.title:SetPoint("LEFT", S(12), 0)
+        end
+        if self.titleBar.badge then
+            self.titleBar.badge:ClearAllPoints()
+            self.titleBar.badge:SetPoint("LEFT", self.titleBar.title, "RIGHT", S(12), 0)
+        end
+        if self.titleBar.hint then
+            self.titleBar.hint:ClearAllPoints()
+            self.titleBar.hint:SetPoint("RIGHT", -S(36), 0)
+        end
+    end
+    if self.closeButton then
+        self.closeButton:SetSize(S(22), S(22))
+        self.closeButton:ClearAllPoints()
+        self.closeButton:SetPoint("RIGHT", -S(8), 0)
+    end
+
+    if self.tabBar then
+        local tabTop = -(1 + S(28))
+        self.tabBar:ClearAllPoints()
+        self.tabBar:SetPoint("TOPLEFT", 1, tabTop)
+        self.tabBar:SetPoint("TOPRIGHT", -1, tabTop)
+        self.tabBar:SetHeight(S(24))
+        local previous
+        for _, tab in ipairs(self.tabOrder or {}) do
+            local button = self.tabButtons and self.tabButtons[tab]
+            if button then
+                button:SetSize(S(90), S(22))
+                button:ClearAllPoints()
+                if previous then
+                    button:SetPoint("LEFT", previous, "RIGHT", S(4), 0)
+                else
+                    button:SetPoint("LEFT", S(10), 0)
+                end
+                previous = button
+            end
+        end
+    end
+
+    if self.searchBar then
+        local searchTop = -(1 + S(28) + S(24))
+        self.searchBar:ClearAllPoints()
+        self.searchBar:SetPoint("TOPLEFT", 1, searchTop)
+        self.searchBar:SetPoint("TOPRIGHT", -1, searchTop)
+        self.searchBar:SetHeight(S(22))
+        self.searchBar.label:ClearAllPoints()
+        self.searchBar.label:SetPoint("LEFT", S(12), 0)
+        self.searchBar.query:ClearAllPoints()
+        self.searchBar.query:SetPoint("LEFT", self.searchBar.label, "RIGHT", S(10), 0)
+        self.searchBar.query:SetPoint("RIGHT", self.searchBar, "RIGHT", -S(220), 0)
+        self.searchBar.stats:ClearAllPoints()
+        self.searchBar.stats:SetPoint("RIGHT", -S(12), 0)
+        self.searchBar.stats:SetWidth(S(210))
+    end
+
+    if self.tutorialPanel and self.tutorialPanel.Layout then
+        self.tutorialPanel:Layout()
+    end
+    if self.content then
+        local insetTop = S(225)
+        if self.tutorialPanel and self.tutorialPanel.GetContentInset then
+            insetTop = self.tutorialPanel:GetContentInset()
+        end
+        local contentTop = self.tutorialInset and -insetTop or -S(77)
+        self.content:ClearAllPoints()
+        self.content:SetPoint("TOPLEFT", S(10), contentTop)
+        self.content:SetPoint("TOPRIGHT", -S(10), contentTop)
+        self.content:SetPoint("BOTTOMLEFT", S(10), S(86))
+        self.content:SetPoint("BOTTOMRIGHT", -S(10), S(86))
+    end
+
+    if self.detail then
+        self.detail:ClearAllPoints()
+        self.detail:SetPoint("BOTTOMLEFT", S(12), S(66))
+        self.detail:SetPoint("BOTTOMRIGHT", -S(12), S(66))
+        self.detail:SetHeight(S(18))
+    end
+    if self.message then
+        self.message:ClearAllPoints()
+        self.message:SetPoint("BOTTOMLEFT", S(12), S(46))
+        self.message:SetPoint("BOTTOMRIGHT", -S(12), S(46))
+        self.message:SetHeight(S(18))
+    end
+    if self.statusBar then
+        self.statusBar:ClearAllPoints()
+        self.statusBar:SetPoint("BOTTOMLEFT", 1, 1)
+        self.statusBar:SetPoint("BOTTOMRIGHT", -1, 1)
+        self.statusBar:SetHeight(S(22))
+        self.statusBar.left:ClearAllPoints()
+        self.statusBar.left:SetPoint("LEFT", S(10), 0)
+        self.statusBar.left:SetPoint("RIGHT", self.statusBar, "RIGHT", -S(300), 0)
+        self.statusBar.right:ClearAllPoints()
+        self.statusBar.right:SetPoint("RIGHT", -S(10), 0)
+        self.statusBar.right:SetWidth(S(290))
+    end
+
+    if self.listHeader and self.listArea then
+        self.listHeader:Layout()
+        self.listArea:ClearAllPoints()
+        self.listArea:SetPoint("TOPLEFT", self.listHeader, "BOTTOMLEFT", 0, -S(2))
+        self.listArea:SetPoint("BOTTOMRIGHT", self.content, "BOTTOMRIGHT", 0, 0)
+    end
+    if self.list and self.list.LayoutForTextScale then
+        self.list:LayoutForTextScale()
+    end
+
+    if self.prompt and self.prompt.frame then
+        self.prompt.frame:ClearAllPoints()
+        self.prompt.frame:SetPoint("BOTTOMLEFT", S(10), S(46))
+        self.prompt.frame:SetPoint("BOTTOMRIGHT", -S(10), S(46))
+        self.prompt:Layout()
+    end
+    if self.help and self.help.Layout then
+        self.help:Layout()
+    end
+    if self.confirm and self.confirm.Layout then
+        self.confirm:Layout()
+    end
+    if self.sellForm and self.sellForm.Layout then
+        self.sellForm:Layout()
+    end
+    if self.themePicker and self.themePicker.Layout then
+        self.themePicker:Layout()
+    end
+    if self.historyPanel and self.historyPanel.Layout then
+        self.historyPanel:Layout()
+    end
+
+    local overlay = self.scanOverlay
+    if overlay and overlay.panel then
+        local frameWidth = self.frame.GetWidth and self.frame:GetWidth() or 0
+        local panelWidth = S(560)
+        if frameWidth and frameWidth > 0 then
+            panelWidth = math.min(panelWidth, math.max(S(300), frameWidth - S(20)))
+        end
+        overlay.panel:SetSize(panelWidth, S(244))
+        overlay.spinner:ClearAllPoints()
+        overlay.spinner:SetPoint("TOPLEFT", S(24), -S(22))
+        overlay.spinner:SetWidth(S(22))
+        overlay.title:ClearAllPoints()
+        overlay.title:SetPoint("LEFT", overlay.spinner, "RIGHT", S(6), 0)
+        overlay.kind:ClearAllPoints()
+        overlay.kind:SetPoint("TOPLEFT", S(24), -S(58))
+        overlay.percent:ClearAllPoints()
+        overlay.percent:SetPoint("TOPRIGHT", -S(24), -S(54))
+        overlay.barBg:ClearAllPoints()
+        overlay.barBg:SetPoint("TOPLEFT", S(24), -S(90))
+        local barWidth = math.max(S(80), math.min(S(SCAN_BAR_WIDTH), panelWidth - S(48)))
+        self.scanBarWidth = barWidth
+        self.scanBarIndicatorWidth = math.min(barWidth, S(96))
+        overlay.barBg:SetSize(barWidth, S(14))
+        overlay.barFill:SetHeight(S(14))
+        overlay.elapsed:ClearAllPoints()
+        overlay.elapsed:SetPoint("TOPLEFT", S(24), -S(116))
+        overlay.lockNote:ClearAllPoints()
+        overlay.lockNote:SetPoint("BOTTOMLEFT", S(24), S(50))
+        overlay.hint:ClearAllPoints()
+        overlay.hint:SetPoint("BOTTOMLEFT", S(24), S(24))
+    end
+end
+
 function UI:PrepareScanLock()
     if self.prompt and self.prompt:IsShown() then
         self.prompt:Close(false)
@@ -519,20 +700,21 @@ function UI:UpdateScanOverlay(elapsed)
     overlay.spinner:SetText(SCAN_SPINNER[frameIndex])
     overlay.kind:SetText(snapshot.kindLabel or "Scan")
 
+    local totalWidth = self.scanBarWidth or S(SCAN_BAR_WIDTH)
     if snapshot.hasProgress then
         local fraction = math.max(0, math.min(1, tonumber(snapshot.progress) or 0))
-        local width = math.max(2, math.floor(SCAN_BAR_WIDTH * fraction + 0.5))
+        local width = math.max(2, math.floor(totalWidth * fraction + 0.5))
         overlay.barFill:ClearAllPoints()
         overlay.barFill:SetPoint("LEFT", overlay.barBg, "LEFT", 0, 0)
         overlay.barFill:SetWidth(width)
         overlay.percent:SetText(string.format("%d%%", math.floor(fraction * 100 + 0.5)))
     else
-        local barWidth = 96
-        local travel = math.max(1, SCAN_BAR_WIDTH - barWidth)
+        local indicatorWidth = self.scanBarIndicatorWidth or S(96)
+        local travel = math.max(1, totalWidth - indicatorWidth)
         local position = math.floor(((self.scanAnimTime * 0.42) % 1) * travel)
         overlay.barFill:ClearAllPoints()
         overlay.barFill:SetPoint("LEFT", overlay.barBg, "LEFT", position, 0)
-        overlay.barFill:SetWidth(barWidth)
+        overlay.barFill:SetWidth(indicatorWidth)
         overlay.percent:SetText("Waiting for scan data...")
     end
 
@@ -660,6 +842,40 @@ function UI:SavePosition()
         x = x,
         y = y,
     }
+end
+
+function UI:SetTextScale(percent)
+    local applied = ns.Fonts:SetPercent(percent, true)
+    if not applied then
+        return nil
+    end
+    self:LayoutTextScale()
+    if self.list and self.state then
+        self.list:Refresh()
+    end
+    if self.prompt and self.prompt:IsShown() and self.prompt.RefreshSuggestion then
+        self.prompt:RefreshSuggestion()
+    end
+    if self.help and self.help:IsShown() and self.help.Render then
+        self.help:Render()
+    end
+    if self.themePicker and self.themePicker:IsShown() and self.themePicker.Render then
+        self.themePicker:Render()
+    end
+    if self.historyPanel and self.historyPanel:IsShown() and self.historyPanel.Render then
+        self.historyPanel:Render()
+    end
+    if self.sellForm and self.sellForm:IsShown() and self.sellForm.form and self.sellForm.Render then
+        self.sellForm:Render()
+    end
+    self:SetMessage(string.format("Text size: %d%%", applied))
+    return applied
+end
+
+function UI:AdjustTextScale(delta)
+    local target = ns.Fonts:GetPercent() + (delta or 0) * ns.Fonts.STEP
+    target = math.max(ns.Fonts.MIN, math.min(ns.Fonts.MAX, target))
+    return self:SetTextScale(target)
 end
 
 function UI:IsShown()
@@ -884,6 +1100,241 @@ function UI:LoadRows(reset)
     end
 end
 
+function UI:SetTutorialInset(active)
+    active = active == true
+    if self.tutorialInset == active and not active then
+        return
+    end
+    local changed = self.tutorialInset ~= active
+    self.tutorialInset = active
+    if self.content then
+        local insetTop = S(225)
+        if self.tutorialPanel and self.tutorialPanel.GetContentInset then
+            insetTop = self.tutorialPanel:GetContentInset()
+        end
+        local top = active and -insetTop or -S(77)
+        self.content:ClearAllPoints()
+        self.content:SetPoint("TOPLEFT", S(10), top)
+        self.content:SetPoint("TOPRIGHT", -S(10), top)
+        self.content:SetPoint("BOTTOMLEFT", S(10), S(86))
+        self.content:SetPoint("BOTTOMRIGHT", -S(10), S(86))
+    end
+    if self.frame and self.frame:IsShown() and self.state and self.list then
+        self:Refresh()
+        if changed then
+            self.tutorialLayoutSeq = (self.tutorialLayoutSeq or 0) + 1
+            local seq = self.tutorialLayoutSeq
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0, function()
+                    if self.tutorialLayoutSeq ~= seq then
+                        return
+                    end
+                    if self.frame and self.frame:IsShown() and self.state and self.list then
+                        self:Refresh()
+                    end
+                end)
+            end
+        end
+    end
+end
+
+function UI:SyncTutorialView()
+    if not self.state then
+        return
+    end
+    local current = {
+        tab = self.state.tab,
+        cursor = self.state.cursor,
+        visual = self.state.visualAnchor ~= nil,
+    }
+    local previous = self.tutorialView
+    self.tutorialView = current
+    if not previous or not ns.Tutorial then
+        return
+    end
+    if previous.tab ~= current.tab then
+        ns.Tutorial:Notify("tab_changed", { tab = current.tab, previous = previous.tab })
+    elseif previous.cursor ~= current.cursor then
+        ns.Tutorial:Notify("cursor_moved", {
+            cursor = current.cursor,
+            previous = previous.cursor,
+            delta = current.cursor - previous.cursor,
+            tab = current.tab,
+            visual = current.visual,
+        })
+    end
+    if previous.visual ~= current.visual then
+        ns.Tutorial:Notify(current.visual and "visual_started" or "visual_stopped", { tab = current.tab })
+    end
+end
+
+function UI:ResetTutorialBaseline()
+    self.tutorialView = nil
+    if self.state then
+        self.tutorialView = {
+            tab = self.state.tab,
+            cursor = self.state.cursor,
+            visual = self.state.visualAnchor ~= nil,
+        }
+    end
+end
+
+function UI:ShowTutorialCoach(view)
+    if self.tutorialPanel then
+        self.tutorialPanel:ShowCoach(view)
+    end
+end
+
+function UI:HideTutorialCoach()
+    if self.tutorialPanel then
+        self.tutorialPanel:HideCoach()
+    end
+end
+
+function UI:ShowTutorialHub(view)
+    if self.tutorialPanel then
+        self.tutorialPanel:ShowHub(view)
+    end
+end
+
+function UI:HideTutorialHub()
+    if self.tutorialPanel then
+        self.tutorialPanel:HideHub()
+    end
+end
+
+function UI:HideTutorialAll()
+    if self.tutorialPanel then
+        self.tutorialPanel:HideAll()
+    end
+end
+
+function UI:CaptureTutorialOrigin()
+    local ahOpen = false
+    if ns.Compat and type(ns.Compat.IsAuctionHouseOpen) == "function" then
+        local ok, value = pcall(ns.Compat.IsAuctionHouseOpen, ns.Compat)
+        ahOpen = ok and value and true or false
+    end
+    return {
+        shown = self:IsShown(),
+        demo = self.state.demo == true,
+        live = self.state.live == true and self.state.demo ~= true,
+        ahOpen = ahOpen,
+        tab = self.state.tab,
+        search = self.state.search or "",
+        filter = self.state.filter or "",
+        sort = { field = self.state.sort.field, asc = self.state.sort.asc },
+        cursor = self.state.cursor,
+        top = self.state.top,
+    }
+end
+
+function UI:EnterTutorialDemo(tab)
+    if not self:CanUse() then
+        return false, "ActionHouse cannot open in combat."
+    end
+    if self.prompt and self.prompt:IsShown() then
+        self.prompt:Close(false)
+    end
+    if self.confirm and self.confirm:IsShown() then
+        self.confirm:Close()
+    end
+    if self.sellForm and self.sellForm:IsShown() then
+        self.sellForm:Hide()
+    end
+    if self.themePicker and self.themePicker:IsShown() then
+        self.themePicker:Hide()
+    end
+    if self.historyPanel and self.historyPanel:IsShown() then
+        self.historyPanel:Hide()
+    end
+    if self.help and self.help:IsShown() then
+        self.help:Hide()
+    end
+    self.state.search = ""
+    self.state.filter = ""
+    self.state.sort.field = "price"
+    self.state.sort.asc = true
+    self.state.visualAnchor = nil
+    self.state.count = ""
+    self.state.pending = ""
+    self:ShowDemo(tab or "buy")
+    self.state.cursor = 1
+    self.state.top = 1
+    self:Refresh()
+    self:ResetTutorialBaseline()
+    return true
+end
+
+function UI:RestoreTutorialOrigin(origin)
+    if not origin then
+        return
+    end
+    if not origin.shown then
+        self:Hide()
+        return
+    end
+    if origin.live then
+        if origin.ahOpen and ns.Compat and ns.Compat:IsAuctionHouseOpen() then
+            self:ShowReal()
+            if origin.tab and origin.tab ~= "buy" and self:TabAvailable(origin.tab) then
+                self:SetTab(origin.tab)
+            end
+        else
+            self:Hide()
+        end
+    elseif origin.demo then
+        self.state.search = origin.search or ""
+        self.state.filter = origin.filter or ""
+        self.state.sort.field = (origin.sort and origin.sort.field) or "price"
+        self.state.sort.asc = origin.sort == nil and true or origin.sort.asc ~= false
+        self:ShowDemo(origin.tab or "buy")
+        if origin.cursor then
+            self.state:SetCursor(origin.cursor)
+        end
+        if origin.top then
+            self.state.top = origin.top
+        end
+        self:Refresh()
+    else
+        self:Hide()
+    end
+    self:ResetTutorialBaseline()
+end
+
+function UI:AutoStartTutorialOnLogin()
+    if not ns.Tutorial or not ns.Tutorial:ShouldPrompt() then
+        return false
+    end
+    self:Init()
+    if not self:CanUse() then
+        return false
+    end
+    return ns.Tutorial:PresentWelcome()
+end
+
+function UI:MaybeShowTutorialWelcome()
+    if not ns.Tutorial or not self:IsShown() or self.state.demo or self.state.keytest then
+        return false
+    end
+    if self.state.mode ~= "NORMAL" or self:IsPromptOpen() then
+        return false
+    end
+    if
+        (self.confirm and self.confirm:IsShown())
+        or (self.sellForm and self.sellForm:IsShown())
+        or (self.help and self.help:IsShown())
+        or (self.themePicker and self.themePicker:IsShown())
+        or (self.historyPanel and self.historyPanel:IsShown())
+    then
+        return false
+    end
+    if ns.Tutorial:ShouldPrompt() then
+        return ns.Tutorial:PresentWelcome()
+    end
+    return false
+end
+
 function UI:Refresh()
     if not self.frame then
         return
@@ -918,10 +1369,10 @@ function UI:Refresh()
         self.listHeader = ns.UI.List.CreateHeader(self.content, spec)
         self.listHeader:SetPoint("TOPLEFT", self.content, "TOPLEFT", 0, 0)
         self.listHeader:SetPoint("TOPRIGHT", self.content, "TOPRIGHT", 0, 0)
-        self.listHeader:SetHeight(18)
+        self.listHeader:SetHeight(S(18))
 
         self.listArea:ClearAllPoints()
-        self.listArea:SetPoint("TOPLEFT", self.listHeader, "BOTTOMLEFT", 0, -2)
+        self.listArea:SetPoint("TOPLEFT", self.listHeader, "BOTTOMLEFT", 0, -S(2))
         self.listArea:SetPoint("BOTTOMRIGHT", self.content, "BOTTOMRIGHT", 0, 0)
         self.list:SetColumns(spec)
     end
@@ -933,6 +1384,7 @@ function UI:Refresh()
     self.list:Refresh()
     self:RefreshDetails()
     self:UpdateStatus()
+    self:SyncTutorialView()
 end
 
 function UI:RefreshDetails()
@@ -1222,6 +1674,9 @@ function UI:ApplyTheme()
     end
     if self.historyPanel and self.historyPanel.ApplyTheme then
         self.historyPanel:ApplyTheme()
+    end
+    if self.tutorialPanel and self.tutorialPanel.ApplyTheme then
+        self.tutorialPanel:ApplyTheme()
     end
     self:Refresh()
     self:UpdateStatus()
@@ -1572,14 +2027,18 @@ function UI:SubmitSearch(text)
         return
     end
     self:RememberSearch(text)
+    if ns.Tutorial then
+        ns.Tutorial:Notify("search_submitted", { text = text, tab = self.state.tab })
+    end
     if self:IsLive() then
         ns.Auction:Search(text)
         return
     end
+    local sourceTab = self.state.tab
     self.state:SetSearch(text)
     self.state.cursor = 1
     local hasText = tostring(text or ""):match("%S") ~= nil
-    if self.state.tab == "sell" and hasText and self.state:GetRowCount() == 0 then
+    if sourceTab ~= "buy" and hasText and self.state:GetRowCount() == 0 then
         self:SetTab("buy")
         if self.state.demo then
             self.state:SetSearch(text)
@@ -1589,7 +2048,8 @@ function UI:SubmitSearch(text)
             ns.Auction:Search(text)
             self:Refresh()
         end
-        self:SetMessage("No bag matches. Searching Buy for " .. tostring(text))
+        local sourceLabel = ns.State.TAB_LABELS[sourceTab] or sourceTab
+        self:SetMessage("No matches on " .. sourceLabel .. ". Searching Buy for " .. tostring(text))
         return
     end
     self:SetMessage(text == "" and "Search cleared." or ("Search: " .. text))
@@ -1644,6 +2104,9 @@ function UI:ShowDemo(tab)
     if not self:CanUse() then
         return
     end
+    if ns.Tutorial and not ns.Tutorial:IsSettingUp() then
+        ns.Tutorial:OnExternalDemo()
+    end
     if ns.Auction and not self.state.demo then
         ns.Auction:CancelCommodityPurchase(true)
     end
@@ -1667,12 +2130,16 @@ function UI:ShowDemo(tab)
     self:Refresh()
     self:RefreshTabs()
     self:FocusKeys()
+    self:ResetTutorialBaseline()
 end
 
 function UI:ShowReal(options)
     self:Init()
     if not self:CanUse() then
         return
+    end
+    if ns.Tutorial then
+        ns.Tutorial:OnLeaveSandbox()
     end
     if self.sellForm and self.sellForm:IsShown() then
         self.sellForm:Hide()
@@ -1708,6 +2175,7 @@ function UI:ShowReal(options)
     self:Refresh()
     self:RefreshTabs()
     self:FocusKeys()
+    self:ResetTutorialBaseline()
 end
 
 function UI:Toggle()
@@ -1723,6 +2191,7 @@ function UI:Toggle()
     end
     if ns.Compat and ns.Compat:IsAuctionHouseOpen() then
         self:ShowDefaultView()
+        self:MaybeShowTutorialWelcome()
     else
         self:ShowDemo("buy")
     end
@@ -1826,9 +2295,9 @@ function UI:OpenThemePicker()
     end
 end
 
-function UI:OpenConfirm(text, onYes, onNo, returnMode)
+function UI:OpenConfirm(text, onYes, onNo, returnMode, meta)
     self:Init()
-    self.confirm:Open(text, onYes, onNo, returnMode)
+    self.confirm:Open(text, onYes, onNo, returnMode, meta)
 end
 
 function UI:ResolveConfirm(accepted)
@@ -1916,7 +2385,7 @@ function UI:DemoAction(action, count)
     end, function()
         self:SetMessage("Demo action cancelled.")
         self:Refresh()
-    end)
+    end, nil, { action = action, source = "demo" })
 end
 
 function UI:DemoVisualAction(action)
@@ -1936,7 +2405,7 @@ function UI:DemoVisualAction(action)
     end, function()
         self:SetMessage("Demo visual action cancelled.")
         self:Refresh()
-    end)
+    end, nil, { action = action, visual = true, lots = selected, source = "demo" })
 end
 
 function UI:OnAuctionDataChanged(reset)
@@ -2603,6 +3072,12 @@ function UI:RequestClose()
         self.themePicker:Hide()
         return
     end
+    if self.tutorialPanel and self.tutorialPanel:IsHubShown() then
+        if ns.Tutorial then
+            ns.Tutorial:CloseHub()
+        end
+        return
+    end
     self:CloseAH()
 end
 
@@ -2615,6 +3090,9 @@ function UI:CloseAH()
 end
 
 function UI:Hide()
+    if ns.Tutorial then
+        ns.Tutorial:OnUIHidden()
+    end
     self:HideScanOverlay()
     self:ClearShiftComparison()
     self.hoverUpgrade = nil
@@ -2664,6 +3142,9 @@ function UI:OnCombat(disabled)
         return
     end
     self.state.paused = disabled
+    if ns.Tutorial then
+        ns.Tutorial:OnCombat(disabled)
+    end
     if disabled then
         self:ReleaseKeys()
         self:SetMessage("Combat detected: keyboard capture paused.", true)
@@ -2692,6 +3173,7 @@ function UI:OnAuctionHouseShow()
     end
     if ns.db and ns.db.autoShow then
         self:ShowReal()
+        self:MaybeShowTutorialWelcome()
     end
 end
 

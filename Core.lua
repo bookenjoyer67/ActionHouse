@@ -1,6 +1,6 @@
 local ADDON_NAME, ns = ...
 
-ns.version = "0.8.14"
+ns.version = "0.8.17"
 ns.disabled = false
 ns.sawAuctionHouse = false
 
@@ -10,6 +10,7 @@ local DEFAULTS = {
     confirm = "always",
     scrolloff = 3,
     theme = "midnight",
+    textScale = 100,
     customThemes = {},
     buyQuantityAtPrice = true,
     themeGags = true,
@@ -21,6 +22,11 @@ local DEFAULTS = {
     priceHistory = {
         version = 1,
         items = {},
+    },
+    tutorial = {
+        version = 1,
+        promptSeen = false,
+        completed = {},
     },
     ui = {},
 }
@@ -126,7 +132,9 @@ function ns:SaveProbe(lines)
 end
 
 local function showUsage()
-    ns:Print("commands: /ahv | live | demo [tab] | status | mem | update | throttle | probe | keytest | toggle | help")
+    ns:Print(
+        "commands: /ahv | live | demo [tab] | tutorial [start|stop|reset|status] | status | mem | update | throttle | probe | keytest | toggle | help"
+    )
     ns:Print("in game: ? help  : commands  / search  Enter drill-in  b bid  B buyout")
     ns:Print("  :sell  :owned  :bids  :post  :cancel  :raise [money]  :price")
     ns:Print("  :search <text>  :filter <expr>  :sort <field> [asc|desc]  :set <key>=<value>")
@@ -193,6 +201,13 @@ events:SetScript("OnEvent", function(_, event, ...)
         ns:Print(
             "loaded. Open the auction house or use |cffffff00/ahv demo|r; |cffffff00/ahv status|r shows diagnostics."
         )
+        if C_Timer and C_Timer.After then
+            C_Timer.After(1.5, function()
+                if not ns.disabled and ns.UI and ns.UI.AutoStartTutorialOnLogin then
+                    ns.UI:AutoStartTutorialOnLogin()
+                end
+            end)
+        end
         return
     end
 

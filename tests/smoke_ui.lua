@@ -20,6 +20,8 @@ local function newObject(kind, name)
         __scripts = {},
         __events = {},
         __level = 10,
+        __points = {},
+        __font = { path = "Fonts\\FRIZQT__.TTF", size = 12, flags = "" },
     }
 
     local methods = {
@@ -70,8 +72,18 @@ local function newObject(kind, name)
         UnregisterEvent = function(self, event)
             self.__events[event] = nil
         end,
-        CreateFontString = function()
-            return newObject("FontString")
+        CreateFontString = function(_, _, layer, template)
+            local child = newObject("FontString")
+            local sizes = {
+                ChatFontNormal = 12,
+                GameFontHighlight = 12,
+                GameFontHighlightSmall = 10,
+                GameFontNormal = 12,
+                GameFontNormalLarge = 16,
+                GameFontNormalSmall = 10,
+            }
+            child.__font.size = sizes[template] or 12
+            return child
         end,
         CreateTexture = function()
             return newObject("Texture")
@@ -88,8 +100,47 @@ local function newObject(kind, name)
         GetPoint = function()
             return "CENTER", nil, "CENTER", 0, 0
         end,
+        ClearAllPoints = function(self)
+            self.__points = {}
+        end,
+        SetPoint = function(self, point, a, b, c, d)
+            local entry = { point = point }
+            if type(a) == "table" then
+                entry.relativeTo = a
+                entry.relativePoint = b
+                entry.x = c
+                entry.y = d
+            elseif type(a) == "number" then
+                entry.relativeTo = self:GetParent()
+                entry.relativePoint = point
+                entry.x = a
+                entry.y = b
+            else
+                entry.relativeTo = a
+                entry.relativePoint = b
+            end
+            self.__points[#self.__points + 1] = entry
+            return self
+        end,
         GetSize = function(self)
             return self.__width, self.__height
+        end,
+        SetScale = function(self, value)
+            self.__scale = value
+        end,
+        GetScale = function(self)
+            return rawget(self, "__scale") or 1
+        end,
+        GetFont = function(self)
+            local font = self.__font
+            if not font then
+                return nil
+            end
+            return font.path, font.size, font.flags
+        end,
+        SetFont = function(self, path, size, flags)
+            self.__font = { path = path, size = size, flags = flags or "" }
+            return true
         end,
         GetChildren = function()
             return {}
@@ -719,9 +770,11 @@ local files = {
     "Theme.lua",
     "Util/Money.lua",
     "Util/Keys.lua",
+    "Fonts.lua",
     "State.lua",
     "History.lua",
     "Demo.lua",
+    "Tutorial.lua",
     "Auction.lua",
     "Sell.lua",
     "Manage.lua",
@@ -733,6 +786,7 @@ local files = {
     "UI/SellForm.lua",
     "UI/ThemePicker.lua",
     "UI/History.lua",
+    "UI/Tutorial.lua",
     "UI/Frame.lua",
     "Keymap.lua",
     "Memory.lua",
@@ -752,11 +806,13 @@ ns.db = {
     confirm = "always",
     scrolloff = 3,
     theme = "midnight",
+    textScale = 110,
     customThemes = {},
     buyQuantityAtPrice = true,
     themeGags = true,
     history = { cmd = {}, search = {} },
     priceHistory = { version = 1, items = {} },
+    tutorial = { version = 1, promptSeen = true, completed = {} },
     ui = {},
 }
 ns.charDB = {}
@@ -778,6 +834,27 @@ flushTimers()
 check("demo shown", ns.UI:IsShown())
 check("demo rows", ns.UI.state:GetRowCount() > 10, ns.UI.state:GetRowCount())
 check("focus captured", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
+check("saved text scale applied", ns.UI.titleBar.title.__font.size == 23, ns.UI.titleBar.title.__font.size)
+ns.UI:SetTextScale(100)
+check(
+    "text scale reset leaves window scale",
+    ns.UI.frame:GetScale() == 1 and ns.UI.titleBar.title.__font.size == 21,
+    tostring(ns.UI.frame:GetScale()) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
+)
+check(
+    "100% is the rebased old 130% baseline",
+    ns.UI.titleBar.title.__font.size == 21
+        and ns.UI.prompt.edit.__font.size == 16
+        and ns.UI.list.rowFrames[1].texts[1].__font.size == 13
+        and math.abs(ns.UI.list.rowFrames[1]:GetHeight() - (18 * 1.3)) < 0.01
+        and math.abs(ns.UI.help.lines[1]:GetHeight() - (16 * 1.3)) < 0.01
+        and math.abs(ns.UI.confirm.text:GetHeight() - (48 * 1.3)) < 0.01,
+    tostring(ns.UI.titleBar.title.__font.size)
+        .. "/"
+        .. tostring(ns.UI.list.rowFrames[1]:GetHeight())
+        .. "/"
+        .. tostring(ns.UI.help.lines[1]:GetHeight())
+)
 check("rows rendered", #ns.UI.list.rowFrames > 0, #ns.UI.list.rowFrames)
 check(
     "demo detail shows history summary",
@@ -790,6 +867,92 @@ local keyDown = catcher.__scripts.OnKeyDown
 local enterPressed = catcher.__scripts.OnEnterPressed
 local escapePressed = catcher.__scripts.OnEscapePressed
 local tabPressed = catcher.__scripts.OnTabPressed
+
+shiftDown = true
+keyDown(catcher, "=")
+shiftDown = false
+check(
+    "plus key enlarges text and saves setting",
+    ns.db.textScale == 105 and ns.UI.titleBar.title.__font.size == 22,
+    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
+)
+check("text scale message", ns.UI.messageText == "Text size: 105%", ns.UI.messageText)
+check("text scaling leaves window size alone", ns.UI.frame:GetScale() == 1, ns.UI.frame:GetScale())
+keyDown(catcher, "-")
+check(
+    "minus key shrinks text",
+    ns.db.textScale == 100 and ns.UI.titleBar.title.__font.size == 21,
+    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
+)
+ns.UI:SetTextScale(80)
+keyDown(catcher, "-")
+check("text scale clamps at minimum", ns.db.textScale == 80, ns.db.textScale)
+ns.UI:SetTextScale(130)
+keyDown(catcher, "+")
+check(
+    "text scale clamps at maximum with feedback",
+    ns.db.textScale == 130 and ns.UI.messageText == "Text size: 130%" and ns.UI.titleBar.title.__font.size == 27,
+    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.messageText)
+)
+ns.UI:SetTextScale(129)
+keyDown(catcher, "+")
+check("off-step scale clamps up to maximum", ns.db.textScale == 130, ns.db.textScale)
+ns.UI:SetTextScale(82)
+keyDown(catcher, "-")
+check("off-step scale clamps down to minimum", ns.db.textScale == 80, ns.db.textScale)
+ns.Commands:Run("set text=110")
+check(
+    "set text command",
+    ns.db.textScale == 110 and ns.UI.titleBar.title.__font.size == 23 and ns.UI.prompt.edit.__font.size == 17,
+    tostring(ns.db.textScale)
+        .. "/"
+        .. tostring(ns.UI.titleBar.title.__font.size)
+        .. "/"
+        .. tostring(ns.UI.prompt.edit.__font.size)
+)
+check(
+    "dynamic row fonts scale too",
+    ns.UI.list.rowFrames[1].texts[1].__font.size == 14,
+    ns.UI.list.rowFrames[1].texts[1].__font.size
+)
+ns.Commands:Run("set text=200")
+check(
+    "set text rejects out of range",
+    ns.UI.messageText == "text must be 80-130." and ns.db.textScale == 110,
+    ns.UI.messageText
+)
+ns.UI:SetTextScale(100)
+check(
+    "text scale reset restores base sizes",
+    ns.db.textScale == 100
+        and ns.UI.titleBar.title.__font.size == 21
+        and ns.UI.prompt.edit.__font.size == 16
+        and ns.UI.list.rowFrames[1].texts[1].__font.size == 13
+)
+check(
+    "layout resets with text scale",
+    math.abs(ns.UI.list.rowFrames[1]:GetHeight() - (18 * 1.3)) < 0.01
+        and math.abs(ns.UI.confirm.text:GetHeight() - (48 * 1.3)) < 0.01
+        and math.abs(ns.UI.sellForm.progressRows[1]:GetHeight() - (15 * 1.3)) < 0.01
+)
+do
+    local region = {
+        SetFont = function(self, path, size, flags)
+            self.path = path
+            self.size = size
+            self.flags = flags
+        end,
+        GetFontObject = function()
+            return {
+                GetFont = function()
+                    return "Fonts\\FRIZQT__.TTF", 10, ""
+                end,
+            }
+        end,
+    }
+    ns.Fonts:Attach(region)
+    check("font object fallback scales text", region.size == 13, region.size)
+end
 
 local startCursor = ns.UI.state.cursor
 keyDown(catcher, "J")
@@ -1433,7 +1596,7 @@ check(
         and calls.browse ~= nil
         and calls.browse.searchString == "no-such-bag-item"
         and type(ns.UI.messageText) == "string"
-        and ns.UI.messageText:find("No bag matches", 1, true) ~= nil,
+        and ns.UI.messageText:find("No matches on Sell", 1, true) ~= nil,
     ns.UI.state.tab .. " / " .. tostring(calls.browse and calls.browse.searchString)
 )
 ns.Auction:ClearPending()
@@ -3138,5 +3301,825 @@ _G.IsInGuild = oldIsInGuild
 _G.IsInGroup = oldIsInGroup
 _G.IsInRaid = oldIsInRaid
 ns.Print = oldPrint
+
+do
+    local Tutorial = ns.Tutorial
+    local panel = ns.UI.tutorialPanel
+    local function clickButton(button)
+        button.__scripts.OnClick(button)
+    end
+    local function press(token)
+        ns.Keymap:OnKey(token, token)
+        flushTimers()
+    end
+
+    ns.Compat.ahOpen = true
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    Tutorial:Reset()
+    panel:HideAll()
+    ns.db.tutorial.promptSeen = false
+    ns.UI:ShowReal({ favorites = false })
+    flushTimers()
+    ns.UI.state.mode = "NORMAL"
+    check("tutorial first-run no coach before prompt", not panel:IsHubShown() and not panel:IsCoachShown())
+    local prompted = ns.UI:MaybeShowTutorialWelcome()
+    check(
+        "tutorial first run auto-starts coach",
+        prompted == true and Tutorial:IsActive() and panel:IsCoachShown(),
+        tostring(prompted)
+    )
+    check("tutorial first run has no hub gate", not panel:IsHubShown())
+    check("tutorial prompt marked seen immediately", ns.db.tutorial.promptSeen == true)
+    check("tutorial first run starts first lesson", Tutorial:CurrentLesson().id == "core")
+    check("tutorial prompt not shown again", ns.UI:MaybeShowTutorialWelcome() == false)
+    check("tutorial runs in demo mode", ns.UI.state.demo == true and ns.UI.state.live == false)
+    check(
+        "tutorial coach first step",
+        panel.coachView and panel.coachView.stepId == "move",
+        panel.coachView and panel.coachView.stepId
+    )
+    check("tutorial reserves content space", ns.UI.tutorialInset == true)
+
+    -- A shrunk list must recalculate visibility after layout so the cursor can reach and show the bottom row.
+    Tutorial:SetPaused(true)
+    local tutorialRowHeight = ns.UI.list.rowFrames[1] and ns.UI.list.rowFrames[1]:GetHeight() or ns.Fonts:Scale(18)
+    local originalListHeight = ns.UI.list.frame.__height
+    ns.UI.list.frame.__height = tutorialRowHeight * 8
+    flushTimers()
+    check("tutorial deferred refresh recalculates rows", ns.UI.state.rowsVisible == 8, ns.UI.state.rowsVisible)
+    ns.UI.state:End()
+    ns.UI:Refresh()
+    local tutorialTotalRows = ns.UI.state:GetRowCount()
+    check(
+        "tutorial cursor can show bottom row",
+        ns.UI.state.cursor == tutorialTotalRows and ns.UI.state.top == tutorialTotalRows - 8 + 1,
+        tostring(ns.UI.state.top) .. "/" .. tostring(ns.UI.state.cursor)
+    )
+    ns.UI.list.frame.__height = originalListHeight
+    ns.UI.state:SetCursor(1)
+    ns.UI.state.top = 1
+    ns.UI:Refresh()
+    Tutorial:SetPaused(false)
+
+    press("j")
+    check("tutorial movement is not swallowed", ns.UI.state.cursor == 2, ns.UI.state.cursor)
+    check("tutorial movement advances step", panel.coachView.stepId == "search", panel.coachView.stepId)
+    press("k")
+    check("tutorial wrong movement does not advance", panel.coachView.stepId == "search", panel.coachView.stepId)
+    press("/")
+    check("tutorial search prompt opens normally", ns.UI:IsPromptOpen())
+    ns.UI.prompt.edit:SetText("copper")
+    ns.UI.prompt:Submit()
+    check("tutorial search filters demo rows", ns.UI.state.search == "copper" and ns.UI.state:GetRowCount() > 0)
+    check("tutorial search advances", panel.coachView.stepId == "buy", panel.coachView.stepId)
+    press("B")
+    check("tutorial B opens demo confirmation", ns.UI.confirm:IsShown() and ns.UI.state.demo)
+    press("y")
+    check("tutorial buy advances to visual mode", panel.coachView.stepId == "visual_start", panel.coachView.stepId)
+    press("v")
+    check("tutorial visual selection starts", ns.UI.state.visualAnchor ~= nil)
+    check("tutorial visual start advances", panel.coachView.stepId == "visual_buy", panel.coachView.stepId)
+    press("j")
+    press("b")
+    check("tutorial visual buy opens confirmation", ns.UI.confirm:IsShown())
+    press("y")
+    check("tutorial visual buy advances to sell", panel.coachView.stepId == "sell", panel.coachView.stepId)
+    check("tutorial visual mode ends after demo buy", ns.UI.state.visualAnchor == nil)
+    press("Tab")
+    check("tutorial Tab reaches sell", ns.UI.state.tab == "sell", ns.UI.state.tab)
+    press("Enter")
+    check("tutorial Enter opens sell confirmation", ns.UI.confirm:IsShown())
+    press("y")
+    check("tutorial sell advances", panel.coachView.stepId == "owned", panel.coachView.stepId)
+    press("Tab")
+    press("x")
+    check("tutorial x opens owned confirmation", ns.UI.confirm:IsShown())
+    press("n")
+    check("tutorial declined cancel advances", panel.coachView.stepId == "bids", panel.coachView.stepId)
+    press("Tab")
+    check("tutorial bids tab advances", panel.coachView.stepId == "help", panel.coachView.stepId)
+    press("?")
+    check("tutorial help opens normally", ns.UI.help:IsShown() and ns.UI.state.mode == "HELP", ns.UI.state.mode)
+    press("q")
+    check("tutorial closing help advances", panel.coachView.stepId == "command", panel.coachView.stepId)
+    press(":")
+    ns.UI.prompt.edit:SetText("version")
+    ns.UI.prompt:Submit()
+    check("tutorial first lesson completes through command", ns.db.tutorial.completed.core == true)
+    check("tutorial next lesson starts automatically", Tutorial:CurrentLesson().id == "themes")
+    check("tutorial next lesson starts at first step", panel.coachView.stepId == "preview", panel.coachView.stepId)
+    check("tutorial stays active between lessons", Tutorial:IsActive() and not panel:IsHubShown())
+    check("tutorial skip button is larger", panel.coachFrame.skipButton:GetWidth() > ns.Fonts:Scale(54))
+    check("tutorial has contents button", panel.coachFrame.contentsButton:IsShown())
+
+    clickButton(panel.coachFrame.contentsButton)
+    flushTimers()
+    check("tutorial contents opens from coach", panel:IsHubShown() and panel.hubView.mode == "toc")
+    check("tutorial contents keeps lesson active", Tutorial:IsActive())
+    check("tutorial contents lists every lesson", #(panel.hubView.lessons or {}) == #Tutorial:Lessons())
+    check(
+        "tutorial contents has table label",
+        panel.hubFrame.lessonsLabel:GetText():find("TABLE OF CONTENTS", 1, true) ~= nil
+    )
+    check(
+        "tutorial contents no optional split",
+        panel.hubView.lessons[1].id == "core" and panel.hubView.lessons[4].id == "power"
+    )
+    check(
+        "tutorial contents starts at top",
+        panel.tocScroll == 1 and panel.hubFrame.rows[1].label:GetText() == "Getting around"
+    )
+    panel.hubFrame.__scripts.OnMouseWheel(panel.hubFrame, -1)
+    check("tutorial contents scrolls with mouse wheel", panel.tocScroll == 2)
+    panel.hubFrame.__scripts.OnMouseWheel(panel.hubFrame, 1)
+    check("tutorial contents wheel scrolls back", panel.tocScroll == 1)
+    press("j")
+    check("tutorial contents scrolls with j", panel.tocScroll == 2)
+    check("tutorial contents scrolled first row", panel.hubFrame.rows[1].label:GetText() == "Themes and customization")
+    press("G")
+    check(
+        "tutorial contents shows last lesson",
+        panel.tocScroll == 2 and panel.hubFrame.rows[3].label:GetText() == "Settings and diagnostics"
+    )
+    press("g")
+    check("tutorial contents scrolls back to top", panel.tocScroll == 1)
+    ns.Keymap:OnKey("k", "k")
+    check("tutorial contents clamps at top", panel.tocScroll == 1)
+    press("Esc")
+    check("tutorial contents closes back to coach", not panel:IsHubShown() and panel:IsCoachShown())
+    check(
+        "tutorial contents close keeps current step",
+        Tutorial:CurrentLesson().id == "themes" and panel.coachView.stepId == "preview"
+    )
+
+    clickButton(panel.coachFrame.skipButton)
+    check(
+        "tutorial skip advances to next lesson",
+        Tutorial:CurrentLesson().id == "history",
+        Tutorial:CurrentLesson().id
+    )
+    check("tutorial skip lands on next page step", panel.coachView.stepId == "favorites", panel.coachView.stepId)
+    local guard = 0
+    while Tutorial:IsActive() and guard < 20 do
+        clickButton(panel.coachFrame.skipButton)
+        guard = guard + 1
+    end
+    check("tutorial autoplay reaches final lesson", Tutorial:AllCompleted() == true)
+    check(
+        "tutorial all lessons completed",
+        ns.db.tutorial.completed.themes == true and ns.db.tutorial.completed.core == true
+    )
+    check(
+        "tutorial history and power completed",
+        ns.db.tutorial.completed.history == true and ns.db.tutorial.completed.power == true
+    )
+    check("tutorial completion is account only", ns.charDB.tutorial == nil)
+    check(
+        "tutorial completion opens final hub",
+        panel:IsHubShown() and panel.hubView.mode == "complete" and panel.hubView.title == "Tutorial complete",
+        panel.hubView and panel.hubView.title
+    )
+    check(
+        "tutorial completion shows final lesson",
+        panel.tocScroll == 2
+            and panel.hubFrame.rows[1].label:GetText() == "Themes and customization"
+            and panel.hubFrame.rows[3].label:GetText() == "Settings and diagnostics",
+        tostring(panel.tocScroll) .. "/" .. tostring(panel.hubFrame.rows[3].label:GetText())
+    )
+    check("tutorial completion hides coach inset", ns.UI.tutorialInset == false)
+    check("tutorial completion does not leave live actions", ns.UI.state.demo == true)
+    check("tutorial completion close label", panel.hubView.closeLabel == "Return to live", panel.hubView.closeLabel)
+    clickButton(panel.hubFrame.close)
+    flushTimers()
+    check("tutorial completion returns to live", not panel:IsHubShown() and not Tutorial:IsSessionOpen())
+    check("tutorial restores live view", ns.UI:IsShown() and ns.UI.state.demo == false and ns.UI.state.mode == "NORMAL")
+
+    -- Exiting returns to the exact demo view; progress resumes on the same step.
+    Tutorial:Reset()
+    ns.db.tutorial.promptSeen = true
+    ns.UI:ShowDemo("buy")
+    ns.UI:SetSearch("Copper")
+    ns.UI.state:SetCursor(2)
+    ns.UI:Refresh()
+    flushTimers()
+    local demoStart = Tutorial:Start("core", { resume = false })
+    check("tutorial demo start", demoStart == true and Tutorial:IsActive())
+    press("j")
+    check("tutorial demo step advanced", panel.coachView.stepId == "search")
+    check(
+        "tutorial saved position",
+        ns.db.tutorial.position.lesson == "core" and ns.db.tutorial.position.step == "search"
+    )
+    clickButton(panel.coachFrame.exitButton)
+    flushTimers()
+    check("tutorial exit hides coach", not panel:IsCoachShown() and not Tutorial:IsActive())
+    check(
+        "tutorial exit restores demo search",
+        ns.UI.state.demo and ns.UI.state.search == "Copper" and ns.UI.state.cursor == 2,
+        ns.UI.state.search .. "/" .. tostring(ns.UI.state.cursor)
+    )
+    check("tutorial exit keeps resume position", ns.db.tutorial.position.step == "search")
+    check("tutorial exit restores content inset", ns.UI.tutorialInset == false)
+    local resumeOK = Tutorial:Start("core", { resume = true })
+    check(
+        "tutorial resumes at saved step",
+        resumeOK == true and panel.coachView.stepId == "search",
+        panel.coachView and panel.coachView.stepId
+    )
+
+    -- Closing ActionHouse pauses the tour without reopening or restoring anything.
+    ns.UI:Hide()
+    check("tutorial UI hide pauses active lesson", not Tutorial:IsActive() and not panel:IsCoachShown())
+    check("tutorial UI hide saves current step", ns.db.tutorial.position.step == "search")
+    check("tutorial UI hide closes UI", not ns.UI:IsShown())
+
+    Tutorial:Reset()
+    ns.db.tutorial.promptSeen = true
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    Tutorial:Start("core", { resume = false })
+    ns.UI:OnCombat(true)
+    check("tutorial combat pauses coach", panel.coachView and panel.coachView.paused == true)
+    local combatCursor = ns.UI.state.cursor
+    press("j")
+    check("tutorial combat blocks movement", ns.UI.state.cursor == combatCursor)
+    check("tutorial combat blocks progress", panel.coachView.stepId == "move")
+    ns.UI:OnCombat(false)
+    check("tutorial combat resume clears pause", panel.coachView.paused == false)
+    press("j")
+    check("tutorial resumes after combat", panel.coachView.stepId == "search", panel.coachView.stepId)
+    Tutorial:Exit()
+    flushTimers()
+
+    -- :tutorial can show a backdrop hub, and a tour started outside the AH keeps the demo open on completion.
+    Tutorial:Reset()
+    ns.db.tutorial.promptSeen = true
+    ns.UI:Hide()
+    ns.Commands:Run("tutorial")
+    flushTimers()
+    check(
+        "tutorial command opens hub",
+        panel:IsHubShown() and panel.hubView.mode == "hub",
+        panel.hubView and panel.hubView.mode
+    )
+    check("tutorial command shows demo backdrop", ns.UI:IsShown() and ns.UI.state.demo == true)
+    check("tutorial hub captures mode", ns.UI.state.mode == "TUTORIAL", ns.UI.state.mode)
+    press("Esc")
+    check("tutorial hub Esc closes backdrop", not panel:IsHubShown() and not ns.UI:IsShown())
+
+    ns.Commands:Run("tutorial start history")
+    flushTimers()
+    check("tutorial command starts lesson", Tutorial:IsActive() and Tutorial:CurrentLesson().id == "history")
+    check(
+        "tutorial history info step shows Continue",
+        panel.coachView.info == true and panel.coachView.stepId == "favorites"
+    )
+    clickButton(panel.coachFrame.continueButton)
+    check("tutorial Continue advances info step", panel.coachView.stepId == "history", panel.coachView.stepId)
+    press(":")
+    ns.UI.prompt.edit:SetText("history")
+    ns.UI.prompt:Submit()
+    check(
+        "tutorial history panel opens",
+        ns.UI.historyPanel:IsShown() and ns.UI.state.mode == "HISTORY",
+        ns.UI.state.mode
+    )
+    press("Esc")
+    check("tutorial history close completes lesson", ns.db.tutorial.completed.history == true)
+    check("tutorial history auto-starts next lesson", Tutorial:CurrentLesson().id == "power")
+    check(
+        "tutorial history next step is status",
+        panel.coachView and panel.coachView.stepId == "status",
+        panel.coachView and panel.coachView.stepId
+    )
+    local powerGuard = 0
+    while Tutorial:IsActive() and powerGuard < 10 do
+        clickButton(panel.coachFrame.skipButton)
+        powerGuard = powerGuard + 1
+    end
+    check(
+        "tutorial outside-AH full completion hub",
+        panel:IsHubShown() and panel.hubView.mode == "complete",
+        panel.hubView and panel.hubView.mode
+    )
+    check(
+        "tutorial outside-AH completion offers demo",
+        panel.hubView.stayLabel == "Keep demo open",
+        panel.hubView.stayLabel
+    )
+    clickButton(panel.hubFrame.stay)
+    flushTimers()
+    check("tutorial keep demo hides hub", not panel:IsHubShown() and not Tutorial:IsSessionOpen())
+    check(
+        "tutorial keep demo stays in demo",
+        ns.UI:IsShown() and ns.UI.state.demo == true and ns.UI.state.mode == "NORMAL"
+    )
+    check(
+        "tutorial keep demo message",
+        type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Demo mode", 1, true) ~= nil,
+        ns.UI.messageText
+    )
+
+    -- The theme lesson opens :theme's picker and keeps the theme the player applies.
+    local originalTheme = ns.Theme:Name()
+    Tutorial:Reset()
+    ns.db.tutorial.promptSeen = true
+    Tutorial:Start("themes", { resume = false })
+    press(":")
+    ns.UI.prompt.edit:SetText("theme")
+    ns.UI.prompt:Submit()
+    check("tutorial theme command opens picker", ns.UI.themePicker:IsShown() and ns.UI.state.mode == "THEME")
+    check("tutorial theme picker alone does not complete", not ns.db.tutorial.completed.themes)
+    press("j")
+    press("Enter")
+    check("tutorial theme choice completes lesson", ns.db.tutorial.completed.themes == true)
+    check("tutorial theme is applied and kept", ns.Theme:Name() ~= originalTheme, ns.Theme:Name())
+    check("tutorial theme auto-starts history", Tutorial:CurrentLesson().id == "history" and panel:IsCoachShown())
+    Tutorial:Exit()
+    flushTimers()
+    ns.Theme:Set(originalTheme, true, true)
+
+    ns.Commands:Run("tutorial reset")
+    check(
+        "tutorial reset command clears account progress",
+        next(ns.db.tutorial.completed) == nil and ns.db.tutorial.promptSeen == false
+    )
+    check("tutorial reset command leaves UI usable", not panel:IsHubShown() and not panel:IsCoachShown())
+
+    -- The help screen's "Take the tour" button opens the hub and closing it returns to the same demo.
+    Tutorial:Reset()
+    ns.db.tutorial.promptSeen = true
+    ns.UI:ShowDemo("buy")
+    ns.UI:ShowHelp()
+    check("tutorial help still opens", ns.UI.help:IsShown())
+    clickButton(ns.UI.help.tourButton)
+    flushTimers()
+    check("tutorial help button opens hub", panel:IsHubShown() and panel.hubView.mode == "hub")
+    check("tutorial help button closes help", not ns.UI.help:IsShown())
+    check("tutorial help button hub mode", ns.UI.state.mode == "TUTORIAL", ns.UI.state.mode)
+    press("Esc")
+    check(
+        "tutorial help-button hub returns to demo",
+        ns.UI:IsShown() and ns.UI.state.demo and ns.UI.state.mode == "NORMAL"
+    )
+    Tutorial:Reset()
+
+    -- First login auto-starts the full tutorial even without opening the auction house.
+    Tutorial:Reset()
+    ns.UI:Hide()
+    local loginStarted = ns.UI:AutoStartTutorialOnLogin()
+    flushTimers()
+    check("tutorial login auto-starts", loginStarted == true and Tutorial:IsActive() and panel:IsCoachShown())
+    check(
+        "tutorial login starts full sequence",
+        Tutorial:CurrentLesson().id == "core" and panel.coachView.stepId == "move"
+    )
+    check("tutorial login marks prompt seen", ns.db.tutorial.promptSeen == true)
+    clickButton(panel.coachFrame.exitButton)
+    flushTimers()
+    check("tutorial login tour closes when not opened from AH", not Tutorial:IsActive() and not ns.UI:IsShown())
+    check("tutorial login auto-start only once", ns.UI:AutoStartTutorialOnLogin() == false)
+
+    -- The auction-house open path auto-plays the full tutorial once per account.
+    ns.db.tutorial.promptSeen = false
+    ns.db.autoShow = true
+    ns.UI:Hide()
+    ns.Compat.ahOpen = true
+    ns.UI:OnAuctionHouseShow()
+    flushTimers()
+    check(
+        "tutorial AH open auto-starts tutorial",
+        Tutorial:IsActive() and panel:IsCoachShown() and not panel:IsHubShown()
+    )
+    check("tutorial AH open runs in demo", ns.UI.state.demo == true)
+    check(
+        "tutorial AH open starts first lesson",
+        Tutorial:CurrentLesson().id == "core" and panel.coachView.stepId == "move"
+    )
+    check("tutorial AH open marks prompt seen", ns.db.tutorial.promptSeen == true)
+    clickButton(panel.coachFrame.exitButton)
+    flushTimers()
+    check(
+        "tutorial AH tutorial exit returns to live",
+        ns.UI:IsShown() and not ns.UI.state.demo and ns.UI.state.mode == "NORMAL"
+    )
+    ns.UI:Hide()
+    ns.UI:OnAuctionHouseShow()
+    flushTimers()
+    check(
+        "tutorial tutorial not auto-started again",
+        not panel:IsHubShown() and not panel:IsCoachShown() and not Tutorial:IsActive()
+    )
+    ns.db.autoShow = false
+    Tutorial:Reset()
+    if ns.UI:IsShown() then
+        ns.UI:Hide()
+    end
+end
+
+do
+    local panel = ns.UI.tutorialPanel
+    local Tutorial = ns.Tutorial
+    local function near(a, b)
+        return math.abs(a - b) < 0.01
+    end
+    local oldWidth, oldHeight = UIParent.__width, UIParent.__height
+
+    ns.UI:SetTextScale(100)
+    local longText = ":set changes preferences such as auto, confirm, scrolloff, buyqty, gags, and theme. "
+        .. ":upgrades opens Cheap Upgrades suggestions when that addon is installed. :scan controls Auctionator scans when available."
+    panel:ShowCoach({
+        lessonIndex = 4,
+        lessonCount = 4,
+        stepIndex = 2,
+        stepCount = 2,
+        title = "More commands",
+        text = longText,
+        action = "Press : and run status.",
+        info = true,
+        target = "status",
+    })
+    check(
+        "tutorial coach grows for wrapped text",
+        panel.coachFrame:GetHeight() > ns.Fonts:Scale(142),
+        panel.coachFrame:GetHeight()
+    )
+    check(
+        "tutorial inset follows coach height",
+        near(panel:GetContentInset(), ns.Fonts:Scale(77) + panel.coachFrame:GetHeight() + ns.Fonts:Scale(6)),
+        panel:GetContentInset()
+    )
+
+    panel:ShowHub(Tutorial:HubView("complete", "themes"))
+    check(
+        "tutorial complete hub grows for long body",
+        panel.hubFrame:GetHeight() > ns.Fonts:Scale(338)
+            and panel.hubFrame.body:GetHeight() > ns.Fonts:Scale(50),
+        tostring(panel.hubFrame:GetHeight()) .. "/" .. tostring(panel.hubFrame.body:GetHeight())
+    )
+    local longView = Tutorial:HubView("hub")
+    longView.primaryLabel = "Resume History and favorites: Inspect price history"
+    panel:ShowHub(longView)
+    check(
+        "tutorial primary button widens for long labels",
+        panel.hubFrame.primary:GetWidth() > ns.Fonts:Scale(240),
+        panel.hubFrame.primary:GetWidth()
+    )
+
+    ns.UI:SetTextScale(130)
+    UIParent.__width = 760
+    UIParent.__height = 520
+    panel:ShowHub(Tutorial:HubView("complete", "themes"))
+    check(
+        "tutorial hub clamps to small parent",
+        panel.hubFrame:GetHeight() <= 520 - ns.Fonts:Scale(20) + 0.01,
+        panel.hubFrame:GetHeight()
+    )
+    check(
+        "tutorial hub reduces visible rows when clamped",
+        (panel.tocVisibleRows or 3) >= 1 and (panel.tocVisibleRows or 3) <= 3 and panel.tocVisibleRows < 3,
+        panel.tocVisibleRows
+    )
+    check(
+        "clamped completion hub keeps final lesson visible",
+        panel.tocScroll == 4 and panel.hubFrame.rows[1].label:GetText() == "Settings and diagnostics",
+        tostring(panel.tocScroll) .. "/" .. tostring(panel.hubFrame.rows[1].label:GetText())
+    )
+
+    UIParent.__width = oldWidth
+    UIParent.__height = 600
+    panel:ShowHub(Tutorial:HubView("complete", "themes"))
+    check(
+        "compressed completion rows distribute available height",
+        panel.tocVisibleRows == 3
+            and panel.hubFrame.rows[1]:GetHeight() < ns.Fonts:Scale(32)
+            and panel.hubFrame.rows[1]:GetHeight() > 0
+            and near(panel.hubFrame.rows[1]:GetHeight(), panel.hubFrame.rows[3]:GetHeight()),
+        tostring(panel.tocVisibleRows)
+            .. "/"
+            .. tostring(panel.hubFrame.rows[1]:GetHeight())
+            .. "/"
+            .. tostring(panel.hubFrame.rows[3]:GetHeight())
+    )
+    check(
+        "compressed completion hub still shows final lesson",
+        panel.tocScroll == 2 and panel.hubFrame.rows[3].label:GetText() == "Settings and diagnostics",
+        tostring(panel.tocScroll) .. "/" .. tostring(panel.hubFrame.rows[3].label:GetText())
+    )
+
+    UIParent.__width = oldWidth
+    UIParent.__height = oldHeight
+    ns.UI:SetTextScale(100)
+    panel:HideAll()
+    Tutorial:Reset()
+    ns.UI.state.mode = "NORMAL"
+end
+
+do
+    local function rowFrameFor(predicate)
+        for _, frame in ipairs(ns.UI.list.rowFrames) do
+            if frame.dataIndex and frame:IsShown() then
+                local data = ns.UI.state.rows[frame.dataIndex]
+                if data and predicate(data) then
+                    return frame, data
+                end
+            end
+        end
+    end
+
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    check("buy price header is BID", ns.UI.listHeader.texts[5]:GetText() == "BID", ns.UI.listHeader.texts[5]:GetText())
+    local commodityFrame = rowFrameFor(function(data)
+        return data.kind == "commodity" and data.name == "Copper Ore" and data.price == 1200
+    end)
+    check("buy commodity row visible", commodityFrame ~= nil)
+    check(
+        "buy commodity unit price is in buyout column",
+        commodityFrame and commodityFrame.texts[5]:GetText() == ""
+            and commodityFrame.texts[6]:GetText() == "12s",
+        commodityFrame and (commodityFrame.texts[5]:GetText() .. "/" .. commodityFrame.texts[6]:GetText())
+    )
+    local itemFrame = rowFrameFor(function(data)
+        return data.kind == "item" and data.name == "Staff of the Monkey"
+    end)
+    check("buy item row visible", itemFrame ~= nil)
+    check(
+        "buy item bid and buyout stay separate",
+        itemFrame and itemFrame.texts[5]:GetText() == "12g"
+            and itemFrame.texts[6]:GetText() == "350g",
+        itemFrame and (itemFrame.texts[5]:GetText() .. "/" .. itemFrame.texts[6]:GetText())
+    )
+
+    ns.UI.state:SetRows({
+        {
+            view = "browse",
+            kind = "item",
+            name = "Mooncloth Bag",
+            quality = 2,
+            level = 60,
+            qty = 13,
+            price = 489900,
+            time = "",
+            status = "active",
+        },
+        {
+            view = "owned",
+            kind = "commodity",
+            name = "Silk Cloth",
+            quality = 1,
+            qty = 20,
+            price = 0,
+            buyout = 22000,
+            time = "7h",
+            status = "active",
+        },
+    }, true)
+    ns.UI:Refresh()
+    local browseFrame = rowFrameFor(function(data)
+        return data.name == "Mooncloth Bag"
+    end)
+    check(
+        "browse item min price is in buyout column",
+        browseFrame and browseFrame.texts[5]:GetText() == ""
+            and browseFrame.texts[6]:GetText() == "48g 99s",
+        browseFrame and (browseFrame.texts[5]:GetText() .. "/" .. browseFrame.texts[6]:GetText())
+    )
+    local ownedFallbackFrame = rowFrameFor(function(data)
+        return data.name == "Silk Cloth"
+    end)
+    check(
+        "owned commodity buyout fallback renders when unit price is zero",
+        ownedFallbackFrame and ownedFallbackFrame.texts[5]:GetText() == ""
+            and ownedFallbackFrame.texts[6]:GetText() == "2g 20s",
+        ownedFallbackFrame
+            and (ownedFallbackFrame.texts[5]:GetText() .. "/" .. ownedFallbackFrame.texts[6]:GetText())
+    )
+
+    ns.UI:ShowDemo("owned")
+    flushTimers()
+    local ownedCommodity = rowFrameFor(function(data)
+        return data.kind == "commodity" and data.name == "Copper Ore"
+    end)
+    check(
+        "owned commodity unit price is in buyout column",
+        ownedCommodity and ownedCommodity.texts[4]:GetText() == ""
+            and ownedCommodity.texts[5]:GetText() == "11s",
+        ownedCommodity and (ownedCommodity.texts[4]:GetText() .. "/" .. ownedCommodity.texts[5]:GetText())
+    )
+    local ownedItem = rowFrameFor(function(data)
+        return data.kind == "item" and data.name == "Staff of the Monkey"
+    end)
+    check(
+        "owned item bid and buyout stay separate",
+        ownedItem and ownedItem.texts[4]:GetText() == "9g 50s"
+            and ownedItem.texts[5]:GetText() == "320g",
+        ownedItem and (ownedItem.texts[4]:GetText() .. "/" .. ownedItem.texts[5]:GetText())
+    )
+
+    ns.UI:ShowDemo("bids")
+    flushTimers()
+    local bidItem = rowFrameFor(function(data)
+        return data.kind == "item" and data.name == "Staff of the Monkey"
+    end)
+    check(
+        "bids item bid and buyout stay separate",
+        bidItem and bidItem.texts[4]:GetText() == "11g"
+            and bidItem.texts[5]:GetText() == "350g",
+        bidItem and (bidItem.texts[4]:GetText() .. "/" .. bidItem.texts[5]:GetText())
+    )
+
+    ns.Manage:BuildOwnedRows()
+    local ownedRows = ns.Manage:GetOwnedRows()
+    local ownedCommodityKind = false
+    for _, row in ipairs(ownedRows) do
+        if row.itemID == 2770 and row.kind ~= "commodity" then
+            ownedCommodityKind = false
+            break
+        elseif row.itemID == 2770 and row.kind == "commodity" then
+            ownedCommodityKind = true
+        end
+    end
+    check("owned rows detect commodity kind", ownedCommodityKind)
+
+    ns.Manage:BuildBidRows()
+    local bidKinds = {}
+    for _, row in ipairs(ns.Manage:GetBidRows()) do
+        bidKinds[row.itemID] = row.kind
+    end
+    check("bid rows detect commodity kind", bidKinds[2770] == "commodity", bidKinds[2770])
+    check("bid rows detect item kind", bidKinds[2771] == "item", bidKinds[2771])
+    ns.UI:Hide()
+end
+
+do
+    local function checkZeroResultFallback(tab, query)
+        ns.UI.state.search = ""
+        ns.UI.state.filter = ""
+        ns.UI:ShowDemo(tab)
+        flushTimers()
+        check(
+            "fallback setup " .. tab,
+            ns.UI.state.tab == tab and ns.UI.state:GetRowCount() > 0,
+            ns.UI.state.tab .. " / " .. ns.UI.state:GetRowCount()
+        )
+        local first = ns.UI.state.rows[1].name
+        ns.UI:SetSearch(first)
+        check("matching " .. tab .. " search stays on tab", ns.UI.state.tab == tab, ns.UI.state.tab)
+        ns.UI:SetSearch("")
+        check("empty " .. tab .. " search stays on tab", ns.UI.state.tab == tab, ns.UI.state.tab)
+        ns.UI:SetSearch(query)
+        check(
+            "zero-result " .. tab .. " search switches to buy",
+            ns.UI.state.tab == "buy"
+                and ns.UI.state.search == query
+                and ns.UI.messageText:find("No matches on", 1, true) ~= nil,
+            ns.UI.state.tab .. " / " .. tostring(ns.UI.state.search) .. " / " .. tostring(ns.UI.messageText)
+        )
+    end
+
+    checkZeroResultFallback("sell", "no-such-sell-item")
+    checkZeroResultFallback("owned", "no-such-owned-item")
+    checkZeroResultFallback("bids", "no-such-bid-item")
+
+    ns.UI:ShowDemo("buy")
+    ns.Upgrades = {
+        Available = function()
+            return true
+        end,
+        EnsureLoaded = function() end,
+        Signature = function()
+            return "test-upgrades"
+        end,
+        GetRows = function()
+            return ns.Demo.GetRows("owned")
+        end,
+        StatusLabel = function()
+            return "Upgrades: test"
+        end,
+        Refresh = function() end,
+    }
+    ns.UI:ShowReal({ favorites = false })
+    calls.browse = nil
+    ns.UI:SetTab("upgrades")
+    check("upgrades fallback setup", ns.UI.state.tab == "upgrades" and ns.UI.state:GetRowCount() > 0, ns.UI.state.tab)
+    ns.UI:SetSearch("no-such-upgrade")
+    check(
+        "zero-result upgrades search switches to buy and queries",
+        ns.UI.state.tab == "buy"
+            and calls.browse ~= nil
+            and calls.browse.searchString == "no-such-upgrade"
+            and ns.UI.messageText:find("No matches on Upgrades", 1, true) ~= nil,
+        ns.UI.state.tab .. " / " .. tostring(calls.browse and calls.browse.searchString)
+    )
+    ns.Upgrades = nil
+    ns.Auction:ClearPending()
+    ns.Auction:ResetBrowseRequests()
+    ns.UI:Hide()
+end
+
+do
+    local panel = ns.UI.historyPanel
+    local oldWidth, oldHeight = UIParent.__width, UIParent.__height
+    local now = ns.History:Now()
+    local samples = {}
+    for index = 1, 12 do
+        samples[index] = {
+            t = now - (12 - index) * 3600,
+            min = 1000 + index * 10,
+            market = 1100 + index * 10,
+            qty = index * 5,
+            count = 2,
+            src = index % 2 == 0 and "scan" or "view",
+        }
+    end
+    local summary = ns.History:SummarizeSamples(samples, { windowSeconds = 0, now = now })
+
+    ns.UI:SetTextScale(100)
+    UIParent.__width = 1000
+    UIParent.__height = 700
+    panel:SetData("Test - price history", samples, summary, now)
+    panel:Show()
+    check("history panel reopens for layout checks", panel:IsShown() and panel.visibleRows == 10, panel.visibleRows)
+
+    local aligned = #panel.columnLayout == #panel.headerFields
+    for index, column in ipairs(panel.columnLayout) do
+        local headerPoint = panel.headerFields[index].__points and panel.headerFields[index].__points[1]
+        local rowPoint = panel.rows[1][column.key].__points and panel.rows[1][column.key].__points[1]
+        if
+            not headerPoint
+            or not rowPoint
+            or headerPoint.relativeTo ~= panel.frame
+            or rowPoint.relativeTo ~= panel.frame
+            or headerPoint.relativePoint ~= "TOPLEFT"
+            or rowPoint.relativePoint ~= "TOPLEFT"
+            or math.abs((headerPoint.x or 0) - (rowPoint.x or 0)) > 0.01
+            or math.abs(panel.headerFields[index]:GetWidth() - panel.rows[1][column.key]:GetWidth()) > 0.01
+        then
+            aligned = false
+            break
+        end
+    end
+    check("history headers align with row columns", aligned)
+
+    local firstRowPoint = panel.rows[1].age.__points[1]
+    check(
+        "history row text anchors from panel top",
+        firstRowPoint.relativeTo == panel.frame
+            and firstRowPoint.relativePoint == "TOPLEFT"
+            and firstRowPoint.point == "LEFT"
+            and firstRowPoint.y < 0,
+        tostring(firstRowPoint.relativePoint) .. " " .. tostring(firstRowPoint.y)
+    )
+    check(
+        "history chart labels stay inside panel",
+        panel.chartLabelLeft + panel.chartLabelWidth <= panel.frame:GetWidth() - ns.Fonts:Scale(12) + 0.01,
+        tostring(panel.chartLabelLeft + panel.chartLabelWidth) .. "/" .. tostring(panel.frame:GetWidth())
+    )
+
+    ns.UI:SetTextScale(130)
+    UIParent.__width = 760
+    UIParent.__height = 520
+    panel:Layout()
+    panel:Render()
+    check(
+        "history panel clamps to small parent",
+        panel.frame:GetWidth() <= 760 - ns.Fonts:Scale(20) + 0.01
+            and panel.frame:GetHeight() <= 520 - ns.Fonts:Scale(20) + 0.01,
+        tostring(panel.frame:GetWidth()) .. "x" .. tostring(panel.frame:GetHeight())
+    )
+    check(
+        "history panel reduces visible rows when height-clamped",
+        panel.visibleRows >= 1 and panel.visibleRows < 10,
+        panel.visibleRows
+    )
+    check(
+        "history visible rows fit above footer",
+        ns.Fonts:Scale(228) + panel.visibleRows * ns.Fonts:Scale(18) <= panel.frame:GetHeight() - ns.Fonts:Scale(34) + 0.01,
+        tostring(panel.visibleRows) .. "/" .. tostring(panel.frame:GetHeight())
+    )
+    check(
+        "history hides rows beyond visible count",
+        panel.rows[panel.visibleRows].age:IsShown() and not panel.rows[panel.visibleRows + 1].age:IsShown(),
+        tostring(panel.visibleRows)
+    )
+    panel:Key("G")
+    check(
+        "history scroll clamps to visible rows",
+        panel.scroll == #samples - panel.visibleRows,
+        tostring(panel.scroll)
+    )
+    check(
+        "history chart labels stay inside narrow panel",
+        panel.chartLabelLeft + panel.chartLabelWidth <= panel.frame:GetWidth() - ns.Fonts:Scale(12) + 0.01,
+        tostring(panel.chartLabelLeft + panel.chartLabelWidth) .. "/" .. tostring(panel.frame:GetWidth())
+    )
+
+    panel:Key("Esc")
+    UIParent.__width = oldWidth
+    UIParent.__height = oldHeight
+    ns.UI:SetTextScale(100)
+end
 
 io.write("smoke_ui: ", count, " checks passed\n")

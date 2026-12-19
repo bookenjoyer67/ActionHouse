@@ -9,7 +9,19 @@ local ROW_HEIGHT = 18
 local MAX_ROWS = 120
 local GAP = 4
 local ICON_SIZE = 16
-local NAME_INDENT = ICON_SIZE + GAP
+local EDGE_WIDTH = 3
+
+local function S(value)
+    return ns.Fonts:Scale(value)
+end
+
+local function rowHeight()
+    return S(ROW_HEIGHT)
+end
+
+local function nameIndent()
+    return S(ICON_SIZE) + S(GAP)
+end
 
 local COLUMNS = {
     buy = {
@@ -17,7 +29,7 @@ local COLUMNS = {
         { key = "name", label = "ITEM", width = 0.36, align = "LEFT" },
         { key = "level", label = "LVL", width = 0.06, align = "RIGHT" },
         { key = "qty", label = "QTY", width = 0.08, align = "RIGHT" },
-        { key = "price", label = "UNIT / BID", width = 0.15, align = "RIGHT" },
+        { key = "price", label = "BID", width = 0.15, align = "RIGHT" },
         { key = "buyout", label = "BUYOUT", width = 0.20, align = "RIGHT" },
         { key = "time", label = "TIME", width = 0.10, align = "RIGHT" },
     },
@@ -111,6 +123,28 @@ local function moneyText(value)
     return ns.Money.FormatShort(number)
 end
 
+local function isCommodityRow(row)
+    return row ~= nil and (row.kind == "commodity" or row.view == "commodity")
+end
+
+local function usesBuyoutColumn(row)
+    return isCommodityRow(row) or (row ~= nil and row.view == "browse")
+end
+
+local function commodityPrice(row)
+    if not row then
+        return nil
+    end
+    local values = { row.price, row.unitPrice, row.buyout }
+    for index = 1, 3 do
+        local number = tonumber(values[index])
+        if number and number > 0 then
+            return number
+        end
+    end
+    return nil
+end
+
 local function blendColor(red, green, blue, overlay)
     local alpha = overlay[4] or 1
     local inverse = 1 - alpha
@@ -139,11 +173,14 @@ local function cellText(key, row, slot)
     elseif key == "qty" then
         return tostring(row.qty or row.quantity or "")
     elseif key == "price" then
-        if row.kind == "commodity" then
-            return moneyText(row.price or row.unitPrice)
+        if usesBuyoutColumn(row) then
+            return ""
         end
         return moneyText(row.bid or row.price)
     elseif key == "buyout" then
+        if usesBuyoutColumn(row) then
+            return moneyText(commodityPrice(row))
+        end
         return moneyText(row.buyout)
     elseif key == "time" then
         return tostring(row.time or "")
@@ -208,19 +245,20 @@ end
 
 function List.CreateHeader(parent, spec)
     local header = CreateFrame("Frame", nil, parent)
-    header:SetHeight(ROW_HEIGHT)
+    header:SetHeight(rowHeight())
     header.texts = {}
     header.spec = spec
 
     local width = math.max(1, header:GetWidth())
     local x = 0
     for index, column in ipairs(spec) do
-        local text = header:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        local text = ns.Fonts:Create(header, "ARTWORK", "GameFontNormalSmall")
         local cellWidth = width * column.width
-        local indent = column.key == "name" and NAME_INDENT or 0
-        text:SetPoint("TOPLEFT", header, "TOPLEFT", x + 6 + indent, 0)
-        text:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", x + 6 + indent, 0)
-        text:SetWidth(math.max(8, cellWidth - GAP - indent))
+        local indent = column.key == "name" and nameIndent() or 0
+        local pad = S(6)
+        text:SetPoint("TOPLEFT", header, "TOPLEFT", x + pad + indent, 0)
+        text:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", x + pad + indent, 0)
+        text:SetWidth(math.max(S(8), cellWidth - S(GAP) - indent))
         text:SetJustifyH(column.align or "LEFT")
         text:SetJustifyV("MIDDLE")
         text:SetWordWrap(false)
@@ -231,16 +269,18 @@ function List.CreateHeader(parent, spec)
     end
 
     header.Layout = function(self)
+        self:SetHeight(rowHeight())
         local total = math.max(1, self:GetWidth())
         local offset = 0
+        local pad = S(6)
         for index, column in ipairs(self.spec) do
             local text = self.texts[index]
             local cellWidth = total * column.width
-            local indent = column.key == "name" and NAME_INDENT or 0
+            local indent = column.key == "name" and nameIndent() or 0
             text:ClearAllPoints()
-            text:SetPoint("TOPLEFT", self, "TOPLEFT", offset + 6 + indent, 0)
-            text:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", offset + 6 + indent, 0)
-            text:SetWidth(math.max(8, cellWidth - GAP - indent))
+            text:SetPoint("TOPLEFT", self, "TOPLEFT", offset + pad + indent, 0)
+            text:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", offset + pad + indent, 0)
+            text:SetWidth(math.max(S(8), cellWidth - S(GAP) - indent))
             offset = offset + cellWidth
         end
     end
@@ -286,41 +326,52 @@ end
 function List:LayoutRow(row)
     local total = math.max(1, self.frame:GetWidth())
     local offset = 0
+    local pad = S(6)
+    local height = rowHeight()
     for index, column in ipairs(self.columns) do
         local text = row.texts[index]
         if not text then
-            text = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+            text = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
             row.texts[index] = text
         end
         local cellWidth = total * column.width
-        local indent = column.key == "name" and NAME_INDENT or 0
+        local indent = column.key == "name" and nameIndent() or 0
         text:ClearAllPoints()
-        text:SetPoint("TOPLEFT", row, "TOPLEFT", 6 + offset + indent, 0)
-        text:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 6 + offset + indent, 0)
-        text:SetWidth(math.max(8, cellWidth - GAP - indent))
+        text:SetPoint("TOPLEFT", row, "TOPLEFT", pad + offset + indent, 0)
+        text:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", pad + offset + indent, 0)
+        text:SetWidth(math.max(S(8), cellWidth - S(GAP) - indent))
         text:SetJustifyH(column.align or "LEFT")
         text:SetJustifyV("MIDDLE")
         text:SetWordWrap(false)
         text:Show()
         if column.key == "name" and row.icon then
             row.icon:ClearAllPoints()
-            row.icon:SetPoint("LEFT", row, "LEFT", 6 + offset, 0)
+            row.icon:SetPoint("LEFT", row, "LEFT", pad + offset, 0)
+            row.icon:SetSize(S(ICON_SIZE), S(ICON_SIZE))
         end
         offset = offset + cellWidth
     end
     for index = #self.columns + 1, #row.texts do
         row.texts[index]:Hide()
     end
-    row:SetHeight(ROW_HEIGHT)
+    row:SetHeight(height)
     row:ClearAllPoints()
-    row:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 0, -((row.index - 1) * ROW_HEIGHT))
-    row:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", 0, -((row.index - 1) * ROW_HEIGHT))
+    row:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 0, -((row.index - 1) * height))
+    row:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", 0, -((row.index - 1) * height))
+end
+
+function List:LayoutForTextScale()
+    self.layoutWidth = 0
+    self.layoutScale = nil
+    for _, row in ipairs(self.rowFrames) do
+        self:LayoutRow(row)
+    end
 end
 
 function List:CreateRow(index)
     local row = CreateFrame("Frame", nil, self.frame)
     row.index = index
-    row:SetHeight(ROW_HEIGHT)
+    row:SetHeight(rowHeight())
     row:EnableMouse(true)
 
     row.bg = row:CreateTexture(nil, "BACKGROUND")
@@ -329,14 +380,14 @@ function List:CreateRow(index)
     row.visualBar = row:CreateTexture(nil, "BORDER")
     row.visualBar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
     row.visualBar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
-    row.visualBar:SetWidth(3)
+    row.visualBar:SetWidth(S(EDGE_WIDTH))
     row.visualBar:SetColorTexture(COLORS.visualBar[1], COLORS.visualBar[2], COLORS.visualBar[3], COLORS.visualBar[4])
     row.visualBar:Hide()
 
     row.cursorBar = row:CreateTexture(nil, "BORDER")
     row.cursorBar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
     row.cursorBar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
-    row.cursorBar:SetWidth(3)
+    row.cursorBar:SetWidth(S(EDGE_WIDTH))
     row.cursorBar:SetColorTexture(COLORS.cursorBar[1], COLORS.cursorBar[2], COLORS.cursorBar[3], COLORS.cursorBar[4])
     row.cursorBar:Hide()
 
@@ -365,12 +416,12 @@ function List:CreateRow(index)
     row.cursorBottom:Hide()
 
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(ICON_SIZE, ICON_SIZE)
+    row.icon:SetSize(S(ICON_SIZE), S(ICON_SIZE))
     row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     row.icon:Hide()
 
     row.nameBox = CreateFrame("Frame", nil, row)
-    row.nameBox:SetSize(80, 16)
+    row.nameBox:SetSize(S(80), S(16))
     row.nameBox.bg = row.nameBox:CreateTexture(nil, "BACKGROUND")
     row.nameBox.bg:SetAllPoints()
     row.nameBox.bg:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.04)
@@ -396,7 +447,7 @@ function List:CreateRow(index)
 
     row.texts = {}
     for columnIndex = 1, #self.columns do
-        row.texts[columnIndex] = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        row.texts[columnIndex] = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
     end
 
     row:SetScript("OnMouseDown", function(_, button)
@@ -454,21 +505,24 @@ end
 
 function List:GetRowsVisible()
     local height = self.frame:GetHeight()
-    return math.max(1, math.floor(height / ROW_HEIGHT))
+    return math.max(1, math.floor(height / rowHeight()))
 end
 
 function List:Refresh()
     local width = math.max(1, self:GetWidth())
     local height = math.max(1, self:GetHeight())
+    local scale = ns.Fonts:GetScale()
+    local heightPerRow = rowHeight()
 
-    if width ~= self.layoutWidth then
+    if width ~= self.layoutWidth or scale ~= self.layoutScale then
         self.layoutWidth = width
+        self.layoutScale = scale
         for _, row in ipairs(self.rowFrames) do
             self:LayoutRow(row)
         end
     end
 
-    local visible = math.max(1, math.floor(height / ROW_HEIGHT))
+    local visible = math.max(1, math.floor(height / heightPerRow))
     self:EnsureRows(visible)
 
     self.state:EnsureVisible(visible, ns.db and ns.db.scrolloff or 3)
@@ -572,8 +626,8 @@ function List:Refresh()
                         textWidth = 80
                     end
                     row.nameBox:ClearAllPoints()
-                    row.nameBox:SetPoint("LEFT", nameText, "LEFT", -4, 0)
-                    row.nameBox:SetSize(math.max(16, math.floor(textWidth + 10)), 15)
+                    row.nameBox:SetPoint("LEFT", nameText, "LEFT", -S(4), 0)
+                    row.nameBox:SetSize(math.max(S(16), textWidth + S(10)), S(15))
                     row.nameBox.bg:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.04)
                     for _, edge in ipairs(row.nameBox.edges or {}) do
                         edge:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.35)

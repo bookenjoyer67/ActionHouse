@@ -9,6 +9,10 @@ local COLORS = ns.Theme:Current()
 local ROW_HEIGHT = 24
 local MAX_ROWS = 10
 
+local function S(value)
+    return ns.Fonts:Scale(value)
+end
+
 local function paletteColor(palette, slot)
     local quality = slot:match("^quality([0-7])$")
     if quality then
@@ -36,7 +40,7 @@ function ThemePicker:New(parent)
     self.borderTop:SetHeight(1)
     self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
 
-    self.title = self.frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    self.title = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormalLarge")
     self.title:SetPoint("TOPLEFT", 16, -14)
     self.title:SetText("Theme")
     self.title:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
@@ -66,12 +70,12 @@ function ThemePicker:New(parent)
         row.bar:SetColorTexture(COLORS.cursorBar[1], COLORS.cursorBar[2], COLORS.cursorBar[3], COLORS.cursorBar[4])
         row.bar:Hide()
 
-        row.marker = row:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
+        row.marker = ns.Fonts:Create(row, "ARTWORK", "ChatFontNormal")
         row.marker:SetPoint("LEFT", 10, 0)
         row.marker:SetWidth(16)
         row.marker:SetJustifyH("LEFT")
 
-        row.name = row:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
+        row.name = ns.Fonts:Create(row, "ARTWORK", "ChatFontNormal")
         row.name:SetPoint("LEFT", row.marker, "RIGHT", 4, 0)
         row.name:SetWidth(330)
         row.name:SetJustifyH("LEFT")
@@ -109,7 +113,7 @@ function ThemePicker:New(parent)
         self.rows[index] = row
     end
 
-    self.footer = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.footer:SetPoint("BOTTOMLEFT", 16, 14)
     self.footer:SetText("j/k switch   c new   e edit   Del delete   Esc close")
     self.footer:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
@@ -119,7 +123,48 @@ function ThemePicker:New(parent)
     self.names = {}
     self.editorSlots = {}
     self.editorSelected = 1
+    self:Layout()
     return self
+end
+
+function ThemePicker:Layout()
+    if not self.frame then
+        return
+    end
+    local parent = self.frame:GetParent()
+    local parentWidth = parent and parent.GetWidth and parent:GetWidth() or 0
+    local width = S(540)
+    if parentWidth and parentWidth > 0 then
+        width = math.min(width, math.max(S(340), parentWidth - S(20)))
+    end
+    self.frame:SetSize(width, S(390))
+    self.title:ClearAllPoints()
+    self.title:SetPoint("TOPLEFT", S(16), -S(14))
+    local rowHeight = S(ROW_HEIGHT)
+    local rowStart = S(48)
+    local markerWidth = S(16)
+    local nameWidth = math.max(S(120), width - S(32) - S(150))
+    for index, row in ipairs(self.rows) do
+        local y = -(rowStart + (index - 1) * rowHeight)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", S(16), y)
+        row:SetPoint("TOPRIGHT", -S(16), y)
+        row:SetHeight(rowHeight - S(2))
+        row.bar:SetWidth(S(3))
+        row.marker:ClearAllPoints()
+        row.marker:SetPoint("LEFT", S(10), 0)
+        row.marker:SetWidth(markerWidth)
+        row.name:ClearAllPoints()
+        row.name:SetPoint("LEFT", row.marker, "RIGHT", S(4), 0)
+        row.name:SetWidth(nameWidth)
+        for swatchIndex, swatch in ipairs(row.swatches) do
+            swatch:SetSize(S(16), S(14))
+            swatch:ClearAllPoints()
+            swatch:SetPoint("RIGHT", row, "RIGHT", -((5 - swatchIndex) * S(20)), 0)
+        end
+    end
+    self.footer:ClearAllPoints()
+    self.footer:SetPoint("BOTTOMLEFT", S(16), S(14))
 end
 
 function ThemePicker:IsShown()
@@ -276,6 +321,7 @@ function ThemePicker:Show()
             break
         end
     end
+    self:Layout()
     self:Render()
     self.frame:Show()
     if ns.UI then
@@ -349,6 +395,9 @@ function ThemePicker:Apply()
         ns.UI:PlayThemeGag(themeName)
     end
     self:Hide()
+    if ns.Tutorial and themeName then
+        ns.Tutorial:Notify("theme_applied", { theme = themeName })
+    end
 end
 
 function ThemePicker:OpenEditor(themeName)

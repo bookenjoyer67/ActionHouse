@@ -15,6 +15,10 @@ local PROGRESS_PANEL_TOP = -216
 local PROGRESS_PANEL_HEIGHT = 116
 local DEFAULT_FOOTER = "j/k select   i/e edit   +/- adjust   Enter/p post   Esc back"
 local COLORS = ns.Theme:Current()
+
+local function S(value)
+    return ns.Fonts:Scale(value)
+end
 local STATUS_COLORS = {
     pending = COLORS.dim,
     posting = COLORS.gold,
@@ -44,12 +48,12 @@ function SellForm:New(parent)
     self.borderTop:SetHeight(1)
     self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
 
-    self.title = self.frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    self.title = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormalLarge")
     self.title:SetPoint("TOPLEFT", 16, -14)
     self.title:SetText("Post auction")
     self.title:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
 
-    self.itemLine = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    self.itemLine = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlight")
     self.itemLine:SetPoint("TOPLEFT", 16, -42)
     self.itemLine:SetPoint("TOPRIGHT", -16, -42)
     self.itemLine:SetJustifyH("LEFT")
@@ -58,7 +62,7 @@ function SellForm:New(parent)
 
     self.fields = {}
     for index = 1, MAX_FIELDS do
-        local line = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
+        local line = ns.Fonts:Create(self.frame, "ARTWORK", "ChatFontNormal")
         line:SetPoint("TOPLEFT", 22, -70 - ((index - 1) * FIELD_LINE_HEIGHT))
         line:SetPoint("TOPRIGHT", -22, -70 - ((index - 1) * FIELD_LINE_HEIGHT))
         line:SetHeight(FIELD_LINE_HEIGHT)
@@ -67,7 +71,7 @@ function SellForm:New(parent)
         self.fields[index] = line
     end
 
-    self.summary = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.summary = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.summary:SetPoint("TOPLEFT", 22, -70 - (MAX_FIELDS * FIELD_LINE_HEIGHT) - 4)
     self.summary:SetPoint("TOPRIGHT", -22, -70 - (MAX_FIELDS * FIELD_LINE_HEIGHT) - 4)
     self.summary:SetJustifyH("LEFT")
@@ -79,7 +83,7 @@ function SellForm:New(parent)
     self.progress:SetHeight(PROGRESS_PANEL_HEIGHT)
     self.progress:Hide()
 
-    self.progressTitle = self.progress:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.progressTitle = ns.Fonts:Create(self.progress, "ARTWORK", "GameFontHighlightSmall")
     self.progressTitle:SetPoint("TOPLEFT", 0, 0)
     self.progressTitle:SetPoint("TOPRIGHT", 0, 0)
     self.progressTitle:SetJustifyH("LEFT")
@@ -106,7 +110,7 @@ function SellForm:New(parent)
         row:SetPoint("TOPRIGHT", self.progress, "TOPRIGHT", 0, offset)
         row:SetHeight(14)
 
-        row.text = row:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
+        row.text = ns.Fonts:Create(row, "ARTWORK", "ChatFontNormal")
         row.text:SetPoint("LEFT", 0, 0)
         row.text:SetWidth(330)
         row.text:SetJustifyH("LEFT")
@@ -130,7 +134,7 @@ function SellForm:New(parent)
         self.progressRows[index] = row
     end
 
-    self.footer = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.footer:SetPoint("BOTTOMLEFT", 16, 14)
     self.footer:SetText(DEFAULT_FOOTER)
     self.footer:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
@@ -139,8 +143,78 @@ function SellForm:New(parent)
     self.frame:SetScript("OnUpdate", function(_, elapsed)
         self:OnUpdate(elapsed)
     end)
-
+    self:Layout()
     return self
+end
+
+function SellForm:Layout()
+    if not self.frame then
+        return
+    end
+    local parent = self.frame:GetParent()
+    local parentWidth = parent and parent.GetWidth and parent:GetWidth() or 0
+    local parentHeight = parent and parent.GetHeight and parent:GetHeight() or 0
+    local width = S(620)
+    local height = S(380)
+    if parentWidth and parentWidth > 0 then
+        width = math.min(width, math.max(S(360), parentWidth - S(20)))
+    end
+    if parentHeight and parentHeight > 0 then
+        height = math.min(height, math.max(S(260), parentHeight - S(20)))
+    end
+    self.frame:SetSize(width, height)
+
+    local side = S(22)
+    local innerWidth = math.max(1, width - side * 2)
+    local barWidth = math.max(S(80), math.min(S(PROGRESS_BAR_WIDTH), innerWidth * 0.35))
+    self.progressBarWidth = barWidth
+    local rowTextWidth = math.max(S(120), innerWidth - barWidth - S(8))
+
+    self.title:ClearAllPoints()
+    self.title:SetPoint("TOPLEFT", S(16), -S(14))
+    self.itemLine:ClearAllPoints()
+    self.itemLine:SetPoint("TOPLEFT", S(16), -S(42))
+    self.itemLine:SetPoint("TOPRIGHT", -S(16), -S(42))
+
+    local fieldLineHeight = S(FIELD_LINE_HEIGHT)
+    local fieldsTop = S(70)
+    for index, line in ipairs(self.fields) do
+        local y = -(fieldsTop + (index - 1) * fieldLineHeight)
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", side, y)
+        line:SetPoint("TOPRIGHT", -side, y)
+        line:SetHeight(fieldLineHeight)
+    end
+    local summaryY = -(fieldsTop + (MAX_FIELDS * fieldLineHeight) + S(4))
+    self.summary:ClearAllPoints()
+    self.summary:SetPoint("TOPLEFT", side, summaryY)
+    self.summary:SetPoint("TOPRIGHT", -side, summaryY)
+
+    self.progress:ClearAllPoints()
+    self.progress:SetPoint("TOPLEFT", side, -S(216))
+    self.progress:SetPoint("TOPRIGHT", -side, -S(216))
+    self.progress:SetHeight(S(PROGRESS_PANEL_HEIGHT))
+    self.progressTitle:ClearAllPoints()
+    self.progressTitle:SetPoint("TOPLEFT", 0, 0)
+    self.progressTitle:SetPoint("TOPRIGHT", 0, 0)
+    self.progressBar:ClearAllPoints()
+    self.progressBar:SetPoint("TOPLEFT", 0, -S(13))
+    self.progressBar:SetPoint("TOPRIGHT", 0, -S(13))
+    self.progressBar:SetHeight(S(6))
+    for index, row in ipairs(self.progressRows) do
+        local offset = -(S(-PROGRESS_ROW_START) + (index - 1) * S(PROGRESS_ROW_HEIGHT))
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", self.progress, "TOPLEFT", 0, offset)
+        row:SetPoint("TOPRIGHT", self.progress, "TOPRIGHT", 0, offset)
+        row:SetHeight(S(15))
+        row.text:ClearAllPoints()
+        row.text:SetPoint("LEFT", 0, 0)
+        row.text:SetWidth(rowTextWidth)
+        row.bar:SetSize(barWidth, S(10))
+        row.barFill:SetWidth(barWidth)
+    end
+    self.footer:ClearAllPoints()
+    self.footer:SetPoint("BOTTOMLEFT", S(16), S(14))
 end
 
 function SellForm:IsShown()
@@ -157,6 +231,7 @@ function SellForm:Show(form)
     end
     self.form = form
     self.progressPhase = 0
+    self:Layout()
     self:Render()
     self.frame:Show()
     if ns.UI then
@@ -240,7 +315,8 @@ function SellForm:OnUpdate(elapsed)
     self.progressPhase = ((self.progressPhase or 0) + (elapsed or 0)) % 1
     local fraction = self:PulseFraction()
     if self.activeProgressRow then
-        local width = math.max(1, math.floor(PROGRESS_BAR_WIDTH * fraction))
+        local barWidth = self.progressBarWidth or S(PROGRESS_BAR_WIDTH)
+        local width = math.max(1, math.floor(barWidth * fraction))
         self.activeProgressRow.barFill:Show()
         self.activeProgressRow.barFill:SetWidth(width)
     end
@@ -376,7 +452,8 @@ function SellForm:UpdateProgress()
                 row.barFill:Hide()
             else
                 row.barFill:Show()
-                row.barFill:SetWidth(math.max(1, math.floor(PROGRESS_BAR_WIDTH * fraction)))
+                local barWidth = self.progressBarWidth or S(PROGRESS_BAR_WIDTH)
+                row.barFill:SetWidth(math.max(1, math.floor(barWidth * fraction)))
             end
             row.barFill:SetColorTexture(color[1], color[2], color[3], 1)
             row:Show()

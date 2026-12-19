@@ -5,7 +5,7 @@ Help.__index = Help
 ns.UI = ns.UI or {}
 ns.UI.Help = Help
 
-local VISIBLE_LINES = 24
+local MAX_LINES = 32
 local LINE_HEIGHT = 16
 local COLORS = ns.Theme:Current()
 
@@ -35,7 +35,8 @@ local LINES = {
     "  n N             next / previous match",
     "  * #             search the selected item name",
     "  m               load more Buy results",
-    "  Backspace -     back; Esc closes the Sell form",
+    "  Backspace       back; Esc closes the Sell form",
+    "  + -             text size (80-130%, default 100%, saved)",
     "",
     "LIVE BUY",
     "  /               server search; Enter submits",
@@ -52,7 +53,7 @@ local LINES = {
     "  :buy 20         buy 20 of a commodity directly",
     "  :bid 5g         place a custom bid",
     "  m               request more results",
-    "  Backspace -     return from item detail",
+    "  Backspace       return from item detail",
     "  r R             re-run the current buying query",
     "  :b / :blizzard  hide ActionHouse and show Blizzard's AH",
     "",
@@ -90,6 +91,7 @@ local LINES = {
     "  Scan from /cu first; ActionHouse does not run scans.",
     "",
     "COMMANDS",
+    "  :tutorial [start [lesson]|stop|reset|status]  account-wide hands-on tour",
     "  :help  :demo [buy|sell|owned|bids]  :probe [live]",
     "  :probedump  :keytest  :toggle  :focus  :b / :blizzard  :q",
     "  :status  :mem [mark|gc]  :update [on|off]  :back  :refresh  :live  :more",
@@ -98,7 +100,8 @@ local LINES = {
     "  :sort <field> [asc|desc]  :set <key>=<value>",
     "  :buy [qty]  :bid [money]  :raise [money]",
     "  :post  :price  :cancel  :messages  :version  :favorites",
-    "  :set buyqty=on|off  :set gags=on|off  :theme [name] (no name opens picker)",
+    "  :set buyqty=on|off  :set gags=on|off  :set text=80-130",
+    "  :theme [name] (no name opens picker)",
     "  :theme create <name> [from <base>]  :theme set <name> <slot> <#hex>",
     "  :theme delete <name>  :theme slots",
     "  themes: midnight, parchment, highcontrast, nord, espresso,",
@@ -136,19 +139,19 @@ function Help:New(parent)
     self.bg:SetAllPoints()
     self.bg:SetColorTexture(COLORS.panelBg[1], COLORS.panelBg[2], COLORS.panelBg[3], COLORS.panelBg[4])
 
-    self.title = self.frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    self.title = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormalLarge")
     self.title:SetPoint("TOPLEFT", 14, -12)
     self.title:SetText("ActionHouse Help")
     self.title:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
 
-    self.close = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.close = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.close:SetPoint("TOPRIGHT", -14, -14)
     self.close:SetText("q / Esc closes")
     self.close:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
 
     self.lines = {}
-    for index = 1, VISIBLE_LINES do
-        local line = self.frame:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
+    for index = 1, MAX_LINES do
+        local line = ns.Fonts:Create(self.frame, "ARTWORK", "ChatFontNormal")
         line:SetPoint("TOPLEFT", 16, -40 - ((index - 1) * LINE_HEIGHT))
         line:SetPoint("TOPRIGHT", -16, -40 - ((index - 1) * LINE_HEIGHT))
         line:SetHeight(LINE_HEIGHT)
@@ -159,11 +162,31 @@ function Help:New(parent)
         self.lines[index] = line
     end
 
-    self.footer = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.footer:SetPoint("BOTTOMLEFT", 16, 10)
     self.footer:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
 
+    self.tourButton = CreateFrame("Button", nil, self.frame)
+    self.tourButton:SetSize(132, 22)
+    self.tourButton:SetPoint("BOTTOMRIGHT", -16, 34)
+    self.tourButton:EnableMouse(true)
+    self.tourButton.bg = self.tourButton:CreateTexture(nil, "BACKGROUND")
+    self.tourButton.bg:SetAllPoints()
+    self.tourButton.bg:SetColorTexture(COLORS.tabActiveBg[1], COLORS.tabActiveBg[2], COLORS.tabActiveBg[3], 0.9)
+    self.tourButton.label = ns.Fonts:Create(self.tourButton, "ARTWORK", "GameFontNormalSmall")
+    self.tourButton.label:SetAllPoints()
+    self.tourButton.label:SetJustifyH("CENTER")
+    self.tourButton.label:SetText("Take the tour")
+    self.tourButton:SetScript("OnClick", function()
+        self:Hide()
+        if ns.Tutorial then
+            ns.Tutorial:OpenHub()
+        end
+    end)
+
     self.scroll = 1
+    self.visibleLines = MAX_LINES
+    self:Layout()
     return self
 end
 
@@ -171,8 +194,46 @@ function Help:IsShown()
     return self.frame and self.frame:IsShown()
 end
 
+function Help:Layout()
+    if not self.frame then
+        return
+    end
+    local scale = function(value)
+        return ns.Fonts:Scale(value)
+    end
+    local lineHeight = scale(LINE_HEIGHT)
+    local top = scale(40)
+    local bottomReserve = scale(56)
+    local height = self.frame:GetHeight() or 0
+    local availableLines = 24
+    if height and height > 0 then
+        availableLines = math.floor((height - top - bottomReserve) / lineHeight)
+    end
+    self.visibleLines = math.max(1, math.min(MAX_LINES, availableLines))
+
+    self.title:ClearAllPoints()
+    self.title:SetPoint("TOPLEFT", scale(14), -scale(12))
+    self.close:ClearAllPoints()
+    self.close:SetPoint("TOPRIGHT", -scale(14), -scale(14))
+    for index, line in ipairs(self.lines) do
+        local y = -(top + (index - 1) * lineHeight)
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", scale(16), y)
+        line:SetPoint("TOPRIGHT", -scale(16), y)
+        line:SetHeight(lineHeight)
+    end
+    self.footer:ClearAllPoints()
+    self.footer:SetPoint("BOTTOMLEFT", scale(16), scale(10))
+    if self.tourButton then
+        self.tourButton:SetSize(scale(132), scale(22))
+        self.tourButton:ClearAllPoints()
+        self.tourButton:SetPoint("BOTTOMRIGHT", -scale(16), scale(34))
+    end
+end
+
 function Help:Render()
-    local maxScroll = math.max(1, #LINES - VISIBLE_LINES + 1)
+    local visible = self.visibleLines or MAX_LINES
+    local maxScroll = math.max(1, #LINES - visible + 1)
     if self.scroll > maxScroll then
         self.scroll = maxScroll
     end
@@ -180,16 +241,22 @@ function Help:Render()
         self.scroll = 1
     end
 
-    for index = 1, VISIBLE_LINES do
-        local text = LINES[self.scroll + index - 1] or ""
+    for index = 1, MAX_LINES do
         local line = self.lines[index]
-        line:SetText(text)
-        if text:match("^%u") and not text:match("^ActionHouse") then
-            line:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
-        elseif text:match("^%s%s") then
-            line:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3])
+        if index <= visible then
+            local text = LINES[self.scroll + index - 1] or ""
+            line:SetText(text)
+            if text:match("^%u") and not text:match("^ActionHouse") then
+                line:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
+            elseif text:match("^%s%s") then
+                line:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3])
+            else
+                line:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
+            end
+            line:Show()
         else
-            line:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
+            line:SetText("")
+            line:Hide()
         end
     end
 
@@ -204,6 +271,10 @@ function Help:ApplyTheme()
     self.title:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
     self.close:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
     self.footer:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
+    if self.tourButton then
+        self.tourButton.bg:SetColorTexture(COLORS.tabActiveBg[1], COLORS.tabActiveBg[2], COLORS.tabActiveBg[3], 0.9)
+        self.tourButton.label:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
+    end
     if self.scroll then
         self:Render()
     end
@@ -211,12 +282,16 @@ end
 
 function Help:Show()
     self.scroll = 1
+    self:Layout()
     self:Render()
     self.frame:Show()
     if ns.UI then
         self.previousMode = ns.UI.state.mode
         ns.UI.state.mode = "HELP"
         ns.UI:UpdateStatus()
+    end
+    if ns.Tutorial then
+        ns.Tutorial:Notify("help_shown")
     end
 end
 
@@ -233,6 +308,9 @@ function Help:Hide()
         self.previousMode = nil
         ns.UI:UpdateStatus()
         ns.UI:FocusKeys()
+    end
+    if ns.Tutorial then
+        ns.Tutorial:Notify("help_closed")
     end
 end
 
@@ -256,7 +334,7 @@ function Help:Key(token)
         self.scroll = 1
         self:Render()
     elseif token == "G" then
-        self.scroll = math.max(1, #LINES - VISIBLE_LINES + 1)
+        self.scroll = math.max(1, #LINES - (self.visibleLines or MAX_LINES) + 1)
         self:Render()
     elseif token == ":" then
         self:Hide()

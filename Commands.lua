@@ -14,6 +14,74 @@ local COMMANDS = {
         end,
     },
     {
+        name = "tutorial",
+        aliases = { "tour" },
+        usage = "tutorial [start [lesson]|stop|reset|status]",
+        desc = "Open the account-wide interactive tutorial, or start/resume a lesson.",
+        complete = function()
+            local values = { "start", "stop", "reset", "status" }
+            if ns.Tutorial and ns.Tutorial.Lessons then
+                for _, lesson in ipairs(ns.Tutorial:Lessons()) do
+                    values[#values + 1] = "start " .. lesson.id
+                end
+            end
+            return values
+        end,
+        run = function(rest)
+            local sub, tail = tostring(rest or ""):match("^(%S+)%s*(.*)$")
+            sub = (sub or ""):lower()
+            tail = tostring(tail or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if sub == "" or sub == "open" or sub == "menu" then
+                ns.Tutorial:OpenHub()
+                return
+            elseif sub == "start" or sub == "resume" then
+                local id = tail ~= "" and tail:lower() or nil
+                if sub == "resume" then
+                    local position = ns.Tutorial:Position()
+                    if not id and position then
+                        id = position.lesson
+                    end
+                    local ok, err = ns.Tutorial:Start(id or "core", { resume = true })
+                    if not ok then
+                        ns.UI:SetMessage(err or "Could not resume the tutorial.", true)
+                    end
+                    return
+                end
+                local lesson = ns.Tutorial:GetLesson(id or "core")
+                if not lesson then
+                    ns.UI:SetMessage("Unknown tutorial lesson: " .. tostring(id or "core"), true)
+                    return
+                end
+                local ok, err = ns.Tutorial:Start(lesson.id, { resume = false })
+                if not ok then
+                    ns.UI:SetMessage(err or "Could not start the tutorial.", true)
+                end
+                return
+            elseif sub == "stop" then
+                if ns.Tutorial:IsActive() or ns.Tutorial:IsSessionOpen() then
+                    ns.Tutorial:Exit()
+                else
+                    ns.UI:SetMessage("No tutorial is running.")
+                end
+                return
+            elseif sub == "reset" then
+                if ns.Tutorial:IsActive() or ns.Tutorial:IsSessionOpen() then
+                    ns.Tutorial:Exit()
+                end
+                ns.Tutorial:Reset()
+                ns.UI:SetMessage("Tutorial progress reset for this account.")
+                return
+            elseif sub == "status" then
+                for _, line in ipairs(ns.Tutorial:StatusLines()) do
+                    ns:Print("tutorial: " .. line)
+                end
+                ns.UI:SetMessage("Tutorial status printed to chat.")
+                return
+            end
+            ns.UI:SetMessage("Usage: tutorial [start [lesson]|stop|reset|status]", true)
+        end,
+    },
+    {
         name = "demo",
         usage = "demo [buy|sell|owned|bids]",
         desc = "Show fixture data without touching the real auction house.",
@@ -409,9 +477,9 @@ local COMMANDS = {
     {
         name = "set",
         usage = "set <key>=<value>",
-        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, update, theme.",
+        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, update, theme, text.",
         complete = function()
-            return { "auto=", "confirm=", "scrolloff=", "buyqty=", "gags=", "update=", "theme=" }
+            return { "auto=", "confirm=", "scrolloff=", "buyqty=", "gags=", "update=", "theme=", "text=" }
         end,
         run = function(rest)
             local key, value = rest:match("^([%w_]+)%s*=%s*(.*)$")
@@ -497,6 +565,13 @@ local COMMANDS = {
                 end
                 ns.Theme:Set(value, true)
                 ns.UI:SetMessage("theme = " .. ns.Theme:Name())
+            elseif key == "text" or key == "textscale" then
+                local percent = tonumber(value)
+                if not percent or percent < ns.Fonts.MIN or percent > ns.Fonts.MAX then
+                    ns.UI:SetMessage("text must be 80-130.", true)
+                    return
+                end
+                ns.UI:SetTextScale(percent)
             else
                 ns.UI:SetMessage("Unknown setting: " .. key, true)
             end
@@ -886,5 +961,8 @@ function Commands:Run(text)
     local ok, err = pcall(command.run, rest)
     if not ok then
         ns.UI:SetMessage("Command error: " .. tostring(err), true)
+    end
+    if ns.Tutorial then
+        ns.Tutorial:Notify("command_ran", { command = word, rest = rest, ok = ok })
     end
 end

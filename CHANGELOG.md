@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.17
+
+- Fix the price history window layout: sample rows anchor inside the panel, headers align with row columns, chart labels stay within the window, and visible rows adapt to text size and short windows.
+- Make zero-result searches from any non-Buy tab switch to Buy and search the auction house for the same text.
+- Show commodity unit prices and Buy search-result prices in the Buyout column across Buy, Owned, and Bids, leaving the Bid column for item bids; rename the Buy price heading from `UNIT / BID` to `BID`.
+- Add an account-wide interactive tutorial that auto-plays every lesson in order on first use in safe demo mode. The first lesson covers navigation, search, buying, visual mode and batch buying, selling, owned auctions, bids, help and commands; the following lessons cover choosing and applying a theme through the `:theme` picker, favorites and price history, and settings and diagnostics. A larger Skip button advances past the current step, and a scrollable Contents button opens the table of contents for every lesson. Progress is stored per account in `ActionHouseDB`, resumes at the current step, and can be managed with `:tutorial [start [lesson]|stop|reset|status]` or the "Take the tour" button in help.
+
+## 0.8.16
+
+- Add adjustable UI text size (`+` / `-` or `:set text=80-130`, default 100%, saved across sessions) with layouts that resize alongside the text.
+- Open the live auction house to the Buy tab's favorites view by default; report when favorites are empty or unavailable.
+- Make a zero-result Sell search switch to Buy and search the auction house for the same text.
+- Offer to cancel your own commodity lots included in a visual bulk buy, then continue buying the remaining selected quantity from other sellers.
+- Remove obsolete search throttling, sell confirmation, feature-flag, and fallback throttle code, plus unused helpers and write-only saved state.
+
 ## 0.8.14
 
 - Add optional in-game update notices between ActionHouse users: clients quietly share their version over guild, party, or raid addon messages, and older clients print a one-time local CurseForge update reminder when they encounter a newer version. Disable with `:update off` or `:set update=off`; `:update` shows status.

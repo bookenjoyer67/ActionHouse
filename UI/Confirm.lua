@@ -26,12 +26,12 @@ function Confirm:New(parent)
     self.borderTop:SetHeight(1)
     self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
 
-    self.title = self.frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    self.title = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormalLarge")
     self.title:SetPoint("TOPLEFT", 16, -14)
     self.title:SetText("Confirm")
     self.title:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
 
-    self.text = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    self.text = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlight")
     self.text:SetPoint("TOPLEFT", 16, -44)
     self.text:SetPoint("TOPRIGHT", -16, -44)
     self.text:SetHeight(48)
@@ -40,11 +40,36 @@ function Confirm:New(parent)
     self.text:SetWordWrap(true)
     self.text:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3])
 
-    self.hint = self.frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.hint = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.hint:SetPoint("BOTTOMLEFT", 16, 14)
     self.hint:SetText("|cff7cfc00y|r confirm    |cffff6060n / Esc|r cancel")
     self.hint:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
+    self:Layout()
     return self
+end
+
+function Confirm:Layout()
+    if not self.frame then
+        return
+    end
+    local scale = function(value)
+        return ns.Fonts:Scale(value)
+    end
+    local parent = self.frame:GetParent()
+    local parentWidth = parent and parent.GetWidth and parent:GetWidth() or 0
+    local width = scale(460)
+    if parentWidth and parentWidth > 0 then
+        width = math.min(width, math.max(scale(300), parentWidth - scale(20)))
+    end
+    self.frame:SetSize(width, scale(130))
+    self.title:ClearAllPoints()
+    self.title:SetPoint("TOPLEFT", scale(16), -scale(14))
+    self.text:ClearAllPoints()
+    self.text:SetPoint("TOPLEFT", scale(16), -scale(44))
+    self.text:SetPoint("TOPRIGHT", -scale(16), -scale(44))
+    self.text:SetHeight(scale(48))
+    self.hint:ClearAllPoints()
+    self.hint:SetPoint("BOTTOMLEFT", scale(16), scale(14))
 end
 
 function Confirm:ApplyTheme()
@@ -62,10 +87,12 @@ function Confirm:IsShown()
     return self.frame and self.frame:IsShown()
 end
 
-function Confirm:Open(text, onYes, onNo, returnMode)
+function Confirm:Open(text, onYes, onNo, returnMode, meta)
     self.onYes = onYes
     self.onNo = onNo
     self.returnMode = returnMode or "NORMAL"
+    self.meta = type(meta) == "table" and meta or nil
+    self:Layout()
     self.text:SetText(text or "")
     self.frame:Show()
     if ns.UI then
@@ -81,6 +108,7 @@ function Confirm:Close()
     end
     self.onYes = nil
     self.onNo = nil
+    self.meta = nil
     local returnMode = self.returnMode or "NORMAL"
     self.returnMode = nil
     if ns.UI and ns.UI.state.mode == "CONFIRM" then
@@ -93,9 +121,11 @@ end
 function Confirm:Resolve(accepted)
     local callback = accepted and self.onYes or self.onNo
     local returnMode = self.returnMode or "NORMAL"
+    local meta = self.meta or {}
     self.frame:Hide()
     self.onYes = nil
     self.onNo = nil
+    self.meta = nil
     self.returnMode = nil
     if ns.UI and ns.UI.state.mode == "CONFIRM" then
         ns.UI.state.mode = returnMode
@@ -103,6 +133,15 @@ function Confirm:Resolve(accepted)
     end
     if callback then
         callback()
+    end
+    if ns.Tutorial then
+        ns.Tutorial:Notify("confirm_resolved", {
+            accepted = accepted == true,
+            action = meta.action,
+            visual = meta.visual == true,
+            lots = meta.lots,
+            source = meta.source,
+        })
     end
     if ns.UI then
         ns.UI:FocusKeys()

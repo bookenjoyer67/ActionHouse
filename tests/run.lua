@@ -26,6 +26,7 @@ loadModule("Util/Keys.lua")
 loadModule("State.lua")
 loadModule("History.lua")
 loadModule("Demo.lua")
+loadModule("Tutorial.lua")
 loadModule("Scan.lua")
 
 local Money = ns.Money
@@ -123,6 +124,19 @@ sorted.sort = { field = "name", asc = false }
 sorted:SetRows(fixtureRows(3), true)
 eq("sorted first", sorted.rows[1].name, "Item 003")
 eq("sorted last", sorted.rows[3].name, "Item 001")
+
+local buyoutSorted = State.New()
+buyoutSorted.sort = { field = "buyout", asc = true }
+buyoutSorted:SetRows({
+    { name = "Commodity", kind = "commodity", price = 1500, buyout = 50 },
+    { name = "Item", kind = "item", price = 100, buyout = 1000 },
+    { name = "Browse", kind = "item", view = "browse", price = 500 },
+    { name = "OwnedCommodity", kind = "commodity", price = 0, buyout = 200 },
+}, true)
+eq("buyout sort allows missing unit price", buyoutSorted.rows[1].name, "OwnedCommodity")
+eq("buyout sort uses min price for browse rows", buyoutSorted.rows[2].name, "Browse")
+eq("buyout sort keeps buyout for item rows", buyoutSorted.rows[3].name, "Item")
+eq("buyout sort uses unit price for commodity rows", buyoutSorted.rows[4].name, "Commodity")
 
 local filtered = State.New()
 filtered.search = "item 02"
@@ -432,6 +446,309 @@ incrementalFrame.doingFullScan = false
 registeredListener:ReceiveEvent("full_incremental_scan_complete")
 eq("scan late complete does not reopen session", Scan:GetSnapshot().running, false)
 eq("scan late complete keeps session id", Scan:GetSnapshot().session, externalSnapshot.session)
+
+do
+    local Tutorial = ns.Tutorial
+    local oldTutorialDB = ns.db.tutorial
+    local oldTheme = ns.Theme
+    local oldCharDB = ns.charDB
+    local fake = {
+        shown = true,
+        logs = {},
+        themeNames = {},
+        restoredOrigins = {},
+    }
+    function fake:CaptureTutorialOrigin()
+        return {
+            shown = self.shown,
+            live = false,
+            demo = true,
+            ahOpen = false,
+            tab = "buy",
+            search = "origin",
+            cursor = 2,
+        }
+    end
+    function fake:IsShown()
+        return self.shown == true
+    end
+    function fake:CanUse()
+        return true
+    end
+    function fake:EnterTutorialDemo(tab)
+        self.shown = true
+        self.enteredTab = tab
+        self.enteredCount = (self.enteredCount or 0) + 1
+        return true
+    end
+    function fake:ShowDemo(tab)
+        self.shown = true
+        self.demoTab = tab
+        self.enteredCount = (self.enteredCount or 0) + 1
+    end
+    function fake:Hide()
+        self.shown = false
+    end
+    function fake:RestoreTutorialOrigin(origin)
+        self.restoredOrigins[#self.restoredOrigins + 1] = origin
+        self.shown = origin.shown
+    end
+    function fake:ShowTutorialCoach(view)
+        self.coach = view
+    end
+    function fake:HideTutorialCoach()
+        self.coachHidden = true
+        self.coach = nil
+    end
+    function fake:ShowTutorialHub(view)
+        self.hub = view
+        self.hubHidden = false
+    end
+    function fake:HideTutorialHub()
+        self.hub = nil
+        self.hubHidden = true
+    end
+    function fake:HideTutorialAll()
+        self.coach = nil
+        self.hub = nil
+        self.hubHidden = true
+    end
+    function fake:SetTutorialInset() end
+    function fake:SetMessage(text)
+        self.message = text
+    end
+    function fake:FocusKeys() end
+
+    local themeCalls = {}
+    ns.Theme = {
+        Name = function()
+            return "origin-theme"
+        end,
+        Set = function(_, name, persist, preview)
+            themeCalls[#themeCalls + 1] = { name = name, persist = persist, preview = preview }
+            return true
+        end,
+    }
+    ns.charDB = { version = 1 }
+    ns.db.tutorial = nil
+    Tutorial.ui = fake
+    Tutorial.active = false
+    Tutorial.session = false
+    Tutorial.origin = nil
+    Tutorial.pendingOrigin = nil
+
+    local db = Tutorial:GetDB()
+    eq("tutorial defaults prompt unseen", db.promptSeen, false)
+    eq("tutorial defaults no completions", next(db.completed), nil)
+    check("tutorial prompt eligible", Tutorial:ShouldPrompt() == true)
+    check("tutorial first run auto-starts", Tutorial:PresentWelcome() == true)
+    eq("tutorial prompt marked seen when started", db.promptSeen, true)
+    eq("tutorial first run starts first lesson", fake.coach.lessonId, "core")
+    eq("tutorial first run starts at first step", fake.coach.stepId, "move")
+    check("tutorial first run has no hub gate", fake.hub == nil)
+    check("tutorial first run is active", Tutorial:IsActive() == true)
+    check("tutorial first run not prompted twice", Tutorial:ShouldPrompt() == false)
+    check("tutorial first run does not duplicate", Tutorial:PresentWelcome() == false)
+    eq("tutorial account data only", ns.charDB.tutorial, nil)
+    Tutorial:Exit()
+    eq("tutorial first run exit restores normal state", fake.shown, true)
+    eq("tutorial first run exit ends session", Tutorial:IsSessionOpen(), false)
+
+    -- A character change must not reset or duplicate progress.
+    ns.charDB = { version = 1 }
+    ns.db.tutorial = { version = 1, promptSeen = true, completed = {} }
+    fake.shown = true
+    local started, startErr = Tutorial:Start("core", { resume = false })
+    eq("tutorial core starts", started, true)
+    eq("tutorial start no error", startErr, nil)
+    eq("tutorial core enters demo buy", fake.enteredTab, "buy")
+    eq("tutorial core first step", fake.coach.stepId, "move")
+    eq("tutorial position saved on start", ns.db.tutorial.position.step, "move")
+    Tutorial:Notify("cursor_moved", { delta = -1 })
+    eq("tutorial wrong direction does not advance", fake.coach.stepId, "move")
+    Tutorial:Notify("cursor_moved", { delta = -1 })
+    check("tutorial hint after repeated misses", type(fake.coach.feedback) == "string" and fake.coach.feedback ~= "")
+    Tutorial:Notify("cursor_moved", { delta = 1 })
+    eq("tutorial movement advances", fake.coach.stepId, "search")
+    Tutorial:Notify("search_submitted", { text = "   ", tab = "buy" })
+    eq("tutorial empty search ignored", fake.coach.stepId, "search")
+    Tutorial:Notify("search_submitted", { text = "copper", tab = "buy" })
+    eq("tutorial search advances", fake.coach.stepId, "buy")
+    Tutorial:Notify("confirm_resolved", { accepted = false, action = "buy", source = "demo" })
+    eq("tutorial declined buy does not advance", fake.coach.stepId, "buy")
+    Tutorial:Notify("confirm_resolved", { accepted = true, action = "bid", source = "demo" })
+    eq("tutorial bid does not satisfy buy", fake.coach.stepId, "buy")
+    Tutorial:Notify("confirm_resolved", { accepted = true, action = "buy", source = "demo" })
+    eq("tutorial buy advances to visual mode in core", fake.coach.stepId, "visual_start")
+    Tutorial:Notify("visual_started")
+    eq("tutorial core visual starts", fake.coach.stepId, "visual_buy")
+    Tutorial:Notify("confirm_resolved", { accepted = true, action = "buy", visual = true, lots = 1, source = "demo" })
+    eq("tutorial core visual requires two lots", fake.coach.stepId, "visual_buy")
+    Tutorial:Notify("confirm_resolved", { accepted = true, action = "buy", visual = true, lots = 2, source = "demo" })
+    eq("tutorial core visual advances to sell", fake.coach.stepId, "sell")
+    Tutorial:Notify("confirm_resolved", { accepted = true, action = "post", source = "demo" })
+    eq("tutorial sell advances", fake.coach.stepId, "owned")
+    Tutorial:Notify("confirm_resolved", { accepted = true, action = "cancel", source = "demo" })
+    eq("tutorial accepted cancel does not satisfy decline", fake.coach.stepId, "owned")
+    Tutorial:Notify("confirm_resolved", { accepted = false, action = "cancel", source = "demo" })
+    eq("tutorial decline cancel advances", fake.coach.stepId, "bids")
+    Tutorial:Notify("tab_changed", { tab = "sell" })
+    eq("tutorial wrong tab ignored", fake.coach.stepId, "bids")
+    Tutorial:Notify("tab_changed", { tab = "bids" })
+    eq("tutorial bids tab advances", fake.coach.stepId, "help")
+    Tutorial:Notify("help_shown")
+    eq("tutorial opening help does not complete step", fake.coach.stepId, "help")
+    Tutorial:Notify("help_closed")
+    eq("tutorial closing help advances", fake.coach.stepId, "command")
+    Tutorial:Notify("command_ran", { command = "version", rest = "", ok = false })
+    eq("tutorial failed command ignored", fake.coach.stepId, "command")
+    Tutorial:Notify("command_ran", { command = "version", rest = "", ok = true })
+    check("tutorial first lesson complete", ns.db.tutorial.completed.core == true)
+    eq("tutorial next lesson starts automatically", fake.coach.lessonId, "themes")
+    eq("tutorial next lesson starts at its first step", fake.coach.stepId, "preview")
+    eq("tutorial autoplay saves next position", ns.db.tutorial.position.lesson, "themes")
+    eq("tutorial autoplay saved next step", ns.db.tutorial.position.step, "preview")
+    check("tutorial autoplay stays active", Tutorial:IsActive() == true)
+    check("tutorial no hub between lessons", fake.hub == nil)
+
+    local seenLessons = {}
+    local guard = 0
+    while Tutorial:IsActive() and guard < 50 do
+        local lessonId = Tutorial:CurrentLesson().id
+        seenLessons[lessonId] = true
+        Tutorial:Skip()
+        guard = guard + 1
+    end
+    check(
+        "tutorial skip reaches all remaining lessons",
+        seenLessons.themes and seenLessons.history and seenLessons.power
+    )
+    check("tutorial all lessons complete", Tutorial:AllCompleted() == true)
+    eq("tutorial final completion clears position", ns.db.tutorial.position, nil)
+    eq("tutorial final completion hub mode", fake.hub.mode, "complete")
+    eq("tutorial final completion title", fake.hub.title, "Tutorial complete")
+    eq("tutorial final primary replays tutorial", fake.hub.primaryLabel, "Replay tutorial")
+    eq("tutorial active false after full completion", Tutorial:IsActive(), false)
+    check("tutorial completion still has session for return", Tutorial:IsSessionOpen() == true)
+    local restoredBefore = #fake.restoredOrigins
+    Tutorial:CloseHub()
+    eq("tutorial completion close restores origin", #fake.restoredOrigins, restoredBefore + 1)
+    eq("tutorial completion close ends session", Tutorial:IsSessionOpen(), false)
+
+    -- Resume uses the saved step on another character and setup starts at that step.
+    local resumeOK = Tutorial:Start("core", { resume = false })
+    eq("tutorial replay starts", resumeOK, true)
+    Tutorial:Notify("cursor_moved", { delta = 1 })
+    Tutorial:Notify("search_submitted", { text = "copper", tab = "buy" })
+    eq("tutorial replay position", ns.db.tutorial.position.step, "buy")
+    Tutorial:Stop("test")
+    eq("tutorial stop preserves active false", Tutorial:IsActive(), false)
+    eq("tutorial stop preserves position", ns.db.tutorial.position.step, "buy")
+    eq("tutorial stop hides coach", fake.coach, nil)
+    ns.charDB = { version = 1 }
+    Tutorial:Start("core", { resume = true })
+    eq("tutorial resume lands on saved step", fake.coach.stepId, "buy")
+    Tutorial:Back()
+    eq("tutorial back goes to previous step", fake.coach.stepId, "search")
+    Tutorial:Back()
+    eq("tutorial back reaches move", fake.coach.stepId, "move")
+    eq("tutorial back clamps at first step", Tutorial:Back(), false)
+    Tutorial:Skip()
+    eq("tutorial skip advances", fake.coach.stepId, "search")
+    Tutorial:Exit()
+    eq("tutorial exit restores session false", Tutorial:IsSessionOpen(), false)
+    eq("tutorial replay keeps completed mark", ns.db.tutorial.completed.core, true)
+
+    -- Table of contents lists every lesson and returns to the current step when closed.
+    Tutorial:Start("core", { resume = false })
+    Tutorial:Notify("cursor_moved", { delta = 1 })
+    Tutorial:Notify("search_submitted", { text = "copper", tab = "buy" })
+    Tutorial:OpenContents()
+    eq("tutorial contents mode", fake.hub.mode, "toc")
+    eq("tutorial contents lists every lesson", #fake.hub.lessons, #Tutorial:Lessons())
+    check("tutorial contents includes every page", fake.hub.lessons[2].id == "themes")
+    check("tutorial contents marks current lesson", fake.hub.lessons[1].current == true)
+    check("tutorial contents keeps lesson active", Tutorial:IsActive() == true)
+    Tutorial:CloseHub()
+    eq("tutorial contents close hides hub", fake.hub, nil)
+    eq("tutorial contents close returns to current step", fake.coach.stepId, "buy")
+    check("tutorial contents close keeps active", Tutorial:IsActive() == true)
+    Tutorial:OpenContents()
+    local restoredBeforeContentsJump = #fake.restoredOrigins
+    Tutorial:Start("themes", { resume = false })
+    eq("tutorial contents jump starts chosen lesson", fake.coach.lessonId, "themes")
+    eq("tutorial contents jump keeps session", #fake.restoredOrigins, restoredBeforeContentsJump)
+    Tutorial:Exit()
+
+    ns.db.tutorial.position = { lesson = "core", step = "removed-step" }
+    eq("tutorial stale position ignored", Tutorial:Position(), nil)
+    Tutorial:Start("core", { resume = true })
+    eq("tutorial stale position falls back to first step", fake.coach.stepId, "move")
+    Tutorial:Stop("test")
+
+    Tutorial:Start("core", { resume = false })
+    Tutorial:SetPaused(true)
+    Tutorial:Notify("cursor_moved", { delta = 1 })
+    eq("tutorial paused combat blocks progress", fake.coach.stepId, "move")
+    Tutorial:SetPaused(false)
+    Tutorial:Notify("cursor_moved", { delta = 1 })
+    eq("tutorial resumes after combat", fake.coach.stepId, "search")
+    Tutorial:Exit()
+
+    Tutorial:Start("themes", { resume = false })
+    eq("tutorial theme does not snapshot for restore", Tutorial.themeBefore, nil)
+    Tutorial:Notify("command_ran", { command = "theme", rest = "", ok = true })
+    eq("tutorial opening theme menu does not complete", fake.coach.stepId, "preview")
+    Tutorial:Notify("theme_applied", { theme = "" })
+    eq("tutorial empty theme application ignored", fake.coach.stepId, "preview")
+    local themeCallsBefore = #themeCalls
+    Tutorial:Notify("theme_applied", { theme = "espresso" })
+    check("tutorial theme completes", ns.db.tutorial.completed.themes == true)
+    eq("tutorial theme stays applied", #themeCalls, themeCallsBefore)
+    eq("tutorial theme advances to history", fake.coach.lessonId, "history")
+    Tutorial:Exit()
+
+    Tutorial:Start("history", { resume = false })
+    eq("tutorial history starts with info", fake.coach.info, true)
+    eq("tutorial info step ignores events", Tutorial:Notify("history_closed"), false)
+    eq("tutorial continue advances info", Tutorial:Continue(), true)
+    eq("tutorial history action step", fake.coach.stepId, "history")
+    Tutorial:Notify("history_closed")
+    check("tutorial history completes", ns.db.tutorial.completed.history == true)
+    Tutorial:Exit()
+
+    Tutorial:Start("power", { resume = false })
+    Tutorial:Notify("command_ran", { command = "status", rest = "", ok = true })
+    eq("tutorial power advances to info step", fake.coach.stepId, "more")
+    eq(
+        "tutorial power info ignores events",
+        Tutorial:Notify("command_ran", { command = "status", rest = "", ok = true }),
+        false
+    )
+    Tutorial:Continue()
+    check("tutorial power completes", ns.db.tutorial.completed.power == true)
+    Tutorial:Exit()
+
+    -- A hub opened with no visible window shows a demo backdrop and hides it on close.
+    Tutorial:OnUIHidden()
+    fake.shown = false
+    Tutorial:OpenHub()
+    eq("tutorial hidden hub opens backdrop", fake.shown, true)
+    eq("tutorial hidden hub mode", fake.hub.mode, "hub")
+    Tutorial:CloseHub()
+    eq("tutorial hidden hub close hides backdrop", fake.shown, false)
+
+    Tutorial:Reset()
+    eq("tutorial reset clears completions", next(ns.db.tutorial.completed), nil)
+    eq("tutorial reset clears position", ns.db.tutorial.position, nil)
+    eq("tutorial reset clears prompt seen", ns.db.tutorial.promptSeen, false)
+    eq("tutorial reset leaves character data alone", ns.charDB.tutorial, nil)
+    check("tutorial reset makes prompt eligible", Tutorial:ShouldPrompt() == true)
+
+    ns.db.tutorial = oldTutorialDB
+    ns.Theme = oldTheme
+    ns.charDB = oldCharDB
+end
 
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
