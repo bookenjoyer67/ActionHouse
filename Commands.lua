@@ -213,7 +213,7 @@ local COMMANDS = {
                 ns.UI:SetMessage("Open the auction house first.", true)
                 return
             end
-            ns.UI:ShowReal()
+            ns.UI:ShowReal({ favorites = false })
         end,
     },
     {

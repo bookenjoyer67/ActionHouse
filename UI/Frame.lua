@@ -795,6 +795,9 @@ function UI:SetTab(tab)
         end
         return
     end
+    if self.state.tab == "buy" and tab ~= "buy" and ns.Auction and ns.Auction.AbortOwnCancel then
+        ns.Auction:AbortOwnCancel("Bulk purchase stopped because you left Buy.")
+    end
     if not self.state:SetTab(tab) then
         self:SetMessage("Unknown tab: " .. tostring(tab), true)
         return
@@ -1551,23 +1554,20 @@ function UI:OpenSearch()
     end
     if self:IsLive() then
         self.prompt:Open("/", ns.Auction:GetQueryText(), "search", function(text)
-            ns.Auction:Search(text)
+            self:SubmitSearch(text)
         end, function(text)
             return self:SearchHistoryMatches(text)
         end, true, true)
         return
     end
     self.prompt:Open("/", self.state.search, "search", function(text)
-        self.state:SetSearch(text)
-        self.state.cursor = 1
-        self:SetMessage(text == "" and "Search cleared." or ("Search: " .. text))
-        self:Refresh()
+        self:SubmitSearch(text)
     end, function(text)
         return self:SearchHistoryMatches(text)
     end, true, true)
 end
 
-function UI:SetSearch(text)
+function UI:SubmitSearch(text)
     if self:BlockScanAction() then
         return
     end
@@ -1577,7 +1577,27 @@ function UI:SetSearch(text)
         return
     end
     self.state:SetSearch(text)
+    self.state.cursor = 1
+    local hasText = tostring(text or ""):match("%S") ~= nil
+    if self.state.tab == "sell" and hasText and self.state:GetRowCount() == 0 then
+        self:SetTab("buy")
+        if self.state.demo then
+            self.state:SetSearch(text)
+            self.state.cursor = 1
+            self:Refresh()
+        else
+            ns.Auction:Search(text)
+            self:Refresh()
+        end
+        self:SetMessage("No bag matches. Searching Buy for " .. tostring(text))
+        return
+    end
+    self:SetMessage(text == "" and "Search cleared." or ("Search: " .. text))
     self:Refresh()
+end
+
+function UI:SetSearch(text)
+    self:SubmitSearch(text)
 end
 
 function UI:SetFilter(text)
@@ -1649,7 +1669,7 @@ function UI:ShowDemo(tab)
     self:FocusKeys()
 end
 
-function UI:ShowReal()
+function UI:ShowReal(options)
     self:Init()
     if not self:CanUse() then
         return
@@ -1678,7 +1698,9 @@ function UI:ShowReal()
     self.state:SetTab("buy")
     self:LoadRows(true)
     self.frame:Show()
-    if #ns.Auction:GetRows() == 0 then
+    if not options or options.favorites ~= false then
+        ns.Auction:SearchFavorites()
+    elseif #ns.Auction:GetRows() == 0 then
         self:SetMessage("Live Buy. Press / to search the auction house. :blizzard for the normal AH.")
     else
         self:SetMessage("Live Buy. Press / to search; Enter drills in; b bid; B buyout.")
@@ -2368,6 +2390,41 @@ function UI:SearchUpgrade(row)
     self:SetMessage("Searching Buy for " .. name)
 end
 
+function UI:ConfirmCommoditySelectionPurchase(rows)
+    local plan, err = ns.Auction:PlanCommoditySelection(rows)
+    if not plan then
+        ns.Auction:Notify(err, true)
+        return
+    end
+    if #plan.ownRows == 0 then
+        ns.Auction:StartCommoditySelectionPurchase(rows)
+        return
+    end
+    local text
+    if plan.otherQuantity > 0 then
+        text = string.format(
+            "Selection includes %d of your own lots (%d items). Cancel them and buy %d items from other sellers for about %s?",
+            #plan.ownRows,
+            plan.ownQuantity,
+            plan.otherQuantity,
+            ns.Money.Format(plan.otherEstimatedTotal)
+        )
+    else
+        text = string.format(
+            "Selection is only your own %d %s (%d items). Cancel %s?",
+            #plan.ownRows,
+            #plan.ownRows == 1 and "lot" or "lots",
+            plan.ownQuantity,
+            #plan.ownRows == 1 and "it" or "them"
+        )
+    end
+    self:OpenConfirm(text, function()
+        ns.Auction:CancelOwnLotsAndPurchaseSelection(plan)
+    end, function()
+        self:SetMessage("Bulk purchase cancelled.")
+    end)
+end
+
 function UI:PrimaryAction(action, count)
     if self:BlockScanAction() then
         return
@@ -2406,7 +2463,7 @@ function UI:PrimaryAction(action, count)
             local selection = self.state:GetSelection()
             self.state:StopVisual()
             self:Refresh()
-            ns.Auction:StartCommoditySelectionPurchase(selection)
+            self:ConfirmCommoditySelectionPurchase(selection)
             return
         end
         if self.state.visualAnchor and action == "bid" then

@@ -481,6 +481,7 @@ function Auction:GetThrottleLabel()
 end
 
 function Auction:PrepareForReload()
+    self:AbortOwnCancel(nil)
     self:ClearPending()
     self:CancelCommodityPurchase(true)
     self:ResetThrottleTracking()
@@ -605,6 +606,7 @@ end
 
 function Auction:OnShow()
     self:Init()
+    self:AbortOwnCancel(nil)
     self.active = true
     self:ClearPending()
     self:ResetBrowseRequests()
@@ -631,6 +633,7 @@ function Auction:OnShow()
 end
 
 function Auction:OnClose()
+    self:AbortOwnCancel(nil)
     self:CancelCommodityPurchase(true)
     self:ClearPending()
     self:ResetThrottleTracking()
@@ -741,6 +744,8 @@ function Auction:Search(text)
         return
     end
 
+    self:ResetBrowseRequests()
+    self:ClearPending()
     self:Changed(true)
     self:SendBrowseSearch()
 end
@@ -914,22 +919,24 @@ function Auction:SendFavoritesSearch()
     end
     if not self.active then
         self:Notify("Open the auction house first.", true)
-        return false
+        return false, "inactive"
     end
+    self:ResetBrowseRequests()
+    self:ClearPending()
     local availableOk, available = call("FavoritesAreAvailable")
     if not availableOk or not available then
         self:Notify("Auction house favorites are not available.", true)
-        return false
+        return false, "unavailable"
     end
     local hasOk, hasFavorites = call("HasFavorites")
     if hasOk and not hasFavorites then
         self:Notify("No favorite items yet. Press f on an item to favorite it.")
-        return false
+        return false, "empty"
     end
     local sent, err = call("SearchForFavorites", self:GetBrowseSorts())
     if not sent then
         self:Notify("Favorites search failed: " .. tostring(err), true)
-        return false
+        return false, "error"
     end
     self.requestSeq = (self.requestSeq or 0) + 1
     local token = self.requestSeq
@@ -950,8 +957,10 @@ function Auction:SearchFavorites()
     self:Init()
     if not self.active then
         self:Notify("Open the auction house first.", true)
-        return
+        return false, "inactive"
     end
+    self:ResetBrowseRequests()
+    self:ClearPending()
     self.queryText = ""
     self.queryRaw = ""
     self.exactSearch = false
@@ -967,7 +976,13 @@ function Auction:SearchFavorites()
     self.lastError = nil
     self.maxQuantity = nil
     self:Changed(true)
-    self:SendFavoritesSearch()
+    local ok, reason = self:SendFavoritesSearch()
+    if not ok and reason == "unavailable" then
+        self.hasQueried = false
+        self.favoritesQuery = false
+        self:Changed(true)
+    end
+    return ok, reason
 end
 
 function Auction:OpenItem(row)
@@ -1431,71 +1446,90 @@ function Auction:StartCommodityPurchase(quantity)
     end)
 end
 
-function Auction:StartCommoditySelectionPurchase(rows)
+function Auction:PlanCommoditySelection(rows)
+    if not self.active or not self.detail or not self.detail.isCommodity then
+        return nil, "Select commodity price lots in one item detail."
+    end
+    if self.purchase or self.quote then
+        return nil, "A commodity purchase is already in progress."
+    end
+    if not rows or #rows == 0 then
+        return nil, "No commodity lots selected."
+    end
+    local plan = {
+        itemID = self.detail.itemID,
+        name = self.detail.name,
+        rows = rows,
+        ownRows = {},
+        otherRows = {},
+        totalQuantity = 0,
+        ownQuantity = 0,
+        otherQuantity = 0,
+        estimatedTotal = 0,
+        otherEstimatedTotal = 0,
+    }
+    for _, row in ipairs(rows) do
+        if row.view ~= "commodity" then
+            return nil, "Visual buy supports commodity price lots only."
+        end
+        if tonumber(row.itemID) ~= tonumber(plan.itemID) then
+            return nil, "Select lots of the same item."
+        end
+        local quantity = math.floor(tonumber(row.qty) or 0)
+        local price = tonumber(row.price) or 0
+        if quantity < 1 or price < 1 then
+            return nil, "Selected lot has no available quantity."
+        end
+        plan.totalQuantity = plan.totalQuantity + quantity
+        plan.estimatedTotal = plan.estimatedTotal + quantity * price
+        if row.status == "yours" then
+            if row.auctionID == nil then
+                return nil, "Your listing has no auction ID."
+            end
+            plan.ownRows[#plan.ownRows + 1] = row
+            plan.ownQuantity = plan.ownQuantity + quantity
+        else
+            plan.otherRows[#plan.otherRows + 1] = row
+            plan.otherQuantity = plan.otherQuantity + quantity
+            plan.otherEstimatedTotal = plan.otherEstimatedTotal + quantity * price
+            if not plan.otherMinPrice or price < plan.otherMinPrice then
+                plan.otherMinPrice = price
+            end
+            if not plan.otherMaxPrice or price > plan.otherMaxPrice then
+                plan.otherMaxPrice = price
+            end
+        end
+    end
+    if plan.totalQuantity < 1 then
+        return nil, "Quantity must be at least 1."
+    end
+    if self.maxQuantity and plan.totalQuantity > self.maxQuantity then
+        return nil, "Only " .. tostring(self.maxQuantity) .. " available."
+    end
+    return plan
+end
+
+function Auction:StartPlannedCommodityPurchase(itemID, name, rows, quantity, estimatedTotal, minPrice, maxPrice)
     if scanLocked() then
         return false
     end
-    if not self.active or not self.detail or not self.detail.isCommodity then
-        self:Notify("Select commodity price lots in one item detail.", true)
+    if not self.active or not self.detail or tonumber(self.detail.itemID) ~= tonumber(itemID) then
+        self:Notify("The selected commodity is no longer open.", true)
         return false
     end
     if self.purchase or self.quote then
         self:Notify("A commodity purchase is already in progress.", true)
         return false
     end
-    if not rows or #rows == 0 then
-        self:Notify("No commodity lots selected.", true)
-        return false
-    end
-    local totalQuantity = 0
-    local estimatedTotal = 0
-    local minPrice, maxPrice
-    local itemID = self.detail.itemID
-    for _, row in ipairs(rows) do
-        if row.view ~= "commodity" then
-            self:Notify("Visual buy supports commodity price lots only.", true)
-            return false
-        end
-        if tonumber(row.itemID) ~= tonumber(itemID) then
-            self:Notify("Select lots of the same item.", true)
-            return false
-        end
-        if row.status == "yours" then
-            self:Notify("Selection includes your own listing.", true)
-            return false
-        end
-        local quantity = math.floor(tonumber(row.qty) or 0)
-        local price = tonumber(row.price) or 0
-        if quantity < 1 or price < 1 then
-            self:Notify("Selected lot has no available quantity.", true)
-            return false
-        end
-        totalQuantity = totalQuantity + quantity
-        estimatedTotal = estimatedTotal + quantity * price
-        if not minPrice or price < minPrice then
-            minPrice = price
-        end
-        if not maxPrice or price > maxPrice then
-            maxPrice = price
-        end
-    end
-    if totalQuantity < 1 then
-        self:Notify("Quantity must be at least 1.", true)
-        return false
-    end
-    if self.maxQuantity and totalQuantity > self.maxQuantity then
-        self:Notify("Only " .. tostring(self.maxQuantity) .. " available.", true)
-        return false
-    end
-    local sent, err = call("StartCommoditiesPurchase", itemID, totalQuantity)
+    local sent, err = call("StartCommoditiesPurchase", itemID, quantity)
     if not sent then
         self:Notify("Purchase request failed: " .. tostring(err), true)
         return false
     end
     self.purchase = {
         itemID = itemID,
-        quantity = totalQuantity,
-        name = self.detail.name,
+        quantity = quantity,
+        name = self.detail.name or name,
         source = "selection",
         lotCount = #rows,
         minPrice = minPrice,
@@ -1505,7 +1539,7 @@ function Auction:StartCommoditySelectionPurchase(rows)
     self.quote = nil
     self.lastError = nil
     local purchase = self.purchase
-    self:Notify(string.format("Requesting price quote for %d items across %d lots...", totalQuantity, #rows))
+    self:Notify(string.format("Requesting price quote for %d items across %d lots...", quantity, #rows))
     self:Touch()
     C_Timer.After(12, function()
         if self.purchase == purchase and not self.quote then
@@ -1514,6 +1548,159 @@ function Auction:StartCommoditySelectionPurchase(rows)
             self:Touch()
         end
     end)
+    return true
+end
+
+function Auction:StartCommoditySelectionPurchase(rows)
+    if scanLocked() then
+        return false
+    end
+    local plan, err = self:PlanCommoditySelection(rows)
+    if not plan then
+        self:Notify(err, true)
+        return false
+    end
+    if #plan.ownRows > 0 then
+        self:Notify("Selection includes your own listing.", true)
+        return false
+    end
+    return self:StartPlannedCommodityPurchase(
+        plan.itemID,
+        plan.name,
+        plan.otherRows,
+        plan.otherQuantity,
+        plan.otherEstimatedTotal,
+        plan.otherMinPrice,
+        plan.otherMaxPrice
+    )
+end
+
+function Auction:SendNextOwnCancellation()
+    local job = self.ownCancel
+    if not job then
+        return
+    end
+    if not self.active or not self.detail or tonumber(self.detail.itemID) ~= tonumber(job.itemID) then
+        self:AbortOwnCancel("Bulk purchase stopped because the item is no longer open.", true)
+        return
+    end
+    if job.nextIndex > #job.ownRows then
+        self.ownCancel = nil
+        job.token = job.token + 1
+        if job.otherQuantity < 1 then
+            self:Notify("Your listings were cancelled.")
+            self:Refresh()
+            self:Touch()
+            return
+        end
+        self:StartPlannedCommodityPurchase(
+            job.itemID,
+            job.name,
+            job.otherRows,
+            job.otherQuantity,
+            job.otherEstimatedTotal,
+            job.otherMinPrice,
+            job.otherMaxPrice
+        )
+        return
+    end
+
+    local own = job.ownRows[job.nextIndex]
+    job.awaitingID = tonumber(own.auctionID) or own.auctionID
+    job.token = job.token + 1
+    local token = job.token
+    local sent, err = call("CancelAuction", own.auctionID)
+    if not sent then
+        self:AbortOwnCancel("Cancel failed: " .. tostring(err), true)
+        return
+    end
+    self:Notify(string.format("Cancelling your listing %d of %d...", job.nextIndex, #job.ownRows))
+    self:Touch()
+    C_Timer.After(15, function()
+        if self.ownCancel == job and job.token == token and job.awaitingID ~= nil then
+            self:AbortOwnCancel("Cancel timed out; bulk purchase stopped.", true)
+        end
+    end)
+end
+
+function Auction:OnOwnAuctionCanceled(auctionID)
+    local job = self.ownCancel
+    if not job then
+        return false
+    end
+    if job.awaitingID == nil then
+        return false
+    end
+    if tonumber(auctionID) ~= tonumber(job.awaitingID) then
+        return false
+    end
+    job.awaitingID = nil
+    job.token = job.token + 1
+    job.nextIndex = job.nextIndex + 1
+    self:Touch()
+    self:SendNextOwnCancellation()
+    return true
+end
+
+function Auction:AbortOwnCancel(message, isError)
+    local job = self.ownCancel
+    if not job then
+        return false
+    end
+    self.ownCancel = nil
+    job.token = job.token + 1
+    job.awaitingID = nil
+    if message then
+        self:Notify(message, isError)
+    end
+    self:Touch()
+    return true
+end
+
+function Auction:CancelOwnLotsAndPurchaseSelection(plan)
+    if scanLocked() then
+        return false
+    end
+    if not plan or #plan.ownRows == 0 then
+        self:Notify("No own listings were selected.", true)
+        return false
+    end
+    if self.ownCancel then
+        self:Notify("Your listings are already being cancelled.", true)
+        return false
+    end
+    if not self.active or not self.detail or tonumber(self.detail.itemID) ~= tonumber(plan.itemID) then
+        self:Notify("The selected commodity is no longer open.", true)
+        return false
+    end
+    if self.purchase or self.quote or self.actionPending then
+        self:Notify("Another auction action is in progress.", true)
+        return false
+    end
+    local ownRows = {}
+    for _, row in ipairs(plan.ownRows) do
+        if row.auctionID ~= nil then
+            ownRows[#ownRows + 1] = row
+        end
+    end
+    if #ownRows == 0 then
+        self:Notify("Your listing has no auction ID.", true)
+        return false
+    end
+    self.ownCancel = {
+        itemID = plan.itemID,
+        name = plan.name,
+        ownRows = ownRows,
+        otherRows = plan.otherRows,
+        otherQuantity = plan.otherQuantity,
+        otherEstimatedTotal = plan.otherEstimatedTotal,
+        otherMinPrice = plan.otherMinPrice,
+        otherMaxPrice = plan.otherMaxPrice,
+        nextIndex = 1,
+        awaitingID = nil,
+        token = 0,
+    }
+    self:SendNextOwnCancellation()
     return true
 end
 
@@ -1792,6 +1979,13 @@ function Auction:OnEvent(event, ...)
         return
     end
 
+    if event == "AUCTION_CANCELED" then
+        local auctionID = ...
+        if self:OnOwnAuctionCanceled(auctionID) then
+            return
+        end
+    end
+
     if event == "BIDS_UPDATED" or event == "AUCTION_CANCELED" then
         if self.actionPending then
             self.actionPending = false
@@ -1804,6 +1998,11 @@ function Auction:OnEvent(event, ...)
     if event == "UI_ERROR_MESSAGE" then
         local message = safeText(...)
         if not message or message == "" then
+            return
+        end
+        if self.ownCancel then
+            self.lastError = message
+            self:AbortOwnCancel(message, true)
             return
         end
         if self.pending or self.purchase or self.actionPending then
