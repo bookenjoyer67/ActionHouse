@@ -1,20 +1,34 @@
 local ADDON_NAME, ns = ...
 
-ns.version = "0.8.17"
+ns.version = "0.9.4"
 ns.disabled = false
 ns.sawAuctionHouse = false
 
 local DEFAULTS = {
-    version = 2,
+    version = 4,
     autoShow = true,
     confirm = "always",
-    scrolloff = 3,
+    scrolloff = 10,
     theme = "midnight",
     textScale = 100,
     customThemes = {},
     buyQuantityAtPrice = true,
     themeGags = true,
     updateNotices = true,
+    valueLens = true,
+    postRulesEnabled = true,
+    targets = {
+        version = 1,
+        byRealm = {},
+    },
+    kits = {
+        version = 1,
+        list = {},
+    },
+    postRules = {
+        version = 1,
+        items = {},
+    },
     history = {
         cmd = {},
         search = {},
@@ -56,10 +70,13 @@ local function initDatabase()
     end
     local previousVersion = tonumber(account.version) or 0
     applyDefaults(account, DEFAULTS)
+    if previousVersion < 4 and account.scrolloff == 3 then
+        account.scrolloff = 10
+    end
     if previousVersion < 2 then
         account.autoShow = true
     end
-    account.version = 2
+    account.version = 4
     account.loadedAt = nil
     account.loadedBuild = nil
     account.loadedVersion = nil

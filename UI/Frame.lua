@@ -24,6 +24,7 @@ local MODE_COLORS = {
     HELP = COLORS.green,
     THEME = COLORS.gold,
     HISTORY = COLORS.gold,
+    BOARD = COLORS.gold,
     KEYTEST = COLORS.green,
     TUTORIAL = COLORS.gold,
 }
@@ -78,7 +79,7 @@ function UI:Init()
         ns.Theme:Init()
     end
     self.state = ns.State.New()
-    self.state.scrolloff = (ns.db and ns.db.scrolloff) or 3
+    self.state.scrolloff = (ns.db and ns.db.scrolloff) or 10
     if ns.Tutorial then
         ns.Tutorial.ui = self
     end
@@ -333,6 +334,7 @@ function UI:CreateFrame()
     self.sellForm = ns.UI.SellForm:New(frame)
     self.themePicker = ns.UI.ThemePicker:New(frame)
     self.historyPanel = ns.UI.HistoryPanel and ns.UI.HistoryPanel:New(frame)
+    self.board = ns.UI.Board and ns.UI.Board:New(frame)
     self.tutorialPanel = ns.UI.TutorialPanel and ns.UI.TutorialPanel:New(frame)
     self:CreateThemeEffects(frame)
     self:CreateScanUI(frame)
@@ -581,6 +583,9 @@ function UI:LayoutTextScale()
     if self.historyPanel and self.historyPanel.Layout then
         self.historyPanel:Layout()
     end
+    if self.board and self.board:IsShown() then
+        self.board:Render()
+    end
 
     local overlay = self.scanOverlay
     if overlay and overlay.panel then
@@ -630,6 +635,14 @@ function UI:PrepareScanLock()
     end
     if self.historyPanel and self.historyPanel:IsShown() then
         self.historyPanel:Hide()
+    end
+    if self.board and self.board:IsShown() then
+        self.board.frame:Hide()
+        self.board.busy = false
+        self.board.previousMode = nil
+    end
+    if ns.Actions and ns.Actions.CancelBackground then
+        ns.Actions:CancelBackground()
     end
     if self.help and self.help:IsShown() then
         self.help:Hide()
@@ -865,6 +878,9 @@ function UI:SetTextScale(percent)
     if self.historyPanel and self.historyPanel:IsShown() and self.historyPanel.Render then
         self.historyPanel:Render()
     end
+    if self.board and self.board:IsShown() then
+        self.board:Render()
+    end
     if self.sellForm and self.sellForm:IsShown() and self.sellForm.form and self.sellForm.Render then
         self.sellForm:Render()
     end
@@ -1074,6 +1090,42 @@ function UI:NextTab(delta)
     self:SetTab(tabs[index])
 end
 
+function UI:ApplyValueLens(rows)
+    rows = rows or {}
+    if not ns.Value then
+        return rows
+    end
+    ns.Value:DecorateRows(rows)
+    if self.state.sort.field ~= "value" then
+        return rows
+    end
+    local wrapped = {}
+    for index, row in ipairs(rows) do
+        wrapped[index] = { row = row, order = index, pct = tonumber(row.valuePct) }
+    end
+    local asc = self.state.sort.asc ~= false
+    table.sort(wrapped, function(left, right)
+        local a, b = left.pct, right.pct
+        if a == nil and b == nil then
+            return left.order < right.order
+        elseif a == nil then
+            return false
+        elseif b == nil then
+            return true
+        elseif a == b then
+            return left.order < right.order
+        elseif asc then
+            return a < b
+        end
+        return a > b
+    end)
+    local result = {}
+    for index, entry in ipairs(wrapped) do
+        result[index] = entry.row
+    end
+    return result
+end
+
 function UI:LoadRows(reset)
     reset = reset ~= false
     if self.state.demo and self.state.tab == "upgrades" then
@@ -1084,7 +1136,7 @@ function UI:LoadRows(reset)
         self.state:SetRows(ns.Demo.GetRows(self.state.tab), reset)
     elseif self.state.tab == "buy" then
         self.state.live = true
-        self.state:SetRows(ns.Auction:GetRows(), reset)
+        self.state:SetRows(self:ApplyValueLens(ns.Auction:GetRows()), reset)
     elseif self.state.tab == "sell" then
         self.state.live = false
         self.state:SetRows(ns.Sell:GetRows(), reset)
@@ -1326,6 +1378,7 @@ function UI:MaybeShowTutorialWelcome()
         or (self.help and self.help:IsShown())
         or (self.themePicker and self.themePicker:IsShown())
         or (self.historyPanel and self.historyPanel:IsShown())
+        or (self.board and self.board:IsShown())
     then
         return false
     end
@@ -1456,6 +1509,9 @@ function UI:RefreshDetails()
         if row.sell and row.sell > 0 then
             bits[#bits + 1] = "vendor " .. ns.Money.Format(row.sell)
         end
+    end
+    if row.valueDetail and row.valueDetail ~= "" then
+        bits[#bits + 1] = row.valueDetail
     end
     if ns.UI.HistoryPanel and type(ns.UI.HistoryPanel.SummaryForRow) == "function" then
         local historyText = ns.UI.HistoryPanel.SummaryForRow(row)
@@ -1674,6 +1730,9 @@ function UI:ApplyTheme()
     end
     if self.historyPanel and self.historyPanel.ApplyTheme then
         self.historyPanel:ApplyTheme()
+    end
+    if self.board and self.board:IsShown() then
+        self.board:Render()
     end
     if self.tutorialPanel and self.tutorialPanel.ApplyTheme then
         self.tutorialPanel:ApplyTheme()
@@ -2079,6 +2138,11 @@ function UI:SetSort(field, asc)
     self.state.sort.field = field
     self.state.sort.asc = asc ~= false
     if self:IsLive() then
+        if field == "value" then
+            self:LoadRows(false)
+            self:Refresh()
+            return
+        end
         ns.Auction:SetSort(field, asc)
         self:Refresh()
         return
@@ -2261,6 +2325,26 @@ function UI:ShowHelp()
     self.help:Show()
 end
 
+function UI:OpenBoard(kind, opts)
+    self:Init()
+    if not self.board then
+        self:SetMessage("Board is unavailable.", true)
+        return false
+    end
+    if not self:IsShown() then
+        if not self:CanUse() then
+            return false
+        end
+        if ns.Compat and ns.Compat:IsAuctionHouseOpen() then
+            self:ShowDefaultView()
+        else
+            self:ShowDemo("buy")
+        end
+    end
+    self.board:Show(kind, opts)
+    return true
+end
+
 function UI:OpenHistory(entry)
     self:Init()
     if not self.historyPanel then
@@ -2416,7 +2500,7 @@ function UI:OnAuctionDataChanged(reset)
         return
     end
     self.state.live = true
-    self.state:SetRows(ns.Auction:GetRows(), reset ~= false)
+    self.state:SetRows(self:ApplyValueLens(ns.Auction:GetRows()), reset ~= false)
     self:Refresh()
 end
 
@@ -2730,9 +2814,11 @@ function UI:BuySelected(quantity)
     end
 end
 
-function UI:RepeatLast()
+function UI:RepeatLast(count)
     if not self.state.demo then
-        self:SetMessage("Repeat is not wired for live actions yet.", true)
+        if ns.Actions then
+            ns.Actions:Repeat(count)
+        end
         return
     end
     if not self.lastAction then
@@ -3103,6 +3189,9 @@ function UI:Hide()
     if not self.state.demo and ns.Auction then
         ns.Auction:CancelCommodityPurchase(true)
     end
+    if ns.Actions and ns.Actions.OnUIHidden then
+        ns.Actions:OnUIHidden()
+    end
     if self.prompt then
         self.prompt:Close(false)
     end
@@ -3114,6 +3203,11 @@ function UI:Hide()
     end
     if self.themePicker then
         self.themePicker:Hide()
+    end
+    if self.board and self.board:IsShown() then
+        self.board.frame:Hide()
+        self.board.busy = false
+        self.board.previousMode = nil
     end
     self:ReleaseKeys()
     if self.frame then

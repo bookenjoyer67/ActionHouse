@@ -277,6 +277,9 @@ function Sell:GetPriceLabel(form)
     if form.priceTouched then
         return "manual"
     end
+    if form.priceSource == "rule" and form.pricingRule then
+        return ns.Actions and ns.Actions.FormatPricing and ns.Actions:FormatPricing(form.pricingRule) or "rule"
+    end
     if form.priceQueryToken then
         return "searching AH"
     end
@@ -354,6 +357,50 @@ function Sell:ApplyMarketPrice(form, unitPrice, bid, buyout, ownListing)
     form.priceSource = "market"
     form.priceOwn = ownListing and true or false
     form.priceLookup = "done"
+    self:RenderForm()
+    return true
+end
+
+function Sell:ApplyPostingRule(form, pricing)
+    if not form or self.form ~= form or type(pricing) ~= "table" then
+        return false, "No sell form is open."
+    end
+    if not form.commodity then
+        return false, "Command posting currently supports commodity stacks only."
+    end
+    if pricing.mode == "fixed" then
+        local amount = math.floor(tonumber(pricing.amount) or 0)
+        if amount < 1 then
+            return false, "Fixed price must be at least 1c."
+        end
+        local unit = self:GetField(form, "unitPrice")
+        if not unit then
+            return false, "The sell form has no unit price."
+        end
+        unit.value = amount
+        form.priceTouched = true
+        form.priceSource = "manual"
+        form.priceLookup = "done"
+        form.pricingRule = nil
+        form.priceOwn = false
+        self:RenderForm()
+        return true
+    end
+    if pricing.mode ~= "match" and pricing.mode ~= "under" then
+        return false, "Unknown posting rule."
+    end
+    form.pricingRule = {
+        mode = pricing.mode,
+        amount = pricing.mode == "under" and math.max(1, math.floor(tonumber(pricing.amount) or 1)) or nil,
+    }
+    form.priceTouched = false
+    form.priceOwn = false
+    form.priceSource = "rule"
+    form.priceLookup = form.priceLookup or "searching"
+    form.autoPrice = true
+    if not form.priceQueryToken then
+        self:RequestPrice(form, false)
+    end
     self:RenderForm()
     return true
 end
@@ -547,6 +594,8 @@ function Sell:HandleCommodityPrice(itemID)
     local countOk, count = call("GetNumCommoditySearchResults", form.itemID)
     count = countOk and tonumber(count) or 0
     local best
+    local bestOther
+    local bestOtherPrice
     for index = 1, count do
         local got, result = call("GetCommoditySearchResultInfo", form.itemID, index)
         if got and type(result) == "table" then
@@ -554,7 +603,35 @@ function Sell:HandleCommodityPrice(itemID)
             if unitPrice > 0 and (not best or unitPrice < (tonumber(best.unitPrice) or math.huge)) then
                 best = result
             end
+            if
+                unitPrice > 0
+                and not result.containsOwnerItem
+                and not result.containsAccountItem
+                and (not bestOtherPrice or unitPrice < bestOtherPrice)
+            then
+                bestOther = result
+                bestOtherPrice = unitPrice
+            end
         end
+    end
+
+    if form.pricingRule then
+        if not bestOther then
+            form.priceLookup = "none"
+            form.priceSource = "off"
+            self:Notify("No competing listing to price against; enter a price.", true)
+            self:RenderForm()
+            return
+        end
+        local rulePrice = bestOtherPrice
+        if form.pricingRule.mode == "under" then
+            rulePrice = math.max(1, bestOtherPrice - (tonumber(form.pricingRule.amount) or 1))
+        end
+        form.priceLookup = "done"
+        self:ApplyMarketPrice(form, rulePrice, nil, nil, false)
+        form.priceSource = "rule"
+        self:RenderForm()
+        return
     end
 
     if not best then
@@ -1550,6 +1627,9 @@ function Sell:CompletePostJob(job, cancelled)
     self.postJob = nil
     self.postForm = nil
     self.lastError = nil
+    if job.form and ns.Actions and ns.Actions.OnPostSucceeded and (not cancelled or (job.completed or 0) > 0) then
+        ns.Actions:OnPostSucceeded(job.form)
+    end
     self:CloseForm()
     if ns.UI and ns.UI.HideSellForm then
         ns.UI:HideSellForm()
@@ -1803,6 +1883,9 @@ function Sell:HandlePostSuccess()
         self.posting = false
         self.postForm = nil
         self.lastError = nil
+        if ns.Actions and ns.Actions.OnPostSucceeded and self.form then
+            ns.Actions:OnPostSucceeded(self.form)
+        end
         self:CloseForm()
         if ns.UI and ns.UI.HideSellForm then
             ns.UI:HideSellForm()
