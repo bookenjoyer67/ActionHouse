@@ -103,6 +103,17 @@ function Keymap:OnKey(token, raw)
         return ui.historyPanel:Key(token)
     end
 
+    if state.mode == "BOARD" then
+        if ui.board then
+            return ui.board:Key(token)
+        end
+        return true
+    end
+
+    if ns.Actions and ns.Actions.CapturesKeys and ns.Actions:CapturesKeys() and not state.demo then
+        return ns.Actions:HandleCapturedKey(token)
+    end
+
     if token == "" then
         return true
     end
@@ -358,7 +369,7 @@ function Keymap:OnKey(token, raw)
         end
         return true
     elseif token == "." then
-        ui:RepeatLast()
+        ui:RepeatLast(explicitCount)
         return true
     elseif token == "q" then
         if state.mode == "VISUAL" then

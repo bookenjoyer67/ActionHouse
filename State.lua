@@ -47,7 +47,7 @@ function State.New()
     self.cursor = 1
     self.top = 1
     self.rowsVisible = 20
-    self.scrolloff = 3
+    self.scrolloff = 10
     self.count = ""
     self.pending = ""
     self.visualAnchor = nil
@@ -220,6 +220,8 @@ local function sortValue(row, field)
         return lower(row.status)
     elseif field == "pct" then
         return tonumber(row.pct) or 0
+    elseif field == "value" then
+        return tonumber(row.valuePct)
     elseif field == "slot" then
         return lower(row.slot)
     elseif field == "rank" then

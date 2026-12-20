@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.9.4
+
+- Start scrolling lists and boards earlier so more upcoming rows stay visible below the cursor. The default scrolloff is now 10 rows (capped at half the visible rows), and existing databases still on the old default of 3 migrate to 10. Boards use the same half-page margin logic.
+
+## 0.9.3
+
+- Move the relative line-number gutter further left within the existing number column, still leaving item icons and all data columns in place.
+
+## 0.9.2
+
+- Move the relative line-number gutter slightly left so it uses the empty left margin while keeping item icons, names, and every data column at their previous positions.
+
+## 0.9.1
+
+- Simplify wants to item + unit-price ceiling: remove quantity from `:want`, target storage, target status, the board row, and target editing. `:want "Copper Ore" <= 45s` flags a price; pressing `Enter` on the board prompts for buy quantity at purchase time, prefilled with availability at or below the ceiling. The existing `d` / `:unwant` removal path is unchanged.
+- Split target price observation from kit quantity costing so kit components keep quantities without requiring them on wants.
+- Add Vim-style relative line numbers to list and board gutters: the cursor row shows its absolute line number and other rows show their distance from the cursor. Counts (`5j`, `3k`) now map directly to the gutter.
+
+## 0.9.0
+
+- Add capped commodity order commands: `:buy <qty> <item> <= <price>` resolves the exact item, plans the cheapest lots, and rechecks the native quote against the ceiling before confirmation. Over-cap quotes are cancelled automatically.
+- Add ruled post staging: `:post <qty> <item> [under <amount>|match|at <price>] [12h|24h|48h]` opens the normal sell form prefilled with quantity, duration, and pricing. Commands never submit the form.
+- Add remembered relative posting rules and `.` repeat for buys and posts, with counts overriding quantity. Rules store duration and relative pricing only, never quantity or absolute prices; manage them with `:rules` and `:set postrules=on|off`.
+- Add the target board: `:want`, `:wants`, and `:unwant`. Targets store a realm-scoped quantity and ceiling, show best observed price, available quantity, and observation age, refresh sequentially via `r`/`R` without sitting ahead of player queries, and run capped buys from `Enter`. Observation checks do not add price-history samples.
+- Add kits: named account-wide lists with components, ceilings, optional budget, and bag subtraction. `:kit run` preflights every shortfall, then walks a guided checkout that still asks for normal confirmation on every purchase and pauses on cancellation, cap/budget breach, or auction house changes.
+- Add the relative value lens in Buy: confident rows show a compact signed comparison against the median 30-day typical lowest price, with sample-count details, `:sort value`, and `:set lens=on|off`. No extra auction queries are made.
+- Add database schema version 3, a small command-completion hook, and unit/smoke coverage for parsing, rules, targets, kit planning, value comparison, order/quote guard flows, target refreshes, guided kit runs, posting rules, and dot repeat.
+
 ## 0.8.17
 
 - Fix the price history window layout: sample rows anchor inside the panel, headers align with row columns, chart labels stay within the window, and visible rows adapt to text size and short windows.

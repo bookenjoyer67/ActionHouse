@@ -101,11 +101,42 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - `:history` opens a panel for the selected item with a chart, current/previous change, low/high/average/median, trend direction, volatility, and recent samples.
 - `:history <itemID|name>` opens a tracked item; `:history clear [itemID|name]` removes recorded history.
 
+### Market actions and repeat
+
+- Capped commodity orders from the command line: `:buy 20 "Copper Ore" <= 45s` resolves the exact commodity, loads its lots, and proposes the cheapest quantity within the ceiling.
+- The native quote is checked again against `quantity × ceiling`; if the market moved above it, the quote is cancelled before confirmation.
+- Ruled posting: `:post 20 "Linen Cloth" under 1c 24h` stages the normal sell form with quantity, duration, and pricing applied. It never submits the form.
+- Relative posting rules (`match` or `under N`) are remembered per item after a successful post, along with duration. Rules never store quantity or absolute prices. `:rules` lists them and `:rules forget <item>` removes one. Disable automatic remembering with `:set postrules=off`.
+- `.` repeats the last buy ceiling/quantity or posting rule on the current Buy or Sell row, always producing a fresh quote or form. A count (`3.`) overrides the quantity.
+- Commodity-only in this version: non-commodity buyouts remain manual.
+
+### Target board
+
+- `:want "Copper Ore" <= 45s` adds a realm-scoped price flag; `:wants` opens the target board. Wants track an item and unit-price ceiling only—no quantity.
+- A target shows the last observed best price, quantity available at or below its ceiling (information only), and observation age. It is ready when the best observed unit price is at or below its ceiling. Only complete lot checks update the status.
+- Opening the board checks stale visible targets after a short idle and only when no query or modal is active. `r` checks the selected target and `R` checks all targets sequentially through the normal auction query and throttle path. Checks stop on cancellation, closing, combat, scan lock, or auction house close and do not add price-history samples.
+- `Enter` on a target prompts for the buy quantity at purchase time, prefilled with the amount available at or below the ceiling, then runs the capped buy. `e` edits the ceiling, `d` removes. Targets update opportunistically from normal item views and purchases.
+
+### Kits
+
+- Named account-wide shopping lists with per-component quantities, price ceilings, optional total budget, and bag subtraction (on by default).
+- `:kit add flask 20 "Fel Lotus" <= 2g`, `:kit flask` (open), `:kit run flask`, `:kit stop [flask]`, `:kit budget flask 100g`, `:kit bags flask on|off`, `:kit remove flask "Fel Lotus"`, `:kit delete flask`.
+- `:kit run` checks every shortfall first and refuses to start if any component is unavailable within its ceiling or the estimate exceeds the remaining budget.
+- A run stages one normal buy quote at a time. Each purchase still needs `y`; after confirmation the next missing component is prepared automatically. Quote, cap, budget, cancellation, or auction-house changes pause the run. Re-running the kit resumes from current bag contents.
+- Run progress is session-only; kit definitions persist.
+
+### Relative value lens
+
+- Buy rows with enough local price history show a compact comparison such as `-28%` against the 30-day typical lowest unit price (like-for-like, median of historical lowest observations).
+- Annotations require at least 3 samples spanning at least an hour; otherwise the row stays unmarked. Item detail shows the typical price and sample count. The lens uses no extra auction queries and only visible rows.
+- `:sort value` orders confident discounts first and unknown rows last on live Buy. `:set lens=off` hides annotations and clears them immediately.
+
 ### Interface
 
 - Item icons in every list row.
 - Search history with grey inline suggestions in the `/` prompt: `Tab` accepts, `Shift-Tab` restores the previous prefix.
-- Vim-style navigation and counts (`5j`, `gg`, `G`, `Ctrl-d`, `Ctrl-u`).
+- Vim-style navigation and counts (`5j`, `gg`, `G`, `Ctrl-d`, `Ctrl-u`), with relative line numbers in the left gutter: the cursor row shows its absolute line and every other row shows its distance from the cursor.
+- Target and kit boards use the same relative-number gutter beside the row text.
 - Visual mode for selecting rows with a distinct cursor accent bar/outline and tinted visual-range fill.
 - Thirty-seven built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
 - WoW-inspired themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, `molten-core`, `duskwood`, `ironforge`, `thunder-bluff`, `zandalar`, `elwynn`, `dalaran`, `blackrock-spire`, and `ungoro` (aliases `ungoro-crater`, `un'goro`, `un'goro-crater`, `crater`).
@@ -147,6 +178,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 | `+` / `-` | enlarge / shrink text in 5% steps (80–130%, default 100%, saved) |
 | `Backspace` | back |
 | `Esc` | clear pending keys or close |
+| `.` | repeat the last buy or posting rule on the current row |
 | `q` / `Q` | close ActionHouse / close the auction house |
 
 Exact behavior depends on the active tab; press `?` in game for the contextual help.
@@ -166,9 +198,23 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:reload` | close the AH and reload the UI |
 | `:search <text>` | set search text; wrap in quotes for exact name or quoted item ID/link |
 | `:filter <expr>` | local filter |
-| `:sort <field> [asc\|desc]` | sort |
-| `:set <key>=<value>` | `auto`, `confirm`, `scrolloff`, `text` (80–130%) |
-| `:buy [qty]` | buy a commodity quantity |
+| `:sort <field> [asc\|desc]` | sort (`value` ranks confident Buy discounts first) |
+| `:set <key>=<value>` | `auto`, `confirm`, `scrolloff`, `text` (80–130%), `lens`, `postrules` |
+| `:buy [qty]` | buy the selected commodity quantity |
+| `:buy <qty> <item> <= <unit-price>` | capped commodity order with rechecked quote |
+| `:post <qty> <item> [under <amount>\|match\|at <price>] [12h\|24h\|48h]` | stage a ruled commodity post |
+| `:want <item> <= <unit-price>` | add or update a price flag |
+| `:wants` | open the target board |
+| `:unwant <item\|itemID>` | remove a target |
+| `:rules` | list remembered posting rules |
+| `:rules forget <item\|itemID>` / `:rules clear` | forget one or all posting rules |
+| `:kits` | open the kit list |
+| `:kit <name>` | open a kit board |
+| `:kit add <name> <qty> <item> <= <price>` | add or update a kit component |
+| `:kit run <name>` / `:kit stop [name]` | start or resume / stop a guided kit run |
+| `:kit budget <name> <money>` | set an optional kit budget |
+| `:kit bags <name> on\|off` | toggle bag subtraction |
+| `:kit remove <name> <item>` / `:kit delete <name>` | edit or delete a kit |
 | `:bid [money]` | bid or raise a bid |
 | `:raise [money]` | raise the selected bid |
 | `:post` | open or submit the sell form |
@@ -197,9 +243,11 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 ```
 :set auto=on|off          open ActionHouse when the auction house opens
 :set confirm=always|off   ask y/n before buy, bid, and cancel
-:set scrolloff=0-20       rows kept above and below the cursor
+:set scrolloff=0-20       rows kept above and below the cursor (default 10)
 :set buyqty=on|off        prefill commodity buy qty with available at selected price (default on)
 :set gags=on|off          one-shot Flash Bang, Sap, and Murloc effects (default on)
+:set lens=on|off          relative value annotations in Buy (default on)
+:set postrules=on|off     remember relative posting rules after success (default on)
 :set theme=<name>         switch theme, including WoW, joke, Gosling, and custom themes
 :theme                    open the theme picker
 :theme <name>             switch theme directly; aliases such as gosling and drive work

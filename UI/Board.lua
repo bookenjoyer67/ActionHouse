@@ -1,0 +1,788 @@
+local ADDON_NAME, ns = ...
+local Board = {}
+Board.__index = Board
+
+ns.UI = ns.UI or {}
+ns.UI.Board = Board
+
+local PANEL_WIDTH = 760
+local PANEL_HEIGHT = 460
+local ROW_COUNT = 11
+
+local function S(value)
+    return ns.Fonts:Scale(value)
+end
+
+local function colors()
+    return ns.Theme and ns.Theme:Current() or {}
+end
+
+local function setColor(text, color)
+    if color then
+        text:SetTextColor(color[1], color[2], color[3])
+    end
+end
+
+local function shortMoney(value)
+    value = tonumber(value)
+    if not value or value <= 0 then
+        return "0c"
+    end
+    return ns.Money.FormatShort(value)
+end
+
+local function ageText(observedAt)
+    if not observedAt then
+        return "never"
+    end
+    if ns.History and ns.History.FormatAge then
+        return ns.History:FormatAge(observedAt)
+    end
+    return "?"
+end
+
+local function rowColor(status, highlighted)
+    local theme = colors()
+    if highlighted then
+        return theme.selectedText or theme.text
+    end
+    if status == "ready" or status == "have" then
+        return theme.green
+    elseif status == "above" or status == "unavailable" then
+        return theme.red
+    elseif status == "short" or status == "blocked" then
+        return theme.gold
+    end
+    return theme.text
+end
+
+function Board:New(parent)
+    local self = setmetatable({}, Board)
+    self.frame = CreateFrame("Frame", nil, parent)
+    self.frame:SetSize(PANEL_WIDTH, PANEL_HEIGHT)
+    self.frame:SetPoint("CENTER", parent, "CENTER", 0, 8)
+    self.frame:SetFrameLevel(parent:GetFrameLevel() + 55)
+    self.frame:EnableMouse(true)
+    self.frame:Hide()
+
+    self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
+    self.bg:SetAllPoints()
+
+    self.borderTop = self.frame:CreateTexture(nil, "BORDER")
+    self.borderTop:SetPoint("TOPLEFT")
+    self.borderTop:SetPoint("TOPRIGHT")
+    self.borderTop:SetHeight(1)
+
+    self.title = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormalLarge")
+    self.title:SetPoint("TOPLEFT", S(16), -S(12))
+    self.title:SetText("Targets")
+
+    self.close = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.close:SetPoint("TOPRIGHT", -S(16), -S(16))
+    self.close:SetText("q closes")
+
+    self.header = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormalSmall")
+    self.header:SetPoint("TOPLEFT", S(36), -S(38))
+    self.header:SetPoint("TOPRIGHT", -S(16), -S(38))
+    self.header:SetJustifyH("LEFT")
+    self.header:SetWordWrap(false)
+
+    self.note = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.note:SetPoint("TOPLEFT", S(16), -S(58))
+    self.note:SetPoint("TOPRIGHT", -S(16), -S(58))
+    self.note:SetJustifyH("LEFT")
+    self.note:SetWordWrap(true)
+    self.note:SetHeight(S(32))
+
+    self.rows = {}
+    local firstTop = S(92)
+    local rowHeight = S(23)
+    for index = 1, ROW_COUNT do
+        local row = CreateFrame("Frame", nil, self.frame)
+        row:SetPoint("TOPLEFT", S(12), -(firstTop + (index - 1) * rowHeight))
+        row:SetPoint("TOPRIGHT", -S(12), -(firstTop + (index - 1) * rowHeight))
+        row:SetHeight(rowHeight)
+        row:EnableMouse(true)
+        row.bg = row:CreateTexture(nil, "BACKGROUND")
+        row.bg:SetAllPoints()
+        row.bar = row:CreateTexture(nil, "BORDER")
+        row.bar:SetPoint("TOPLEFT")
+        row.bar:SetPoint("BOTTOMLEFT")
+        row.bar:SetWidth(3)
+        row.gutter = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
+        row.gutter:SetPoint("LEFT", S(8), 0)
+        row.gutter:SetWidth(S(22))
+        row.gutter:SetJustifyH("RIGHT")
+        row.gutter:SetJustifyV("MIDDLE")
+        row.gutter:SetWordWrap(false)
+        row.text = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
+        row.text:SetPoint("LEFT", S(36), 0)
+        row.text:SetPoint("RIGHT", -S(4), 0)
+        row.text:SetJustifyH("LEFT")
+        row.text:SetJustifyV("MIDDLE")
+        row.text:SetWordWrap(false)
+        row:SetScript("OnMouseDown", function()
+            self.cursor = index
+            self.top = math.max(1, math.min(self.top, math.max(1, #self.items - ROW_COUNT + 1)))
+            self:Render()
+        end)
+        row:Hide()
+        self.rows[index] = row
+    end
+
+    self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.footer:SetPoint("BOTTOMLEFT", S(16), S(14))
+    self.footer:SetPoint("BOTTOMRIGHT", -S(16), S(14))
+    self.footer:SetJustifyH("LEFT")
+    self.footer:SetWordWrap(false)
+
+    self.frame:SetScript("OnMouseWheel", function(_, delta)
+        if self:IsShown() and not self.busy then
+            self:Move(delta > 0 and -3 or 3)
+        end
+    end)
+    self.frame:EnableMouseWheel(true)
+
+    self.kind = "targets"
+    self.kitName = nil
+    self.cursor = 1
+    self.top = 1
+    self.items = {}
+    self.busy = false
+    self.noteText = ""
+    self.noteError = false
+    self.previousMode = nil
+    self.pendingG = false
+    return self
+end
+
+function Board:IsShown()
+    return self.frame and self.frame:IsShown()
+end
+
+function Board:SetBusy(busy)
+    self.busy = busy and true or false
+end
+
+function Board:SetNote(text, isError)
+    self.noteText = tostring(text or "")
+    self.noteError = isError and true or false
+end
+
+function Board:BuildItems()
+    local result = {}
+    if self.kind == "targets" then
+        for _, target in ipairs(ns.Targets:List()) do
+            local status, label = ns.Targets:Status(target)
+            local observation = target.obs
+            local seen = "not checked"
+            if observation then
+                if tonumber(observation.best) then
+                    seen = string.format(
+                        "best %s · %d at cap · %s",
+                        shortMoney(observation.best),
+                        tonumber(observation.available) or 0,
+                        ageText(observation.observedAt)
+                    )
+                else
+                    seen = "no lots · " .. ageText(observation.observedAt)
+                end
+            end
+            result[#result + 1] = {
+                type = "target",
+                target = target,
+                status = status,
+                text = string.format(
+                    "%s  ·  ceiling %s  ·  %s  ·  %s",
+                    tostring(target.name or ("Item " .. tostring(target.itemID))),
+                    shortMoney(target.maxPrice),
+                    label,
+                    seen
+                ),
+            }
+        end
+    elseif self.kind == "kits" then
+        for _, kit in ipairs(ns.Kits:List()) do
+            local plan = ns.Kits:Plan(kit)
+            local total = 0
+            for _, component in ipairs(kit.components or {}) do
+                total = total + (tonumber(component.quantity) or 0) * (tonumber(component.maxPrice) or 0)
+            end
+            local budget = tonumber(kit.budget) or 0
+            result[#result + 1] = {
+                type = "kit",
+                kit = kit,
+                status = #plan.rows > 0 and "unknown" or "unavailable",
+                text = string.format(
+                    "%s  ·  %d components  ·  max %s  ·  budget %s  ·  bags %s",
+                    tostring(kit.name),
+                    #(kit.components or {}),
+                    shortMoney(total),
+                    budget > 0 and shortMoney(budget) or "none",
+                    kit.useBags and "on" or "off"
+                ),
+            }
+        end
+    elseif self.kind == "kit" then
+        local kit = ns.Kits:Get(self.kitName)
+        if not kit then
+            return result
+        end
+        local live
+        if ns.Kits.lastObservationsKit == kit.id then
+            live = ns.Kits.lastObservations
+        end
+        local plan = ns.Kits:Plan(kit, { liveObservations = live })
+        for _, entry in ipairs(plan.rows) do
+            local observation = entry.observation
+            local seen = "not checked"
+            if observation and tonumber(observation.best) then
+                seen = string.format(
+                    "best %s%s",
+                    shortMoney(observation.best),
+                    observation.observedAt and (" · " .. ageText(observation.observedAt)) or ""
+                )
+            end
+            local text = string.format(
+                "%s  ·  need %d · bags %d · buy %d · cap %s  ·  %s%s",
+                tostring(entry.name or ("Item " .. tostring(entry.itemID))),
+                entry.need,
+                entry.have,
+                entry.buyQty,
+                shortMoney(entry.maxPrice),
+                entry.label,
+                entry.buyQty > 0 and ("  ·  " .. seen) or ""
+            )
+            result[#result + 1] = {
+                type = "component",
+                row = entry,
+                kit = kit,
+                plan = plan,
+                status = entry.status,
+                text = text,
+            }
+        end
+        self.kitPlan = plan
+    end
+    return result
+end
+
+function Board:Clamp()
+    local total = #self.items
+    if total == 0 then
+        self.cursor = 1
+        self.top = 1
+        return
+    end
+    if self.cursor < 1 then
+        self.cursor = 1
+    elseif self.cursor > total then
+        self.cursor = total
+    end
+    local maxTop = math.max(1, total - ROW_COUNT + 1)
+    local scrolloff = ns.db and ns.db.scrolloff or 10
+    local margin = math.min(math.max(0, tonumber(scrolloff) or 0), math.floor((ROW_COUNT - 1) / 2))
+    if self.cursor < self.top + margin then
+        self.top = self.cursor - margin
+    elseif self.cursor >= self.top + ROW_COUNT - margin then
+        self.top = self.cursor - ROW_COUNT + margin + 1
+    end
+    if self.top < 1 then
+        self.top = 1
+    elseif self.top > maxTop then
+        self.top = maxTop
+    end
+end
+
+function Board:Render()
+    if not self.frame then
+        return
+    end
+    local theme = colors()
+    self.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], theme.panelBg[4])
+    self.borderTop:SetColorTexture(theme.border[1], theme.border[2], theme.border[3], theme.border[4])
+    local title = "Targets"
+    local header = ""
+    local footer = ""
+    local kit = nil
+    if self.kind == "targets" then
+        title = "Target board · " .. tostring(ns.Targets:RealmName())
+        header = "Item · ceiling · status · last check"
+        footer = "j/k move · Enter buy · r check · R check all · e edit · d remove · Esc close"
+    elseif self.kind == "kits" then
+        title = "Kits"
+        header = "Kit · components · maximum cost · budget · bag subtraction"
+        footer = "j/k move · Enter open · d delete · Esc close"
+    elseif self.kind == "kit" then
+        kit = ns.Kits:Get(self.kitName)
+        title = "Kit · " .. tostring(kit and kit.name or self.kitName or "?")
+        header = "Component · need · bags · buy · ceiling · status · last check"
+        local plan = self.kitPlan
+        if kit and plan then
+            local spent = ns.Actions
+                    and ns.Actions.kitRun
+                    and ns.Actions.kitRun.id == kit.id
+                    and ns.Actions.kitRun.spent
+                or 0
+            self.note:SetText(
+                string.format(
+                    "Estimated %s · maximum %s · budget %s · spent %s",
+                    plan.estimate and shortMoney(plan.estimate) or "unknown",
+                    shortMoney(plan.totalCap),
+                    (tonumber(kit.budget) or 0) > 0 and shortMoney(kit.budget) or "none",
+                    shortMoney(spent)
+                )
+            )
+            setColor(self.note, theme.dim)
+        end
+        footer = "j/k move · Enter buy row · r run kit · e edit · d remove · b bags · Backspace kits · Esc close"
+    end
+    if self.kind ~= "kit" then
+        if self.noteText ~= "" then
+            self.note:SetText(self.noteText)
+            setColor(self.note, self.noteError and theme.red or theme.gold)
+        else
+            self.note:SetText("")
+        end
+    elseif self.noteText ~= "" then
+        self.note:SetText(self.note:GetText() .. " · " .. self.noteText)
+    end
+    self.title:SetText(title .. (self.busy and "  [checking...]" or ""))
+    setColor(self.title, theme.gold)
+    self.header:SetText(header)
+    setColor(self.header, theme.dim)
+    setColor(self.close, theme.dim)
+    self.footer:SetText(footer)
+    setColor(self.footer, theme.dim)
+    if self.note and self.kind == "kit" and self.noteText == "" and not kit then
+        self.note:SetText("")
+    end
+
+    self.items = self:BuildItems()
+    self:Clamp()
+    for index = 1, ROW_COUNT do
+        local frame = self.rows[index]
+        local itemIndex = self.top + index - 1
+        local item = self.items[itemIndex]
+        if item then
+            local highlighted = itemIndex == self.cursor
+            frame:Show()
+            frame.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], highlighted and 0.95 or 0.35)
+            if highlighted then
+                frame.bg:SetColorTexture(theme.tabActiveBg[1], theme.tabActiveBg[2], theme.tabActiveBg[3], 0.9)
+                frame.bar:SetColorTexture(theme.cursorBar[1], theme.cursorBar[2], theme.cursorBar[3], 1)
+                frame.bar:Show()
+            else
+                frame.bar:Hide()
+            end
+            local gutterNumber = highlighted and tostring(itemIndex) or tostring(math.abs(itemIndex - self.cursor))
+            frame.gutter:SetText(gutterNumber)
+            setColor(frame.gutter, highlighted and theme.gold or theme.dim)
+            frame.text:SetText(tostring(item.text or ""))
+            setColor(frame.text, rowColor(item.status, highlighted))
+        else
+            frame:Hide()
+        end
+    end
+    if #self.items == 0 then
+        local empty = self.rows[1]
+        empty:Show()
+        empty.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], 0)
+        empty.bar:Hide()
+        local text = "No wants yet. Add one with :want <item> <= <price>."
+        if self.kind == "kits" then
+            text = "No kits yet. Add a component with :kit add <name> <qty> <item> <= <price>."
+        elseif self.kind == "kit" then
+            text = "This kit has no components."
+        end
+        empty.gutter:SetText("")
+        empty.text:SetText(text)
+        setColor(empty.text, theme.dim)
+    end
+end
+
+function Board:MaybeAutoRefresh()
+    if self.kind ~= "targets" or self.busy or self.autoRefreshScheduled then
+        return
+    end
+    local stale = {}
+    local now = ns.Targets:Now()
+    for index = self.top, math.min(#self.items, self.top + ROW_COUNT - 1) do
+        local item = self.items[index]
+        local target = item and item.target
+        if target then
+            local observedAt = target.obs and tonumber(target.obs.observedAt)
+            if not observedAt or (now - observedAt) >= 300 then
+                stale[#stale + 1] = target
+            end
+        end
+    end
+    if #stale == 0 then
+        return
+    end
+    self.autoRefreshScheduled = true
+    C_Timer.After(0.3, function()
+        self.autoRefreshScheduled = false
+        if not self:IsShown() or self.kind ~= "targets" or self.busy then
+            return
+        end
+        local UI = ns.UI
+        if
+            not UI
+            or UI.state.demo
+            or UI.state.mode ~= "BOARD"
+            or (UI.IsPromptOpen and UI:IsPromptOpen())
+            or (UI.confirm and UI.confirm:IsShown())
+            or (ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy))
+            or not ns.Auction
+            or not ns.Auction:IsActive()
+            or ns.Auction:IsQueryPending()
+            or (UI.IsScanLocked and UI:IsScanLocked())
+        then
+            return
+        end
+        self:RefreshTargets(stale)
+    end)
+end
+
+function Board:Show(kind, opts)
+    opts = opts or {}
+    if not self:IsShown() then
+        self.previousMode = ns.UI and ns.UI.state and ns.UI.state.mode or nil
+        if self.previousMode == "BOARD" then
+            self.previousMode = nil
+        end
+    end
+    self.kind = kind or self.kind or "targets"
+    self.kitName = opts.kit or (self.kind == "kit" and self.kitName) or nil
+    self.busy = opts.busy and true or false
+    if opts.note then
+        self:SetNote(opts.note, opts.noteError)
+    elseif not opts.keepNote then
+        self.noteText = ""
+        self.noteError = false
+    end
+    if opts.focus then
+        self.cursor = math.max(1, tonumber(opts.focus) or 1)
+    elseif opts.resetCursor ~= false then
+        self.cursor = 1
+        self.top = 1
+    end
+    self.pendingG = false
+    self.frame:Show()
+    if ns.UI then
+        ns.UI.state.mode = "BOARD"
+        ns.UI:UpdateStatus()
+        ns.UI:FocusKeys()
+    end
+    self:Render()
+    if self.kind == "targets" and opts.refresh ~= false then
+        self:MaybeAutoRefresh()
+    end
+end
+
+function Board:Hide()
+    if not self.frame or not self:IsShown() then
+        return
+    end
+    if ns.Actions and ns.Actions.CancelBackground and self.busy then
+        ns.Actions:CancelBackground()
+    end
+    self.busy = false
+    self.frame:Hide()
+    if ns.UI then
+        if ns.UI.state.mode == "BOARD" then
+            local returnMode = self.previousMode
+            if not returnMode or returnMode == "BOARD" then
+                returnMode = "NORMAL"
+            end
+            ns.UI.state.mode = returnMode
+        end
+        self.previousMode = nil
+        ns.UI:UpdateStatus()
+        ns.UI:FocusKeys()
+    end
+end
+
+function Board:Selected()
+    return self.items[self.cursor]
+end
+
+function Board:Move(delta)
+    self.cursor = self.cursor + (delta or 1)
+    self.pendingG = false
+    self:Render()
+end
+
+function Board:SelectAllRefresh()
+    local targets = ns.Targets:List()
+    if #targets == 0 then
+        return
+    end
+    self:RefreshTargets(targets)
+end
+
+function Board:RefreshTargets(targets)
+    if self.busy or not targets or #targets == 0 then
+        return
+    end
+    local requests = {}
+    for _, target in ipairs(targets) do
+        requests[#requests + 1] = {
+            itemID = target.itemID,
+            name = target.name,
+            maxPrice = target.maxPrice,
+            targetKey = target.key or ns.Targets:KeyFor(target.itemID),
+        }
+    end
+    self.busy = true
+    self:SetNote(string.format("Checking %d target%s...", #requests, #requests == 1 and "" or "s"))
+    self:Render()
+    ns.Actions:ObserveMany(requests, function(_, cancelled)
+        self.busy = false
+        if cancelled then
+            self:SetNote("Check cancelled; completed rows were updated.")
+        else
+            self:SetNote("Checked " .. tostring(#requests) .. " target" .. (#requests == 1 and "" or "s") .. ".")
+        end
+        if self:IsShown() then
+            self:Render()
+        end
+    end)
+end
+
+function Board:EditSelected()
+    local item = self:Selected()
+    if not item then
+        return
+    end
+    local initial
+    local onSubmit
+    if item.type == "target" then
+        local target = item.target
+        initial = shortMoney(target.maxPrice)
+        onSubmit = function(text)
+            local maxPrice, err = ns.Actions:ParsePrice(text)
+            if not maxPrice then
+                ns.UI:SetMessage(err or "Enter a price.", true)
+                return
+            end
+            local updated
+            updated, err = ns.Targets:Add(target.itemID, target.name, maxPrice)
+            if not updated then
+                ns.UI:SetMessage(err or "Could not update target.", true)
+                return
+            end
+            ns.UI:SetMessage(string.format("Want: %s at or below %s.", target.name, shortMoney(maxPrice)))
+            self:Render()
+        end
+    elseif item.type == "component" then
+        local entry = item.row
+        initial = string.format("%d %s", entry.need, shortMoney(entry.maxPrice))
+        onSubmit = function(text)
+            local quantity, maxPrice = ns.Actions:ParseQuantityAndPrice(text)
+            if not quantity then
+                ns.UI:SetMessage(maxPrice or "Enter: <qty> <price>", true)
+                return
+            end
+            if not ns.Kits:UpdateComponent(item.kit.name, entry.itemID, quantity, maxPrice) then
+                ns.UI:SetMessage("Could not update component.", true)
+                return
+            end
+            self:SetNote("")
+            self:Render()
+        end
+    end
+    if not onSubmit then
+        return
+    end
+    ns.UI.prompt:Open("edit ", initial, "edit", function(text)
+        onSubmit(text)
+        ns.UI:FocusKeys()
+    end, nil, true, false)
+end
+
+function Board:DeleteSelected()
+    local item = self:Selected()
+    if not item then
+        return
+    end
+    if item.type == "target" then
+        local target = item.target
+        ns.UI:OpenConfirm("Remove target " .. tostring(target.name) .. "?", function()
+            ns.Targets:Remove(target.key or ns.Targets:KeyFor(target.itemID))
+            ns.UI:SetMessage("Target removed.")
+            self:Render()
+        end, nil, "BOARD")
+    elseif item.type == "kit" then
+        local kit = item.kit
+        ns.UI:OpenConfirm("Delete kit " .. tostring(kit.name) .. "?", function()
+            ns.Kits:Delete(kit.name)
+            ns.UI:SetMessage("Kit deleted.")
+            self.cursor = 1
+            self:Render()
+        end, nil, "BOARD")
+    elseif item.type == "component" then
+        local entry = item.row
+        ns.UI:OpenConfirm("Remove " .. tostring(entry.name) .. " from " .. tostring(item.kit.name) .. "?", function()
+            ns.Kits:RemoveComponent(item.kit.name, tostring(entry.itemID))
+            self:SetNote("")
+            self:Render()
+        end, nil, "BOARD")
+    end
+end
+
+function Board:OpenKit(name)
+    self.kind = "kit"
+    self.kitName = name
+    self.cursor = 1
+    self.top = 1
+    self.noteText = ""
+    self.noteError = false
+    self:Render()
+end
+
+function Board:RunSelectedTarget()
+    local item = self:Selected()
+    if not item or item.type ~= "target" then
+        return
+    end
+    local target = item.target
+    local defaultQuantity = math.max(1, tonumber(target.obs and target.obs.available) or 1)
+    ns.UI.prompt:Open("qty ", tostring(defaultQuantity), "edit", function(text)
+        local quantity, err = ns.Money.ParseQuantity(text, 999999)
+        if not quantity then
+            ns.UI:SetMessage(err or "Invalid quantity.", true)
+            return
+        end
+        self:Hide()
+        ns.Actions:Start({
+            kind = "buy",
+            itemID = target.itemID,
+            itemName = target.name,
+            quantity = quantity,
+            maxPrice = target.maxPrice,
+        }, { allowBoard = true, source = "target" })
+        ns.UI:FocusKeys()
+    end, nil, true, false)
+end
+
+function Board:RunSelectedComponent()
+    local item = self:Selected()
+    if not item or item.type ~= "component" then
+        return
+    end
+    local entry = item.row
+    if entry.buyQty <= 0 then
+        ns.UI:SetMessage(tostring(entry.name) .. " is already covered by your bags.")
+        return
+    end
+    self:Hide()
+    ns.Actions:Start({
+        kind = "buy",
+        itemID = entry.itemID,
+        itemName = entry.name,
+        quantity = entry.buyQty,
+        maxPrice = entry.maxPrice,
+    }, { allowBoard = true, source = "kit-row" })
+end
+
+function Board:Key(token)
+    if not self:IsShown() then
+        return true
+    end
+    if self.busy then
+        if token == "Esc" or token == "q" then
+            self:Hide()
+        end
+        return true
+    end
+    if self.pendingG then
+        self.pendingG = false
+        if token == "g" then
+            self.cursor = 1
+            self.top = 1
+            self:Render()
+        end
+        return true
+    end
+    if token == "Esc" or token == "q" or token == "Q" then
+        self:Hide()
+        return true
+    elseif token == "j" or token == "Down" then
+        self:Move(1)
+    elseif token == "k" or token == "Up" then
+        self:Move(-1)
+    elseif token == "g" then
+        self.pendingG = true
+    elseif token == "G" then
+        self.cursor = #self.items
+        self:Render()
+    elseif token == "C-d" or token == "PageDown" then
+        self:Move(5)
+    elseif token == "C-u" or token == "PageUp" then
+        self:Move(-5)
+    elseif token == "Backspace" and self.kind == "kit" then
+        self.kind = "kits"
+        self.kitName = nil
+        self.cursor = 1
+        self.top = 1
+        self.noteText = ""
+        self:Render()
+    elseif token == "Enter" or token == "o" then
+        local item = self:Selected()
+        if not item then
+            return true
+        end
+        if self.kind == "targets" then
+            self:RunSelectedTarget()
+        elseif self.kind == "kits" then
+            self:OpenKit(item.kit.name)
+        elseif self.kind == "kit" then
+            self:RunSelectedComponent()
+        end
+    elseif token == "r" then
+        if self.kind == "targets" then
+            local item = self:Selected()
+            if item and item.target then
+                self:RefreshTargets({ item.target })
+            end
+        elseif self.kind == "kit" then
+            local kit = ns.Kits:Get(self.kitName)
+            if kit then
+                ns.Actions:RunKit(kit.name)
+            end
+        end
+    elseif token == "R" then
+        if self.kind == "targets" then
+            self:SelectAllRefresh()
+        elseif self.kind == "kit" then
+            local kit = ns.Kits:Get(self.kitName)
+            if kit then
+                ns.Actions:RunKit(kit.name)
+            end
+        end
+    elseif token == "e" then
+        if self.kind == "targets" or self.kind == "kit" then
+            self:EditSelected()
+        end
+    elseif token == "d" or token == "Delete" then
+        if self.kind ~= "kit" then
+            self:DeleteSelected()
+        end
+    elseif token == "b" and self.kind == "kit" then
+        local kit = ns.Kits:Get(self.kitName)
+        if kit then
+            ns.Kits:SetUseBags(kit.name, not kit.useBags)
+            self:SetNote("Bag subtraction " .. (kit.useBags and "on" or "off") .. ".")
+            self:Render()
+        end
+    end
+    return true
+end
+
+function Board:ApplyTheme()
+    if self:IsShown() then
+        self:Render()
+    end
+end

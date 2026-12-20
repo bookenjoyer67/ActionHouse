@@ -25,6 +25,10 @@ loadModule("Util/Money.lua")
 loadModule("Util/Keys.lua")
 loadModule("State.lua")
 loadModule("History.lua")
+loadModule("Value.lua")
+loadModule("Targets.lua")
+loadModule("Kits.lua")
+loadModule("Actions.lua")
 loadModule("Demo.lua")
 loadModule("Tutorial.lua")
 loadModule("Scan.lua")
@@ -118,6 +122,14 @@ local from, to = state:GetVisualRange()
 eq("visual from", from, 1)
 eq("visual to", to, 7)
 eq("visual selection", #state:GetSelection(), 7)
+
+local early = State.New()
+eq("default scrolloff gives bottom lookahead", early.scrolloff, 10)
+early:SetRows(fixtureRows(40), true)
+early:SetCursor(12)
+early:EnsureVisible(20)
+eq("scroll starts around the middle", early.top, 2)
+check("cursor keeps rows visible below", early.cursor - early.top == 10, early.cursor - early.top)
 
 local sorted = State.New()
 sorted.sort = { field = "name", asc = false }
@@ -748,6 +760,193 @@ do
     ns.db.tutorial = oldTutorialDB
     ns.Theme = oldTheme
     ns.charDB = oldCharDB
+end
+
+-- Market actions, targets, kits, and value lens -----------------------------
+do
+    local Actions = ns.Actions
+    local Targets = ns.Targets
+    local Kits = ns.Kits
+    local Value = ns.Value
+    local oldDB = ns.db
+    local oldClock = History.clock
+
+    local buy, err = Actions:ParseBuy('20 "Copper Ore" <= 45s')
+    check("parse buy quoted", buy ~= nil, err)
+    eq("parse buy quantity", buy and buy.quantity, 20)
+    eq("parse buy cap", buy and buy.maxPrice, 4500)
+    eq("parse buy item", buy and buy.itemName, "Copper Ore")
+
+    buy, err = Actions:ParseBuy(" 3 Copper Ore <= 1g 5s")
+    check("parse buy unquoted spaces", buy ~= nil, err)
+    eq("parse buy unquoted item", buy and buy.itemName, "Copper Ore")
+    eq("parse buy cap mixed", buy and buy.maxPrice, 10500)
+
+    buy, err = Actions:ParseBuy("20 Copper Ore")
+    check("parse buy requires ceiling", buy == nil and err ~= nil)
+
+    local postSpec = Actions:ParsePost('20 "Linen Cloth" under 1c 24h')
+    check("parse post under", postSpec ~= nil)
+    eq("parse post item", postSpec and postSpec.itemName, "Linen Cloth")
+    eq("parse post pricing mode", postSpec and postSpec.pricing and postSpec.pricing.mode, "under")
+    eq("parse post pricing amount", postSpec and postSpec.pricing and postSpec.pricing.amount, 1)
+    eq("parse post duration", postSpec and postSpec.duration, 2)
+
+    postSpec = Actions:ParsePost("4 Linen Cloth match 48h")
+    eq("parse post match", postSpec and postSpec.pricing and postSpec.pricing.mode, "match")
+    eq("parse post 48h", postSpec and postSpec.duration, 3)
+
+    postSpec = Actions:ParsePost("4 Linen Cloth at 1g 12h")
+    eq("parse post fixed", postSpec and postSpec.pricing and postSpec.pricing.mode, "fixed")
+    eq("parse post fixed amount", postSpec and postSpec.pricing and postSpec.pricing.amount, 10000)
+    eq("parse post fixed duration", postSpec and postSpec.duration, 1)
+
+    postSpec = Actions:ParsePost("4 Under")
+    eq("parse post item named under", postSpec and postSpec.itemName, "Under")
+    eq("parse post no implicit pricing", postSpec and postSpec.pricing, nil)
+
+    postSpec, err = Actions:ParsePost("4 Linen Cloth 7h")
+    check("parse post rejects invalid duration", postSpec == nil and err ~= nil)
+
+    local want = Actions:ParseWant('"Copper Ore" <= 80s')
+    eq("parse want kind", want and want.kind, "want")
+    eq("parse want cap", want and want.maxPrice, 8000)
+    eq("parse want item", want and want.itemName, "Copper Ore")
+    want = Actions:ParseWant("Copper Ore <= 80s")
+    eq("parse want unquoted item", want and want.itemName, "Copper Ore")
+    want = Actions:ParseWant('5 "Copper Ore" <= 80s')
+    eq("parse want rejects leading quantity", want, nil)
+
+    local kitAdd, kitErr = Actions:ParseKitAdd('flask 20 "Fel Lotus" <= 2g')
+    check("parse kit add", kitAdd ~= nil, kitErr)
+    eq("parse kit name", kitAdd and kitAdd.name, "flask")
+    eq("parse kit item", kitAdd and kitAdd.itemName, "Fel Lotus")
+    eq("parse kit cap", kitAdd and kitAdd.maxPrice, 20000)
+
+    local qty, price = Actions:ParseQuantityAndPrice("12 45s")
+    eq("parse edit qty", qty, 12)
+    eq("parse edit price", price, 4500)
+
+    ns.db = { postRulesEnabled = true }
+    check("rule set", Actions:SetRule(2770, { mode = "under", amount = 2 }, 2) == true)
+    local rule = Actions:GetRule(2770)
+    eq("rule mode", rule and rule.pricing and rule.pricing.mode, "under")
+    eq("rule amount", rule and rule.pricing and rule.pricing.amount, 2)
+    eq("rule duration", rule and rule.duration, 2)
+    eq("rule fixed is not stored", Actions:SetRule(2770, { mode = "fixed", amount = 5000 }, 2), false)
+    ns.db.postRulesEnabled = false
+    Actions:SetRule(2771, { mode = "match" }, 2)
+    eq("rule disabled is not stored", Actions:GetRule(2771), nil)
+    ns.db.postRulesEnabled = true
+    check("rule forget", Actions:ForgetRule(2770) == true)
+    eq("rule forgotten", Actions:GetRule(2770), nil)
+
+    History.clock = function()
+        return 2000000
+    end
+    ns.db = {
+        priceHistory = { version = 1, items = {} },
+        targets = { version = 1, byRealm = {} },
+        kits = { version = 1, list = {} },
+        postRules = { version = 1, items = {} },
+        valueLens = true,
+        postRulesEnabled = true,
+    }
+    Value:ClearCache()
+    for index = 3, 0, -1 do
+        History:Record(2770, {
+            min = 900,
+            market = 1000,
+            qty = 50,
+            t = 2000000 - index * 86400,
+            src = "scan",
+        }, { coalesce = 0, itemKey = commodityKey, name = "Copper Ore" })
+    end
+    local compare = Value:Compare({ view = "commodity", itemID = 2770, price = 720 })
+    check("value compares to lowest basis", compare ~= nil, compare and compare.pct)
+    eq("value median lowest basis pct", compare and compare.rounded, -20)
+    eq("value label signed", compare and compare.label, "-20%")
+    eq("value insufficient history", Value:Compare({ view = "commodity", itemID = 9999, price = 100 }), nil)
+    local rows = {
+        { view = "commodity", itemID = 2770, price = 720, name = "Copper Ore" },
+        { view = "commodity", itemID = 9999, price = 100, name = "Unknown" },
+    }
+    Value:DecorateRows(rows)
+    eq("value annotates row", rows[1].valueText, "-20%")
+    eq("value leaves unknown blank", rows[2].valueText, nil)
+
+    local target, targetErr = Targets:Add(2770, "Copper Ore", 1000)
+    check("target add", target ~= nil, targetErr)
+    eq("target stores no quantity", target and target.quantity, nil)
+    local observation = Targets:AnalyzeRows({
+        { view = "commodity", price = 900, qty = 5, status = "yours" },
+        { view = "commodity", price = 1000, qty = 10, status = "active" },
+        { view = "commodity", price = 1100, qty = 10, status = "active" },
+    }, 1000)
+    eq("observation excludes own best", observation.best, 1000)
+    eq("observation excludes own quantity", observation.available, 10)
+    local purchase = Targets:AnalyzePurchase({
+        { view = "commodity", price = 900, qty = 5, status = "active" },
+        { view = "commodity", price = 1000, qty = 10, status = "active" },
+    }, 15, 1100)
+    check("purchase analysis fills within cap", purchase.canFill == true)
+    eq("purchase analysis estimated cost", purchase.estimatedCost, 5 * 900 + 10 * 1000)
+    Targets:Observe(target.key, observation)
+    local status, label = Targets:Status(target)
+    eq("target status ready", status, "ready")
+    eq("target status label", label, "at target")
+    Targets:Add(2770, "Copper Ore", 950)
+    eq("target update ceiling", Targets:Get(target.key).maxPrice, 950)
+    status, label = Targets:Status(Targets:Get(target.key))
+    eq("target updated status above", status, "above")
+    eq("target updated status gap", label, "+50c above")
+    eq("target update stores no quantity", Targets:Get(target.key).quantity, nil)
+    eq("target find by name", Targets:Find("copper ore") == Targets:Get(target.key), true)
+
+    local kit, kitAddErr = Kits:AddComponent("flask", 2770, "Copper Ore", 20, 1000)
+    check("kit component add", kit ~= nil, kitAddErr)
+    Kits:AddComponent("flask", 10940, "Linen Cloth", 4, 500)
+    kit = Kits:Get("Flask")
+    check("kit get case insensitive", kit ~= nil)
+    local plan = Kits:Plan(kit, {
+        bagCount = function(itemID)
+            return itemID == 2770 and 5 or 0
+        end,
+    })
+    eq("kit plan rows", #plan.rows, 2)
+    eq("kit plan bag subtraction", plan.rows[1].buyQty, 15)
+    eq("kit plan no bags for second", plan.rows[2].buyQty, 4)
+    eq("kit plan max cost", plan.totalCap, 15 * 1000 + 4 * 500)
+    Kits:SetUseBags("flask", false)
+    plan = Kits:Plan(kit, {
+        bagCount = function()
+            return 99
+        end,
+    })
+    eq("kit bags off buys all", plan.rows[1].buyQty, 20)
+    check("kit reserved name rejected", Kits:GetOrCreate("run") == nil)
+    check("kit update component", Kits:UpdateComponent("flask", 2770, 10, 800) == true)
+    eq("kit component updated", kit.components[1].quantity, 10)
+    check("kit budget", Kits:SetBudget("flask", 50000) == true)
+    eq("kit budget saved", Kits:Get("flask").budget, 50000)
+
+    Actions:RememberLast({ kind = "buy", itemName = "Copper Ore", quantity = 20, maxPrice = 4500 }, 20)
+    local last = Actions:GetLast()
+    eq("last action remembered", last and last.kind, "buy")
+    eq("last action cap", last and last.maxPrice, 4500)
+    Actions:RememberLast({
+        kind = "post",
+        itemName = "Linen Cloth",
+        quantity = 4,
+        pricing = { mode = "under", amount = 1 },
+        duration = 2,
+    }, 4)
+    last = Actions:GetLast()
+    eq("last post remembered", last and last.pricing and last.pricing.mode, "under")
+
+    Actions:ClearLast()
+    ns.db = oldDB
+    History.clock = oldClock
 end
 
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))

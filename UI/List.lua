@@ -25,8 +25,8 @@ end
 
 local COLUMNS = {
     buy = {
-        { key = "index", label = "#", width = 0.05, align = "RIGHT" },
-        { key = "name", label = "ITEM", width = 0.36, align = "LEFT" },
+        { key = "index", label = "#", width = 0.06, align = "RIGHT" },
+        { key = "name", label = "ITEM", width = 0.35, align = "LEFT" },
         { key = "level", label = "LVL", width = 0.06, align = "RIGHT" },
         { key = "qty", label = "QTY", width = 0.08, align = "RIGHT" },
         { key = "price", label = "BID", width = 0.15, align = "RIGHT" },
@@ -34,15 +34,15 @@ local COLUMNS = {
         { key = "time", label = "TIME", width = 0.10, align = "RIGHT" },
     },
     sell = {
-        { key = "index", label = "#", width = 0.05, align = "RIGHT" },
-        { key = "name", label = "ITEM", width = 0.45, align = "LEFT" },
+        { key = "index", label = "#", width = 0.06, align = "RIGHT" },
+        { key = "name", label = "ITEM", width = 0.44, align = "LEFT" },
         { key = "qty", label = "COUNT", width = 0.10, align = "RIGHT" },
         { key = "kind", label = "TYPE", width = 0.15, align = "LEFT" },
         { key = "status", label = "STATUS", width = 0.25, align = "LEFT" },
     },
     owned = {
-        { key = "index", label = "#", width = 0.05, align = "RIGHT" },
-        { key = "name", label = "ITEM", width = 0.32, align = "LEFT" },
+        { key = "index", label = "#", width = 0.06, align = "RIGHT" },
+        { key = "name", label = "ITEM", width = 0.31, align = "LEFT" },
         { key = "qty", label = "QTY", width = 0.07, align = "RIGHT" },
         { key = "price", label = "BID", width = 0.14, align = "RIGHT" },
         { key = "buyout", label = "BUYOUT", width = 0.14, align = "RIGHT" },
@@ -50,8 +50,8 @@ local COLUMNS = {
         { key = "status", label = "STATUS", width = 0.18, align = "LEFT" },
     },
     bids = {
-        { key = "index", label = "#", width = 0.05, align = "RIGHT" },
-        { key = "name", label = "ITEM", width = 0.32, align = "LEFT" },
+        { key = "index", label = "#", width = 0.06, align = "RIGHT" },
+        { key = "name", label = "ITEM", width = 0.31, align = "LEFT" },
         { key = "qty", label = "QTY", width = 0.07, align = "RIGHT" },
         { key = "price", label = "YOUR BID", width = 0.14, align = "RIGHT" },
         { key = "buyout", label = "BUYOUT", width = 0.14, align = "RIGHT" },
@@ -59,8 +59,8 @@ local COLUMNS = {
         { key = "status", label = "STATUS", width = 0.18, align = "LEFT" },
     },
     upgrades = {
-        { key = "index", label = "#", width = 0.05, align = "RIGHT" },
-        { key = "name", label = "ITEM", width = 0.33, align = "LEFT" },
+        { key = "index", label = "#", width = 0.06, align = "RIGHT" },
+        { key = "name", label = "ITEM", width = 0.32, align = "LEFT" },
         { key = "slot", label = "SLOT", width = 0.10, align = "LEFT" },
         { key = "spec", label = "SPEC", width = 0.12, align = "LEFT" },
         { key = "replaces", label = "REPLACES", width = 0.18, align = "LEFT" },
@@ -151,9 +151,12 @@ local function blendColor(red, green, blue, overlay)
     return red * inverse + overlay[1] * alpha, green * inverse + overlay[2] * alpha, blue * inverse + overlay[3] * alpha
 end
 
-local function cellText(key, row, slot)
+local function cellText(key, row, slot, cursor)
     if key == "index" then
-        return tostring(slot)
+        if slot == cursor then
+            return tostring(slot)
+        end
+        return tostring(math.abs(slot - (cursor or slot)))
     elseif key == "name" then
         local favorite = false
         if
@@ -163,11 +166,16 @@ local function cellText(key, row, slot)
         then
             favorite = ns.Auction:IsRowFavorite(row) and true or false
         end
-        local text = shortText(row.name, favorite and 54 or 58)
+        local text = shortText(row.name, favorite and 50 or 54)
         if favorite then
-            return "* " .. text
+            text = "* " .. text
+        end
+        if row.valueText and row.valueText ~= "" then
+            text = text .. " " .. tostring(row.valueText)
         end
         return text
+    elseif key == "value" then
+        return tostring(row.valueText or "")
     elseif key == "level" then
         return row.level and row.level > 0 and tostring(row.level) or ""
     elseif key == "qty" then
@@ -205,10 +213,23 @@ end
 
 local function cellColor(key, row, highlighted)
     local selectedText = COLORS.selectedText or COLORS.text
-    if key == "name" then
+    if key == "index" then
+        if highlighted then
+            return COLORS.gold[1], COLORS.gold[2], COLORS.gold[3]
+        end
+        return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
+    elseif key == "name" then
         return qualityColor(row.quality or 1)
     elseif key == "price" or key == "buyout" then
         return COLORS.gold[1], COLORS.gold[2], COLORS.gold[3]
+    elseif key == "value" then
+        local pct = tonumber(row.valuePct)
+        if pct and pct < 0 then
+            return COLORS.green[1], COLORS.green[2], COLORS.green[3]
+        elseif pct and pct > 0 then
+            return COLORS.red[1], COLORS.red[2], COLORS.red[3]
+        end
+        return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
     elseif key == "pct" then
         return COLORS.green[1], COLORS.green[2], COLORS.green[3]
     elseif key == "slot" then
@@ -243,6 +264,13 @@ local function cellColor(key, row, highlighted)
     return COLORS.text[1], COLORS.text[2], COLORS.text[3]
 end
 
+local function columnPad(column)
+    if column.key == "index" then
+        return S(-2)
+    end
+    return S(6)
+end
+
 function List.CreateHeader(parent, spec)
     local header = CreateFrame("Frame", nil, parent)
     header:SetHeight(rowHeight())
@@ -255,7 +283,7 @@ function List.CreateHeader(parent, spec)
         local text = ns.Fonts:Create(header, "ARTWORK", "GameFontNormalSmall")
         local cellWidth = width * column.width
         local indent = column.key == "name" and nameIndent() or 0
-        local pad = S(6)
+        local pad = columnPad(column)
         text:SetPoint("TOPLEFT", header, "TOPLEFT", x + pad + indent, 0)
         text:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", x + pad + indent, 0)
         text:SetWidth(math.max(S(8), cellWidth - S(GAP) - indent))
@@ -272,11 +300,11 @@ function List.CreateHeader(parent, spec)
         self:SetHeight(rowHeight())
         local total = math.max(1, self:GetWidth())
         local offset = 0
-        local pad = S(6)
         for index, column in ipairs(self.spec) do
             local text = self.texts[index]
             local cellWidth = total * column.width
             local indent = column.key == "name" and nameIndent() or 0
+            local pad = columnPad(column)
             text:ClearAllPoints()
             text:SetPoint("TOPLEFT", self, "TOPLEFT", offset + pad + indent, 0)
             text:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", offset + pad + indent, 0)
@@ -326,7 +354,6 @@ end
 function List:LayoutRow(row)
     local total = math.max(1, self.frame:GetWidth())
     local offset = 0
-    local pad = S(6)
     local height = rowHeight()
     for index, column in ipairs(self.columns) do
         local text = row.texts[index]
@@ -336,6 +363,7 @@ function List:LayoutRow(row)
         end
         local cellWidth = total * column.width
         local indent = column.key == "name" and nameIndent() or 0
+        local pad = columnPad(column)
         text:ClearAllPoints()
         text:SetPoint("TOPLEFT", row, "TOPLEFT", pad + offset + indent, 0)
         text:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", pad + offset + indent, 0)
@@ -525,7 +553,7 @@ function List:Refresh()
     local visible = math.max(1, math.floor(height / heightPerRow))
     self:EnsureRows(visible)
 
-    self.state:EnsureVisible(visible, ns.db and ns.db.scrolloff or 3)
+    self.state:EnsureVisible(visible, ns.db and ns.db.scrolloff or 10)
     local first = self.state.top
     local last = math.min(#self.state.rows, first + visible - 1)
     local visualFrom, visualTo = self.state:GetVisualRange()
@@ -609,7 +637,7 @@ function List:Refresh()
                 local text = row.texts[columnIndex]
                 if text then
                     text:Show()
-                    text:SetText(cellText(column.key, data, dataIndex))
+                    text:SetText(cellText(column.key, data, dataIndex, self.state.cursor))
                     local r, g, b = cellColor(column.key, data, selected or inVisual)
                     text:SetTextColor(r, g, b)
                     if column.key == "name" then

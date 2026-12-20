@@ -773,11 +773,15 @@ local files = {
     "Fonts.lua",
     "State.lua",
     "History.lua",
+    "Value.lua",
+    "Targets.lua",
+    "Kits.lua",
     "Demo.lua",
     "Tutorial.lua",
     "Auction.lua",
     "Sell.lua",
     "Manage.lua",
+    "Actions.lua",
     "Scan.lua",
     "UI/List.lua",
     "UI/Prompt.lua",
@@ -786,6 +790,7 @@ local files = {
     "UI/SellForm.lua",
     "UI/ThemePicker.lua",
     "UI/History.lua",
+    "UI/Board.lua",
     "UI/Tutorial.lua",
     "UI/Frame.lua",
     "Keymap.lua",
@@ -3264,23 +3269,23 @@ check(
 check("update ignores wrong prefix", ns.UpdateCheck:ReceiveAddonMessage("OTHER", "AHV1|9.9.9", "GUILD", "Bad") == false)
 check(
     "update shows newer version notice",
-    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.0", "GUILD", "Helper-Realm") == true
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.5", "GUILD", "Helper-Realm") == true
 )
 check(
     "update notice mentions CurseForge and sender",
     #updateMessages == updatesBefore + 1
-        and updateMessages[#updateMessages]:find("0.9.0", 1, true) ~= nil
+        and updateMessages[#updateMessages]:find("0.9.5", 1, true) ~= nil
         and updateMessages[#updateMessages]:find("CurseForge", 1, true) ~= nil
         and updateMessages[#updateMessages]:find("Helper-Realm", 1, true) ~= nil,
     updateMessages[#updateMessages]
 )
 check(
     "update notice not repeated for same version",
-    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.0", "GUILD", "Helper") == false
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.5", "GUILD", "Helper") == false
 )
 check(
     "update status shows seen version",
-    ns.UpdateCheck:Status():find("0.9.0", 1, true) ~= nil,
+    ns.UpdateCheck:Status():find("0.9.5", 1, true) ~= nil,
     ns.UpdateCheck:Status()
 )
 
@@ -3754,8 +3759,7 @@ do
     panel:ShowHub(Tutorial:HubView("complete", "themes"))
     check(
         "tutorial complete hub grows for long body",
-        panel.hubFrame:GetHeight() > ns.Fonts:Scale(338)
-            and panel.hubFrame.body:GetHeight() > ns.Fonts:Scale(50),
+        panel.hubFrame:GetHeight() > ns.Fonts:Scale(338) and panel.hubFrame.body:GetHeight() > ns.Fonts:Scale(50),
         tostring(panel.hubFrame:GetHeight()) .. "/" .. tostring(panel.hubFrame.body:GetHeight())
     )
     local longView = Tutorial:HubView("hub")
@@ -3837,8 +3841,7 @@ do
     check("buy commodity row visible", commodityFrame ~= nil)
     check(
         "buy commodity unit price is in buyout column",
-        commodityFrame and commodityFrame.texts[5]:GetText() == ""
-            and commodityFrame.texts[6]:GetText() == "12s",
+        commodityFrame and commodityFrame.texts[5]:GetText() == "" and commodityFrame.texts[6]:GetText() == "12s",
         commodityFrame and (commodityFrame.texts[5]:GetText() .. "/" .. commodityFrame.texts[6]:GetText())
     )
     local itemFrame = rowFrameFor(function(data)
@@ -3847,8 +3850,7 @@ do
     check("buy item row visible", itemFrame ~= nil)
     check(
         "buy item bid and buyout stay separate",
-        itemFrame and itemFrame.texts[5]:GetText() == "12g"
-            and itemFrame.texts[6]:GetText() == "350g",
+        itemFrame and itemFrame.texts[5]:GetText() == "12g" and itemFrame.texts[6]:GetText() == "350g",
         itemFrame and (itemFrame.texts[5]:GetText() .. "/" .. itemFrame.texts[6]:GetText())
     )
 
@@ -3882,8 +3884,7 @@ do
     end)
     check(
         "browse item min price is in buyout column",
-        browseFrame and browseFrame.texts[5]:GetText() == ""
-            and browseFrame.texts[6]:GetText() == "48g 99s",
+        browseFrame and browseFrame.texts[5]:GetText() == "" and browseFrame.texts[6]:GetText() == "48g 99s",
         browseFrame and (browseFrame.texts[5]:GetText() .. "/" .. browseFrame.texts[6]:GetText())
     )
     local ownedFallbackFrame = rowFrameFor(function(data)
@@ -3891,10 +3892,10 @@ do
     end)
     check(
         "owned commodity buyout fallback renders when unit price is zero",
-        ownedFallbackFrame and ownedFallbackFrame.texts[5]:GetText() == ""
-            and ownedFallbackFrame.texts[6]:GetText() == "2g 20s",
         ownedFallbackFrame
-            and (ownedFallbackFrame.texts[5]:GetText() .. "/" .. ownedFallbackFrame.texts[6]:GetText())
+            and ownedFallbackFrame.texts[5]:GetText() == ""
+            and ownedFallbackFrame.texts[6]:GetText() == "2g 20s",
+        ownedFallbackFrame and (ownedFallbackFrame.texts[5]:GetText() .. "/" .. ownedFallbackFrame.texts[6]:GetText())
     )
 
     ns.UI:ShowDemo("owned")
@@ -3904,8 +3905,7 @@ do
     end)
     check(
         "owned commodity unit price is in buyout column",
-        ownedCommodity and ownedCommodity.texts[4]:GetText() == ""
-            and ownedCommodity.texts[5]:GetText() == "11s",
+        ownedCommodity and ownedCommodity.texts[4]:GetText() == "" and ownedCommodity.texts[5]:GetText() == "11s",
         ownedCommodity and (ownedCommodity.texts[4]:GetText() .. "/" .. ownedCommodity.texts[5]:GetText())
     )
     local ownedItem = rowFrameFor(function(data)
@@ -3913,8 +3913,7 @@ do
     end)
     check(
         "owned item bid and buyout stay separate",
-        ownedItem and ownedItem.texts[4]:GetText() == "9g 50s"
-            and ownedItem.texts[5]:GetText() == "320g",
+        ownedItem and ownedItem.texts[4]:GetText() == "9g 50s" and ownedItem.texts[5]:GetText() == "320g",
         ownedItem and (ownedItem.texts[4]:GetText() .. "/" .. ownedItem.texts[5]:GetText())
     )
 
@@ -3925,8 +3924,7 @@ do
     end)
     check(
         "bids item bid and buyout stay separate",
-        bidItem and bidItem.texts[4]:GetText() == "11g"
-            and bidItem.texts[5]:GetText() == "350g",
+        bidItem and bidItem.texts[4]:GetText() == "11g" and bidItem.texts[5]:GetText() == "350g",
         bidItem and (bidItem.texts[4]:GetText() .. "/" .. bidItem.texts[5]:GetText())
     )
 
@@ -4096,7 +4094,8 @@ do
     )
     check(
         "history visible rows fit above footer",
-        ns.Fonts:Scale(228) + panel.visibleRows * ns.Fonts:Scale(18) <= panel.frame:GetHeight() - ns.Fonts:Scale(34) + 0.01,
+        ns.Fonts:Scale(228) + panel.visibleRows * ns.Fonts:Scale(18)
+            <= panel.frame:GetHeight() - ns.Fonts:Scale(34) + 0.01,
         tostring(panel.visibleRows) .. "/" .. tostring(panel.frame:GetHeight())
     )
     check(
@@ -4105,11 +4104,7 @@ do
         tostring(panel.visibleRows)
     )
     panel:Key("G")
-    check(
-        "history scroll clamps to visible rows",
-        panel.scroll == #samples - panel.visibleRows,
-        tostring(panel.scroll)
-    )
+    check("history scroll clamps to visible rows", panel.scroll == #samples - panel.visibleRows, tostring(panel.scroll))
     check(
         "history chart labels stay inside narrow panel",
         panel.chartLabelLeft + panel.chartLabelWidth <= panel.frame:GetWidth() - ns.Fonts:Scale(12) + 0.01,
@@ -4120,6 +4115,397 @@ do
     UIParent.__width = oldWidth
     UIParent.__height = oldHeight
     ns.UI:SetTextScale(100)
+end
+
+-- Market actions, boards, kits, and the value lens --------------------------
+do
+    local oldBrowse = browseResults
+    local oldCommodity = commodityResults
+    ns.UI:Hide()
+    ns.Actions:OnUIHidden()
+    ns.Actions:ClearLast()
+    ns.Actions:ClearRules()
+    ns.Targets:ClearAll()
+    ns.Kits:Delete("smokekit")
+    ns.db.autoShow = true
+    ns.db.valueLens = true
+    ns.db.postRulesEnabled = true
+    favoriteItemID = nil
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.Auction.mode = "browse"
+    ns.Auction.detail = nil
+    ns.UI:SetTab("buy")
+    check("market smoke live", ns.UI:IsShown() and not ns.UI.state.demo and ns.Auction:IsActive())
+
+    browseResults = {
+        {
+            itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            minPrice = 1200,
+            totalQuantity = 30,
+            containsOwnerItem = false,
+        },
+    }
+    commodityResults = {
+        { auctionID = 501, quantity = 10, unitPrice = 1200, timeLeftSeconds = 3600, owners = { "Seller A" } },
+        { auctionID = 502, quantity = 20, unitPrice = 1300, timeLeftSeconds = 7200, owners = { "Seller B" } },
+    }
+
+    -- Capped buy: a quote that moves above the ceiling is cancelled automatically.
+    calls.startPurchase = nil
+    calls.cancelPurchase = nil
+    calls.confirmPurchase = nil
+    ns.Commands:Run('buy 20 "Copper Ore" <= 13s')
+    check("buy intent resolving", ns.Actions.job ~= nil)
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("buy intent resolved detail", ns.Auction.mode == "detail")
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    check(
+        "buy intent requested quote",
+        calls.startPurchase and calls.startPurchase.quantity == 20,
+        calls.startPurchase and calls.startPurchase.quantity
+    )
+    ns.Auction:OnEvent("COMMODITY_PRICE_UPDATED", 1400, 28000)
+    check("over-cap quote cancelled", calls.cancelPurchase == true and not ns.UI.confirm:IsShown())
+    check("over-cap quote not confirmed", calls.confirmPurchase == nil)
+    check("over-cap quote clears active buy", ns.Actions.activeBuy == nil)
+    check("over-cap quote not remembered", ns.Actions:GetLast() == nil)
+
+    -- A quote within the ceiling uses the normal confirmation and is remembered.
+    calls.startPurchase = nil
+    calls.confirmPurchase = nil
+    ns.Auction:ClearPending()
+    ns.UI:SetTab("buy")
+    ns.Commands:Run('buy 20 "Copper Ore" <= 15s')
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    check("buy intent quote within cap", calls.startPurchase and calls.startPurchase.quantity == 20)
+    ns.Auction:OnEvent("COMMODITY_PRICE_UPDATED", 1200, 24000)
+    check("within-cap quote opens confirm", ns.UI.confirm:IsShown())
+    ns.Keymap:OnKey("y", "Y")
+    check("buy confirm submits purchase", calls.confirmPurchase and calls.confirmPurchase.quantity == 20)
+    ns.Auction:OnEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    check(
+        "buy intent remembered",
+        ns.Actions:GetLast() and ns.Actions:GetLast().kind == "buy" and ns.Actions:GetLast().maxPrice == 1500
+    )
+    flushTimers()
+    ns.Auction:ClearPending()
+
+    -- Targets: add through resolution, open the board, and refresh via a headless check.
+    ns.Auction.mode = "browse"
+    ns.Auction.detail = nil
+    ns.UI:SetTab("buy")
+    ns.Commands:Run('want "Copper Ore" <= 15s')
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    local targets = ns.Targets:List()
+    check("want added target", #targets == 1 and targets[1].itemID == 2770 and targets[1].quantity == nil, #targets)
+    ns.Commands:Run("wants")
+    check("target board shown", ns.UI.board:IsShown() and ns.UI.state.mode == "BOARD")
+    check("target board row built", ns.UI.board.items[1] ~= nil and ns.UI.board.items[1].type == "target")
+    ns.Targets:Add(2771, "Test Item", 2000)
+    ns.UI.board:Render()
+    check(
+        "target board relative gutter",
+        ns.UI.board.rows[1].gutter:GetText() == "1"
+            and ns.UI.board.rows[2].gutter:GetText() == "1"
+            and not ns.UI.board.rows[3]:IsShown()
+    )
+    ns.Targets:Remove(ns.Targets:KeyFor(2771))
+    ns.UI.board:Render()
+    ns.UI.board:Key("r")
+    check("target board checking", ns.UI.board.busy and ns.Actions.observe ~= nil)
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    check("target board refresh finished", not ns.UI.board.busy and ns.Actions.observe == nil)
+    local target = ns.Targets:List()[1]
+    check(
+        "target observation recorded",
+        target.obs and target.obs.best == 1200 and target.obs.available == 30,
+        target.obs and target.obs.available
+    )
+    check(
+        "target board status ready",
+        ns.UI.board.items[1] and ns.UI.board.items[1].status == "ready",
+        ns.UI.board.items[1] and ns.UI.board.items[1].status
+    )
+    ns.UI.board:Key("e")
+    check(
+        "target board edit opens prompt above board",
+        ns.UI:IsPromptOpen() and ns.UI.prompt.frame:GetFrameLevel() > ns.UI.board.frame:GetFrameLevel()
+    )
+    check("target edit prompt contains only price", ns.UI.prompt.edit:GetText() == "15s", ns.UI.prompt.edit:GetText())
+    ns.UI.prompt.edit:SetText("12s")
+    ns.UI.prompt:Submit()
+    target = ns.Targets:List()[1]
+    check(
+        "target board edit saves cap",
+        target and target.maxPrice == 1200 and target.quantity == nil,
+        target and target.maxPrice
+    )
+    ns.UI.board:Key("Enter")
+    check(
+        "target Enter prompts for buy quantity",
+        ns.UI:IsPromptOpen() and ns.UI.prompt.edit:GetText() == "30",
+        ns.UI.prompt.edit:GetText()
+    )
+    ns.UI.prompt:Close()
+    ns.UI.board:Key("d")
+    check("target board delete asks to confirm", ns.UI.confirm:IsShown() and ns.UI.state.mode == "CONFIRM")
+    ns.Keymap:OnKey("y", "Y")
+    check("target board delete removes target", #ns.Targets:List() == 0)
+    check("target board returns after confirm", ns.UI.board:IsShown() and ns.UI.state.mode == "BOARD", ns.UI.state.mode)
+    ns.UI.board:Key("Esc")
+    check("target board closed", not ns.UI.board:IsShown() and ns.UI.state.mode == "NORMAL", ns.UI.state.mode)
+
+    -- Kits: add a component, preflight, and walk a confirmed run.
+    ns.Auction.mode = "browse"
+    ns.Auction.detail = nil
+    ns.Auction:ClearPending()
+    ns.UI:SetTab("buy")
+    ns.Commands:Run('kit add smokekit 5 "Copper Ore" <= 15s')
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    local kit = ns.Kits:Get("smokekit")
+    check("kit component added by command", kit and #kit.components == 1 and kit.components[1].itemID == 2770)
+    ns.Kits:SetUseBags("smokekit", false)
+    calls.startPurchase = nil
+    calls.confirmPurchase = nil
+    ns.Commands:Run("kit run smokekit")
+    check("kit preflight started", ns.UI.board:IsShown() and ns.UI.board.busy and ns.Actions.observe ~= nil)
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    check("kit run active after preflight", ns.Actions.kitRun ~= nil and ns.Actions.kitRun.index == 1)
+    check(
+        "kit first step querying lots",
+        ns.Actions.job ~= nil and ns.Actions.job.kind == "kitbuy",
+        ns.Actions.job and ns.Actions.job.kind
+    )
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    check(
+        "kit first step requested quote",
+        calls.startPurchase and calls.startPurchase.quantity == 5,
+        calls.startPurchase and calls.startPurchase.quantity
+    )
+    ns.Auction:OnEvent("COMMODITY_PRICE_UPDATED", 1200, 6000)
+    check("kit quote waits for confirmation", ns.UI.confirm:IsShown())
+    ns.Keymap:OnKey("y", "Y")
+    ns.Auction:OnEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    check(
+        "kit step spend recorded",
+        ns.Actions.kitRun and ns.Actions.kitRun.spent == 6000,
+        ns.Actions.kitRun and ns.Actions.kitRun.spent
+    )
+    flushTimers()
+    check(
+        "kit run completed",
+        ns.Actions.kitRun == nil and ns.UI.board:IsShown() and ns.UI.board.kind == "kit",
+        ns.UI.board.kind
+    )
+    ns.UI.board:Key("Esc")
+    ns.Auction:ClearPending()
+
+    -- A quote that drifts above the remaining kit budget is cancelled and pauses the run.
+    ns.Kits:SetBudget("smokekit", 6100)
+    calls.startPurchase = nil
+    calls.cancelPurchase = nil
+    ns.Auction.mode = "browse"
+    ns.Auction.detail = nil
+    ns.UI:SetTab("buy")
+    ns.Commands:Run("kit run smokekit")
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    check("budget test requested quote", calls.startPurchase and calls.startPurchase.quantity == 5)
+    ns.Auction:OnEvent("COMMODITY_PRICE_UPDATED", 1300, 6500)
+    check("kit budget breach cancels quote", calls.cancelPurchase == true and not ns.UI.confirm:IsShown())
+    check(
+        "kit budget breach pauses run",
+        ns.Actions.kitRun ~= nil and ns.Actions.kitRun.paused == true and ns.Actions.kitRun.spent == 0
+    )
+    ns.Commands:Run("kit stop smokekit")
+    check("paused kit can be stopped", ns.Actions.kitRun == nil)
+    ns.Kits:SetBudget("smokekit", 0)
+    ns.Auction:ClearPending()
+
+    -- Value lens: like-for-like lowest price against history, sort, and toggle.
+    local now = ns.History:Now()
+    local itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+    local historyKey = ns.History:KeyFor(2770, itemKey)
+    ns.History:ClearKey(historyKey)
+    for index = 3, 0, -1 do
+        ns.History:Record(2770, {
+            min = 900,
+            market = 1000,
+            qty = 30,
+            t = now - index * 86400,
+            src = "scan",
+        }, { coalesce = 0, itemKey = itemKey, name = "Copper Ore" })
+    end
+    ns.Value:ClearCache()
+    ns.Auction:ClearPending()
+    ns.Auction.mode = "browse"
+    ns.Auction.detail = nil
+    browseResults = {
+        {
+            itemKey = itemKey,
+            minPrice = 720,
+            totalQuantity = 30,
+            containsOwnerItem = false,
+        },
+        {
+            itemKey = { itemID = 2772, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            minPrice = 2000,
+            totalQuantity = 10,
+            containsOwnerItem = false,
+        },
+    }
+    ns.UI:SetTab("buy")
+    ns.UI:SetSearch("copper")
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    local bronze
+    for _, row in ipairs(ns.UI.state.rows) do
+        if row.itemID == 2770 then
+            bronze = row
+            break
+        end
+    end
+    check("value lens annotates browse row", bronze and bronze.valueText == "-20%", bronze and bronze.valueText)
+    check("value lens leaves unknown row blank", ns.UI.state.rows[2] and ns.UI.state.rows[2].valueText == nil)
+    local bronzeFrame
+    for _, frame in ipairs(ns.UI.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex and ns.UI.state.rows[frame.dataIndex] == bronze then
+            bronzeFrame = frame
+            break
+        end
+    end
+    check(
+        "value lens shown in row name",
+        bronzeFrame and bronzeFrame.texts[2]:GetText():find("-20%", 1, true) ~= nil,
+        bronzeFrame and bronzeFrame.texts[2]:GetText()
+    )
+    ns.Commands:Run("sort value")
+    check("value sort selected", ns.UI.state.sort.field == "value")
+    check(
+        "value sort puts discount first",
+        ns.UI.state.rows[1] and ns.UI.state.rows[1].itemID == 2770,
+        ns.UI.state.rows[1] and ns.UI.state.rows[1].itemID
+    )
+    ns.Commands:Run("set lens=off")
+    check("value lens off removes annotation", ns.UI.state.rows[1] and ns.UI.state.rows[1].valueText == nil)
+    ns.Commands:Run("set lens=on")
+
+    -- Lists show Vim-style relative line numbers in the left gutter.
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    ns.UI.state:SetCursor(3)
+    ns.UI:Refresh()
+    local numbered = {}
+    for _, frame in ipairs(ns.UI.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex then
+            numbered[frame.dataIndex] = frame.texts[1]:GetText()
+        end
+    end
+    check(
+        "list relative line numbers",
+        numbered[1] == "2" and numbered[2] == "1" and numbered[3] == "3" and numbered[4] == "1",
+        tostring(numbered[1])
+            .. "/"
+            .. tostring(numbered[2])
+            .. "/"
+            .. tostring(numbered[3])
+            .. "/"
+            .. tostring(numbered[4])
+    )
+
+    browseResults = oldBrowse
+    commodityResults = oldCommodity
+    ns.Auction:ClearPending()
+    ns.UI:Hide()
+end
+
+-- Command posting, rules, and repeat -----------------------------------------
+do
+    local oldBrowse = browseResults
+    local oldCommodity = commodityResults
+    ns.UI:Hide()
+    ns.Actions:OnUIHidden()
+    ns.Actions:ClearLast()
+    ns.Actions:ClearRules()
+    ns.db.autoShow = true
+    ns.db.postRulesEnabled = true
+    ns.db.confirm = "always"
+    favoriteItemID = nil
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.Auction.mode = "browse"
+    ns.Auction.detail = nil
+    ns.UI:SetTab("buy")
+    ns.Sell:RefreshBags()
+    commodityResults = {
+        { auctionID = 601, quantity = 10, unitPrice = 1200, timeLeftSeconds = 3600, owners = { "Seller A" } },
+        { auctionID = 602, quantity = 20, unitPrice = 1300, timeLeftSeconds = 7200, owners = { "Seller B" } },
+    }
+    calls.postItem = nil
+
+    ns.Commands:Run('post 5 "Copper Ore" under 1c 24h')
+    local form = ns.Sell:GetForm()
+    check("post command opened form", ns.UI.sellForm:IsShown() and form ~= nil)
+    check(
+        "post command quantity",
+        form and ns.Sell:GetField(form, "quantity").value == 5,
+        form and ns.Sell:GetField(form, "quantity").value
+    )
+    check("post command duration", form and ns.Sell:GetField(form, "duration").value == 2)
+    check("post command did not submit", calls.postItem == nil)
+    ns.Sell:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    check(
+        "post rule undercuts lowest",
+        form and ns.Sell:GetField(form, "unitPrice").value == 1199,
+        form and ns.Sell:GetField(form, "unitPrice").value
+    )
+    check(
+        "post rule source shown",
+        form and ns.Sell:GetPriceLabel(form) == "lowest -1c",
+        form and ns.Sell:GetPriceLabel(form)
+    )
+    check("ruled post submits through sell form", ns.Sell:PostForm(form, true) == true)
+    ns.Sell:HandlePostSuccess()
+    local rule = ns.Actions:GetRule(2770)
+    check("successful ruled post saved rule", rule and rule.pricing.mode == "under" and rule.pricing.amount == 1)
+    check("successful ruled post remembered", ns.Actions:GetLast() and ns.Actions:GetLast().kind == "post")
+    ns.UI:HideSellForm()
+    check("post form closed after test", ns.Sell:GetForm() == nil)
+
+    -- Dot repeats the relative posting rule on the current Sell row.
+    ns.UI:SetTab("sell")
+    ns.UI:LoadRows(true)
+    local sellIndex
+    for index, row in ipairs(ns.UI.state.rows) do
+        if row.itemID == 2770 and row.kind == "commodity" then
+            sellIndex = index
+            break
+        end
+    end
+    check("sell bag row available for repeat", sellIndex ~= nil)
+    ns.UI.state:SetCursor(sellIndex or 1)
+    ns.Keymap:OnKey(".", ".")
+    form = ns.Sell:GetForm()
+    check(
+        "dot repeats post quantity",
+        form ~= nil and ns.Sell:GetField(form, "quantity").value == 5,
+        form and ns.Sell:GetField(form, "quantity").value
+    )
+    check("dot reuses relative rule", form and form.pricingRule and form.pricingRule.mode == "under")
+    ns.UI:HideSellForm()
+
+    ns.Actions:ClearLast()
+    ns.Actions:ClearRules()
+    browseResults = oldBrowse
+    commodityResults = oldCommodity
+    ns.UI:Hide()
 end
 
 io.write("smoke_ui: ", count, " checks passed\n")

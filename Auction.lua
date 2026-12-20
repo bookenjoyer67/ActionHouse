@@ -125,6 +125,8 @@ function Auction:Init()
     self.lastError = nil
     self.quote = nil
     self.purchase = nil
+    self.quoteGuard = nil
+    self.suppressHistory = false
     self.actionPending = false
     self.actionWaitingForSent = nil
     self.maxQuantity = nil
@@ -232,7 +234,7 @@ function Auction:RecordHistoryView()
     if type(ns.History) ~= "table" or type(ns.History.RecordView) ~= "function" then
         return
     end
-    if self.mode ~= "detail" or not self.detail or #self.rows == 0 then
+    if self.suppressHistory or self.mode ~= "detail" or not self.detail or #self.rows == 0 then
         return
     end
     pcall(
@@ -267,6 +269,9 @@ function Auction:StartTimeout(token)
         self:ResetBrowseRequests()
         self.lastError = "Auction house did not respond."
         self:Notify(self.lastError, true)
+        if ns.Actions and ns.Actions.OnAuctionFailed then
+            ns.Actions:OnAuctionFailed(self.pending, self.lastError)
+        end
         self:Touch()
     end)
 end
@@ -307,6 +312,9 @@ function Auction:OnThrottleEvent(kind)
             self:ClearPending()
             self.lastError = "Auction house dropped the query; try again."
             self:Notify(self.lastError, true)
+            if ns.Actions and ns.Actions.OnAuctionFailed then
+                ns.Actions:OnAuctionFailed(nil, self.lastError)
+            end
         end
         if self.actionPending then
             self.actionPending = false
@@ -1021,6 +1029,9 @@ function Auction:OpenItem(row)
         end
         if not info then
             self:Notify("Item information is not available.", true)
+            if ns.Actions and ns.Actions.OnAuctionFailed then
+                ns.Actions:OnAuctionFailed("detail", "Item information is not available.")
+            end
             self.mode = "browse"
             self.detail = nil
             self.rows = self.browseSnapshot or {}
@@ -1439,8 +1450,13 @@ function Auction:StartCommodityPurchase(quantity)
     self:Touch()
     C_Timer.After(12, function()
         if self.purchase == purchase and not self.quote then
+            local context = self.quoteGuard
+            self.quoteGuard = nil
             self:CancelCommodityPurchase(true)
             self:Notify("Commodity quote timed out.", true)
+            if context and ns.Actions and ns.Actions.OnPurchaseFailed then
+                ns.Actions:OnPurchaseFailed(context, "quote timed out")
+            end
             self:Touch()
         end
     end)
@@ -1722,13 +1738,21 @@ function Auction:ConfirmCommodityPurchase()
 end
 
 function Auction:CancelCommodityPurchase(silent)
+    local context = self.purchase and (self.purchase.context or self.quoteGuard) or self.quoteGuard
+    self.quoteGuard = nil
     if not self.purchase then
         self.quote = nil
+        if context and ns.Actions and ns.Actions.OnPurchaseCancelled then
+            ns.Actions:OnPurchaseCancelled(context)
+        end
         return
     end
     call("CancelCommoditiesPurchase")
     self.purchase = nil
     self.quote = nil
+    if context and ns.Actions and ns.Actions.OnPurchaseCancelled then
+        ns.Actions:OnPurchaseCancelled(context)
+    end
     if not silent then
         self:Notify("Purchase cancelled.")
         self:Touch()
@@ -1794,6 +1818,9 @@ function Auction:OnEvent(event, ...)
         local ok, results = call("GetBrowseResults")
         self:SetBrowseResults((ok and type(results) == "table") and results or {}, false)
         self:Changed(true)
+        if ns.Actions and ns.Actions.OnAuctionResults then
+            ns.Actions:OnAuctionResults("browse")
+        end
         if #self.rows == 0 then
             self:Notify("No results.")
         else
@@ -1826,6 +1853,9 @@ function Auction:OnEvent(event, ...)
         self:ClearPending()
         self.lastError = "Auction house browse failed."
         self:Notify(self.lastError, true)
+        if ns.Actions and ns.Actions.OnAuctionFailed then
+            ns.Actions:OnAuctionFailed("browse", self.lastError)
+        end
         self:Touch()
         return
     end
@@ -1845,7 +1875,13 @@ function Auction:OnEvent(event, ...)
         if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
             self:RecordHistoryView()
         end
+        if ns.Actions and ns.Actions.OnDetailRows then
+            ns.Actions:OnDetailRows(self.detail, self.rows)
+        end
         self:Changed(event == "COMMODITY_SEARCH_RESULTS_UPDATED")
+        if ns.Actions and ns.Actions.OnAuctionResults then
+            ns.Actions:OnAuctionResults("detail")
+        end
         if #self.rows == 0 then
             self:Notify("No commodity lots found.")
         else
@@ -1870,6 +1906,9 @@ function Auction:OnEvent(event, ...)
             self:RecordHistoryView()
         end
         self:Changed(event == "ITEM_SEARCH_RESULTS_UPDATED")
+        if ns.Actions and ns.Actions.OnAuctionResults then
+            ns.Actions:OnAuctionResults("detail")
+        end
         if #self.rows == 0 then
             self:Notify("No item lots found.")
         else
@@ -1883,7 +1922,7 @@ function Auction:OnEvent(event, ...)
         if not self.purchase then
             return
         end
-        self.quote = {
+        local quote = {
             itemID = self.purchase.itemID,
             quantity = self.purchase.quantity,
             unitPrice = tonumber(unitPrice) or 0,
@@ -1895,9 +1934,19 @@ function Auction:OnEvent(event, ...)
             maxPrice = self.purchase.maxPrice,
             estimatedTotal = self.purchase.estimatedTotal,
         }
+        local guard = self.quoteGuard
+        self.quote = quote
+        if ns.Actions and ns.Actions.CheckQuote then
+            if not ns.Actions:CheckQuote(guard, quote) then
+                return
+            end
+            if guard then
+                self.purchase.context = guard
+            end
+        end
         self:Notify("Price quote received.")
         if ns.UI and ns.UI.ShowCommodityQuote then
-            ns.UI:ShowCommodityQuote(self.quote)
+            ns.UI:ShowCommodityQuote(quote)
         end
         self:Touch()
         return
@@ -1905,19 +1954,30 @@ function Auction:OnEvent(event, ...)
 
     if event == "COMMODITY_PRICE_UNAVAILABLE" then
         if self.purchase then
+            local context = self.purchase.context or self.quoteGuard
             call("CancelCommoditiesPurchase")
             self.purchase = nil
             self.quote = nil
+            self.quoteGuard = nil
             self:Notify("That commodity is no longer available.", true)
+            if context and ns.Actions and ns.Actions.OnPurchaseFailed then
+                ns.Actions:OnPurchaseFailed(context, "commodity no longer available")
+            end
             self:Touch()
         end
         return
     end
 
     if event == "COMMODITY_PURCHASE_SUCCEEDED" then
+        local purchase = self.purchase
+        local context = (purchase and purchase.context) or self.quoteGuard
+        local quote = self.quote
         self.purchase = nil
         self.quote = nil
         self:Notify("Commodity purchase complete.")
+        if context and ns.Actions and ns.Actions.OnPurchaseSucceeded then
+            ns.Actions:OnPurchaseSucceeded(context, quote)
+        end
         self:Touch()
         C_Timer.After(0.6, function()
             if self.active then
@@ -1928,9 +1988,14 @@ function Auction:OnEvent(event, ...)
     end
 
     if event == "COMMODITY_PURCHASE_FAILED" then
+        local context = (self.purchase and self.purchase.context) or self.quoteGuard
         self.purchase = nil
         self.quote = nil
+        self.quoteGuard = nil
         self:Notify("Commodity purchase failed.", true)
+        if context and ns.Actions and ns.Actions.OnPurchaseFailed then
+            ns.Actions:OnPurchaseFailed(context, "purchase failed")
+        end
         self:Touch()
         return
     end
@@ -1950,6 +2015,14 @@ function Auction:OnEvent(event, ...)
             if self.mode == "detail" or (self.mode == "browse" and self.browseNeedsInfoRebuild) then
                 self:BuildRows()
                 self:Changed(false)
+                if
+                    self.mode == "browse"
+                    and not self.browseNeedsInfoRebuild
+                    and ns.Actions
+                    and ns.Actions.OnAuctionResults
+                then
+                    ns.Actions:OnAuctionResults("browse")
+                end
             end
         end
         return
@@ -1969,6 +2042,9 @@ function Auction:OnEvent(event, ...)
                     end
                     if changed then
                         self:Changed(false)
+                        if not self.browseNeedsInfoRebuild and ns.Actions and ns.Actions.OnAuctionResults then
+                            ns.Actions:OnAuctionResults("browse")
+                        end
                     end
                 elseif self.mode == "detail" then
                     self:BuildRows()
