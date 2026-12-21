@@ -345,7 +345,11 @@ function List:New(parent, state)
 end
 
 function List:SetColumns(spec)
-    self.columns = spec or COLUMNS.buy
+    spec = spec or COLUMNS.buy
+    if self.columns == spec then
+        return
+    end
+    self.columns = spec
     for _, row in ipairs(self.rowFrames) do
         self:LayoutRow(row)
     end

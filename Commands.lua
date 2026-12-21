@@ -931,7 +931,8 @@ local COMMANDS = {
                             tostring(entry.name),
                             entry.itemID,
                             ns.Actions:FormatPricing(entry.rule.pricing),
-                            tostring(entry.rule.duration == 1 and "12h" or entry.rule.duration == 3 and "48h" or "24h")
+                            ns.Sell and ns.Sell.DurationLabel and ns.Sell:DurationLabel(entry.rule.duration)
+                                or tostring(entry.rule.duration)
                         )
                     )
                 end

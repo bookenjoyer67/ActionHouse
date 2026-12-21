@@ -52,13 +52,29 @@ local function parseMoney(text)
     return value
 end
 
+local function durationErrorText()
+    if ns.Sell and ns.Sell.DurationErrorText then
+        return ns.Sell:DurationErrorText()
+    end
+    return "Duration must be 12, 24, or 48 hours."
+end
+
 local function parseDuration(text)
     if not text then
         return nil
     end
-    local duration = DURATION_BY_TEXT[tostring(text):lower()]
+    local lower = tostring(text):lower()
+    if ns.Sell and ns.Sell.DurationIndexFromHours then
+        local hours = tonumber(lower:match("^(%d+)h$"))
+        local duration = hours and ns.Sell:DurationIndexFromHours(hours)
+        if not duration then
+            return nil, durationErrorText()
+        end
+        return duration
+    end
+    local duration = DURATION_BY_TEXT[lower]
     if not duration then
-        return nil, "Duration must be 12h, 24h, or 48h."
+        return nil, durationErrorText()
     end
     return duration
 end
@@ -254,7 +270,9 @@ function Actions:FormatSpec(spec)
             bits[#bits + 1] = self:FormatPricing(spec.pricing)
         end
         if spec.duration then
-            bits[#bits + 1] = DURATION_LABEL[spec.duration] or tostring(spec.duration)
+            bits[#bits + 1] = ns.Sell and ns.Sell.DurationLabel and ns.Sell:DurationLabel(spec.duration)
+                or DURATION_LABEL[spec.duration]
+                or tostring(spec.duration)
         end
         return table.concat(bits, " ")
     end
@@ -320,9 +338,15 @@ function Actions:SetRule(itemID, pricing, duration, name)
             return false
         end
     end
+    local normalizedDuration
+    if ns.Sell and ns.Sell.NormalizeDuration then
+        normalizedDuration = ns.Sell:NormalizeDuration(duration)
+    else
+        normalizedDuration = tonumber(duration) or 2
+    end
     store.items[itemID] = {
         name = name and trim(name) ~= "" and trim(name) or nil,
-        duration = tonumber(duration) or 2,
+        duration = normalizedDuration,
         pricing = {
             mode = pricing.mode,
             amount = pricing.mode == "under" and math.max(1, math.floor(tonumber(pricing.amount) or 1)) or nil,
@@ -748,9 +772,15 @@ function Actions:StagePost(job)
         self:FailJob("No posting rule for that item. Add under <amount>, match, or at <price>.")
         return
     end
-    local duration = spec.duration or (rule and rule.duration) or tonumber(ns.charDB and ns.charDB.sellDuration) or 2
-    if duration < 1 or duration > 3 then
-        duration = 2
+    local defaultDuration = ns.Sell and ns.Sell.DefaultDuration and ns.Sell:DefaultDuration() or 2
+    local duration = spec.duration
+        or (rule and rule.duration)
+        or tonumber(ns.charDB and ns.charDB.sellDuration)
+        or defaultDuration
+    if ns.Sell and ns.Sell.NormalizeDuration then
+        duration = ns.Sell:NormalizeDuration(duration)
+    elseif duration < 1 or duration > 3 then
+        duration = defaultDuration
     end
     UI:SetTab("sell")
     local opened = Sell:OpenBatchForm(rows)
@@ -805,7 +835,7 @@ function Actions:StagePost(job)
             spec.quantity,
             form.name,
             self:FormatPricing(pricing),
-            DURATION_LABEL[duration]
+            ns.Sell and ns.Sell.DurationLabel and ns.Sell:DurationLabel(duration) or DURATION_LABEL[duration]
         )
     )
 end
@@ -1178,14 +1208,21 @@ function Actions:OnPostSucceeded(form)
     end
     local pricing = spec.pricing
     if type(pricing) == "table" and pricing.mode ~= "fixed" then
-        self:SetRule(form.itemID, pricing, spec.duration, form.name)
+        local actualDuration = spec.duration
+        if ns.Sell and ns.Sell.GetField then
+            local field = ns.Sell:GetField(form, "duration")
+            if field and field.value then
+                actualDuration = field.value
+            end
+        end
+        self:SetRule(form.itemID, pricing, actualDuration, form.name)
         self:RememberLast({
             kind = "post",
             itemID = form.itemID,
             itemName = form.name,
             quantity = quantity,
             pricing = pricing,
-            duration = spec.duration,
+            duration = actualDuration,
         }, quantity)
     end
     form.intentSpec = nil

@@ -48,7 +48,7 @@ local function handle_pending(token)
     return true
 end
 
-function Keymap:OnKey(token, raw)
+function Keymap:OnKey(token, raw, isRepeat)
     local ui = ns.UI
     local state = ui and ui.state
     if not state or not ui:IsShown() then
@@ -77,7 +77,7 @@ function Keymap:OnKey(token, raw)
     end
 
     if state.mode == "CONFIRM" then
-        return ui.confirm:Key(token)
+        return ui.confirm:Key(token, isRepeat)
     end
 
     if state.mode == "HELP" then

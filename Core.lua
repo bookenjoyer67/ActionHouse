@@ -1,6 +1,6 @@
 local ADDON_NAME, ns = ...
 
-ns.version = "0.9.4"
+ns.version = "0.9.5"
 ns.disabled = false
 ns.sawAuctionHouse = false
 
@@ -91,6 +91,9 @@ local function initDatabase()
         _G.ActionHouseCharDB = character
     end
     applyDefaults(character, CHAR_DEFAULTS)
+    if character.sellDuration ~= nil and ns.Sell and ns.Sell.NormalizeDuration then
+        character.sellDuration = ns.Sell:NormalizeDuration(character.sellDuration)
+    end
 
     ns.db = account
     ns.charDB = character

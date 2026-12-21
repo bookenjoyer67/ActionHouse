@@ -173,7 +173,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 | `p` | post (Sell) |
 | `f` | toggle favorite (Buy/Upgrades) |
 | `b` / `B` / `Enter` in visual | buy selected commodity price lots together |
-| `x` / `Delete` | cancel (Owned) |
+| `x` / `Delete` | cancel selected owned auction(s); visual selection cancels all selected, `Nx` cancels `N` from cursor |
 | `v` / `V` | visual mode on the current row (in Sell, select stacks before `p`/`Enter` to batch post) |
 | `+` / `-` | enlarge / shrink text in 5% steps (80–130%, default 100%, saved) |
 | `Backspace` | back |

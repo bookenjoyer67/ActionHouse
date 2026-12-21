@@ -5,7 +5,84 @@ ns.Sell = Sell
 
 local BAG_IDS = { 0, 1, 2, 3, 4, 5 }
 local DURATION_ORDER = { 1, 2, 3 }
-local DURATION_LABEL = { [1] = "12h", [2] = "24h", [3] = "48h" }
+local FOREVER_DURATION_LABELS = { [1] = "2h", [2] = "8h", [3] = "24h" }
+local FOREVER_DURATION_HOURS = { [1] = 2, [2] = 8, [3] = 24 }
+local RETAIL_DURATION_LABELS = { [1] = "12h", [2] = "24h", [3] = "48h" }
+local RETAIL_DURATION_HOURS = { [1] = 12, [2] = 24, [3] = 48 }
+
+local function isForeverClient()
+    return ns.Compat and type(ns.Compat.IsForever) == "function" and ns.Compat:IsForever() or false
+end
+
+function Sell:DurationLabels()
+    return isForeverClient() and FOREVER_DURATION_LABELS or RETAIL_DURATION_LABELS
+end
+
+function Sell:DurationHours()
+    return isForeverClient() and FOREVER_DURATION_HOURS or RETAIL_DURATION_HOURS
+end
+
+function Sell:DefaultDuration()
+    -- The addon has always defaulted to a 24 hour listing, which is index 3
+    -- on Forever (2/8/24h) and index 2 on modern retail (12/24/48h).
+    return isForeverClient() and 3 or 2
+end
+
+function Sell:DurationChoicesText()
+    return isForeverClient() and "2, 8, or 24 hours" or "12, 24, or 48 hours"
+end
+
+function Sell:DurationErrorText()
+    return "Duration must be " .. self:DurationChoicesText() .. "."
+end
+
+function Sell:DurationIndexFromHours(hours)
+    hours = tonumber(hours)
+    if not hours then
+        return nil
+    end
+    hours = math.floor(hours)
+    local map = self:DurationHours()
+    for index = 1, 3 do
+        if map[index] == hours then
+            return index
+        end
+    end
+    return nil
+end
+
+function Sell:NormalizeDuration(value, fallback)
+    local default = fallback or self:DefaultDuration()
+    local number = tonumber(value)
+    if number == nil then
+        return default
+    end
+    number = math.floor(number)
+    if number >= 1 and number <= 3 then
+        return number
+    end
+    if isForeverClient() then
+        if number == 8 then
+            return 2
+        elseif number == 24 then
+            return 3
+        end
+    else
+        if number == 12 then
+            return 1
+        elseif number == 24 then
+            return 2
+        elseif number == 48 then
+            return 3
+        end
+    end
+    return default
+end
+
+function Sell:DurationLabel(value)
+    local index = self:NormalizeDuration(value)
+    return self:DurationLabels()[index]
+end
 local COPPER_PER_SILVER = 100
 local PRICE_QUERY_TIMEOUT = 5
 local PRICE_QUERY_RETRY = 1
@@ -924,7 +1001,7 @@ function Sell:FieldDisplay(field)
         return ""
     end
     if field.kind == "duration" then
-        return DURATION_LABEL[field.value] or tostring(field.value)
+        return self:DurationLabel(field.value)
     elseif field.kind == "money" then
         return formatMoney(field.value)
     end
@@ -952,7 +1029,7 @@ function Sell:SetField(form, key, value)
     elseif field.kind == "duration" then
         value = tonumber(value)
         if not value or value < 1 or value > 3 then
-            return false, "Duration must be 12, 24, or 48 hours."
+            return false, self:DurationErrorText()
         end
         value = math.floor(value)
     elseif field.kind == "money" then
@@ -983,18 +1060,18 @@ function Sell:SetFieldFromText(form, key, text)
         end
         return self:SetField(form, key, value)
     elseif field.kind == "duration" then
-        local value = tonumber(text:match("^%d+"))
-        if value == 12 then
-            value = 1
-        elseif value == 24 then
-            value = 2
-        elseif value == 48 then
-            value = 3
+        local number = tonumber(text:match("^(%d+)%s*[hH]?$"))
+        local value = number and self:DurationIndexFromHours(number)
+        if not value and number then
+            number = math.floor(number)
+            if number >= 1 and number <= 3 then
+                value = number
+            end
         end
-        if not value or value < 1 or value > 3 then
-            return false, "Duration must be 12, 24, or 48 hours."
+        if not value then
+            return false, self:DurationErrorText()
         end
-        return self:SetField(form, key, math.floor(value))
+        return self:SetField(form, key, value)
     elseif field.kind == "money" then
         local value, err = ns.Money.Parse(text)
         if not value then
@@ -1286,10 +1363,7 @@ function Sell:OpenForm(row)
     end
 
     local name, quality, link = itemDetails(info.itemID, info.hyperlink)
-    local duration = tonumber(ns.charDB and ns.charDB.sellDuration) or 2
-    if duration < 1 or duration > 3 then
-        duration = 2
-    end
+    local duration = self:NormalizeDuration(ns.charDB and ns.charDB.sellDuration)
 
     local fields
     if kind == "commodity" then
@@ -1429,10 +1503,7 @@ function Sell:OpenBatchForm(rows)
         end
     end
 
-    local duration = tonumber(ns.charDB and ns.charDB.sellDuration) or 2
-    if duration < 1 or duration > 3 then
-        duration = 2
-    end
+    local duration = self:NormalizeDuration(ns.charDB and ns.charDB.sellDuration)
 
     local fields
     if kind == "commodity" then
@@ -1511,7 +1582,7 @@ function Sell:SaveDefaults(form)
     end
     local duration = self:GetField(form, "duration")
     if duration then
-        ns.charDB.sellDuration = duration.value
+        ns.charDB.sellDuration = self:NormalizeDuration(duration.value)
     end
 end
 

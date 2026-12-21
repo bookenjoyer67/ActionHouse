@@ -800,18 +800,26 @@ function UI:CreateKeyCatcher()
         catcher:EnableKeyboard(true)
     end
 
+    catcher.__heldKeys = {}
     catcher:SetScript("OnKeyDown", function(self, key)
         if self.SetPropagateKeyboardInput then
             self:SetPropagateKeyboardInput(false)
         end
+        local repeated = self.__heldKeys[key] == true
+        self.__heldKeys[key] = true
         if key ~= "TAB" and key ~= "ENTER" and key ~= "ESCAPE" and key ~= "NUMPADENTER" then
             local token = ns.Keys.FromEvent(key)
-            local consumed = ns.Keymap:OnKey(token, key)
+            local consumed = ns.Keymap:OnKey(token, key, repeated)
             if not consumed and self.SetPropagateKeyboardInput then
                 self:SetPropagateKeyboardInput(true)
             end
         end
         self:SetText("")
+    end)
+    catcher:SetScript("OnKeyUp", function(self, key)
+        if self.__heldKeys then
+            self.__heldKeys[key] = nil
+        end
     end)
     catcher:SetScript("OnChar", function(self)
         self:SetText("")
@@ -1059,7 +1067,7 @@ function UI:SetTab(tab)
     local hints = {
         buy = "Buy: / search, Enter drill, b bid, B buyout, f favorite; visual B buys lots.",
         sell = "Sell: select a bag item, p to post.",
-        owned = "Owned: x cancel, r refresh.",
+        owned = "Owned: v select, x cancel (visual/Nx), r refresh.",
         bids = "Bids: Enter/b raise, B buyout, r refresh.",
         upgrades = "Upgrades: Enter searches Buy, r refreshes. Scan from /cu.",
     }
@@ -1433,7 +1441,6 @@ function UI:Refresh()
     if self.listHeader then
         self.listHeader:Layout()
     end
-    self.list:SetColumns(spec)
     self.list:Refresh()
     self:RefreshDetails()
     self:UpdateStatus()
@@ -1480,6 +1487,9 @@ function UI:RefreshDetails()
             bits[#bits + 1] = "available " .. tostring(row.available)
         end
     elseif row.view == "owned" then
+        if ns.Manage and ns.Manage.EnsureCancelInfo then
+            ns.Manage:EnsureCancelInfo(row)
+        end
         if row.cancelCost then
             bits[#bits + 1] = "cancel fee " .. ns.Money.Format(row.cancelCost)
         end
@@ -2556,6 +2566,9 @@ function UI:ConfirmCancelOwned(row)
         self:SetMessage("That auction expired; collect it at the mailbox.", true)
         return
     end
+    if ns.Manage and ns.Manage.EnsureCancelInfo then
+        ns.Manage:EnsureCancelInfo(row)
+    end
     if not row.canCancel then
         self:SetMessage("That auction cannot be cancelled right now.", true)
         return
@@ -2571,6 +2584,215 @@ function UI:ConfirmCancelOwned(row)
     end, function()
         self:SetMessage("Cancel cancelled.")
     end)
+end
+
+function UI:ConfirmCancelOwnedSelection(rows)
+    if not rows or #rows == 0 then
+        self:SetMessage("Select owned auctions first.", true)
+        return
+    end
+    if ns.Manage and ns.Manage.IsCancelJobActive and ns.Manage:IsCancelJobActive() then
+        self:SetMessage("A bulk cancel is already in progress.", true)
+        return
+    end
+    local eligible = {}
+    local skipped = 0
+    local totalFee = 0
+    local feeKnown = true
+    for _, row in ipairs(rows) do
+        if not row or row.view ~= "owned" or not row.auctionID or row.status == "sold" or row.status == "expired" then
+            skipped = skipped + 1
+        else
+            if ns.Manage and ns.Manage.EnsureCancelInfo then
+                ns.Manage:EnsureCancelInfo(row)
+            end
+            if row.canCancel then
+                eligible[#eligible + 1] = row
+                if row.cancelCost then
+                    totalFee = totalFee + row.cancelCost
+                else
+                    feeKnown = false
+                end
+            else
+                skipped = skipped + 1
+            end
+        end
+    end
+    if #eligible == 0 then
+        self:SetMessage("No selected auctions can be cancelled right now.", true)
+        return
+    end
+    if #eligible == 1 then
+        self:ConfirmCancelOwned(eligible[1])
+        return
+    end
+    local feeText = ns.Money.Format(totalFee)
+    if not feeKnown then
+        feeText = feeText .. "+"
+    end
+    local text = string.format("Cancel %d auctions? Total fee: %s", #eligible, feeText)
+    if skipped > 0 then
+        text = text .. string.format(" (%d skipped)", skipped)
+    end
+    if not self:ConfirmRequired() then
+        ns.Manage:StartCancelJob(eligible)
+        return
+    end
+    self:OpenConfirm(text, function()
+        ns.Manage:StartCancelJob(eligible)
+    end, function()
+        self:SetMessage("Bulk cancel cancelled.")
+    end, nil, { action = "cancel", visual = true, lots = #eligible, source = "bulk" })
+end
+
+local function bulkCancelPromptText(job, row, waiting)
+    local cost = row.cancelCost and ns.Money.Format(row.cancelCost) or "unknown"
+    local text = string.format(
+        "Cancel %s? Fee: %s  (%d of %d)",
+        tostring(row.name or "auction"),
+        cost,
+        tonumber(job.index) or 1,
+        tonumber(job.total) or 1
+    )
+    if waiting then
+        text = text .. "  [waiting]"
+    end
+    return text
+end
+
+local function ownCancelPromptText(job, row, waiting)
+    local text = string.format(
+        "Cancel your listing %s?  (%d of %d)",
+        tostring(row.name or "auction"),
+        tonumber(job.index) or 1,
+        #(job.ownRows or {})
+    )
+    if waiting then
+        text = text .. "  [waiting]"
+    end
+    return text
+end
+
+function UI:ShowNextBulkCancelPrompt(job, row, token, waiting)
+    if not self.frame or not self:IsShown() or self.state.demo or self.state.tab ~= "owned" then
+        return false
+    end
+    if not row or not job then
+        return false
+    end
+    if ns.Manage and ns.Manage.EnsureCancelInfo then
+        ns.Manage:EnsureCancelInfo(row)
+    end
+    token = token or job.promptToken
+    local auctionID = row.auctionID
+    self:OpenConfirm(bulkCancelPromptText(job, row, waiting), function()
+        if ns.Manage and ns.Manage.ContinueCancelJob then
+            ns.Manage:ContinueCancelJob(job, token, auctionID)
+        end
+    end, function()
+        if ns.Manage and ns.Manage.StopCancelJob then
+            ns.Manage:StopCancelJob(job, token)
+        end
+    end, nil, {
+        action = "cancel",
+        visual = true,
+        lots = job.total,
+        source = "bulk",
+        bulkCancel = true,
+        promptToken = token,
+        cooldown = 0.2,
+        canResolve = function()
+            return ns.Manage
+                and ns.Manage.CanContinueCancelJob
+                and ns.Manage:CanContinueCancelJob(job, token, auctionID) == true
+        end,
+        onBlocked = function()
+            if ns.Manage and ns.Manage.NotifyBlockedCancelPrompt then
+                ns.Manage:NotifyBlockedCancelPrompt(job, token)
+            end
+        end,
+    })
+    if waiting then
+        self.confirm:SetHint("Waiting for previous cancel...  y when ready")
+    else
+        self.confirm:ResetHint()
+    end
+    return true
+end
+
+function UI:RefreshNextBulkCancelPrompt(job, row, token, waiting)
+    if not self.confirm or not self.confirm:IsShown() then
+        return false
+    end
+    local meta = self.confirm.meta
+    if not meta or not meta.bulkCancel or meta.promptToken ~= token then
+        return false
+    end
+    self.confirm.text:SetText(bulkCancelPromptText(job, row, waiting))
+    if waiting then
+        self.confirm:SetHint("Waiting for previous cancel...  y when ready")
+    else
+        self.confirm:ResetHint()
+    end
+    return true
+end
+
+function UI:ShowNextOwnCancelPrompt(job, row, token, waiting)
+    if not self.frame or not self:IsShown() or self.state.demo or not row then
+        return false
+    end
+    token = token or job.promptToken
+    local auctionID = row.auctionID
+    self:OpenConfirm(ownCancelPromptText(job, row, waiting), function()
+        if ns.Auction and ns.Auction.ContinueOwnCancellation then
+            ns.Auction:ContinueOwnCancellation(job, token, auctionID)
+        end
+    end, function()
+        if ns.Auction and ns.Auction.StopOwnCancel then
+            ns.Auction:StopOwnCancel(job, token)
+        end
+    end, nil, {
+        action = "cancel",
+        visual = true,
+        lots = #(job.ownRows or {}),
+        source = "bulk",
+        bulkCancel = true,
+        promptToken = token,
+        cooldown = 0.2,
+        canResolve = function()
+            return ns.Auction
+                and ns.Auction.CanContinueOwnCancellation
+                and ns.Auction:CanContinueOwnCancellation(job, token, auctionID) == true
+        end,
+        onBlocked = function()
+            if ns.Auction and ns.Auction.NotifyBlockedOwnCancelPrompt then
+                ns.Auction:NotifyBlockedOwnCancelPrompt(job, token)
+            end
+        end,
+    })
+    if waiting then
+        self.confirm:SetHint("Waiting for previous cancel...  y when ready")
+    else
+        self.confirm:ResetHint()
+    end
+    return true
+end
+
+function UI:RefreshNextOwnCancelPrompt(job, row, token, waiting)
+    if not self.confirm or not self.confirm:IsShown() then
+        return false
+    end
+    local meta = self.confirm.meta
+    if not meta or not meta.bulkCancel or meta.promptToken ~= token then
+        return false
+    end
+    self.confirm.text:SetText(ownCancelPromptText(job, row, waiting))
+    if waiting then
+        self.confirm:SetHint("Waiting for previous cancel...  y when ready")
+    else
+        self.confirm:ResetHint()
+    end
+    return true
 end
 
 function UI:ConfirmRaiseBid(row, amount)
@@ -3100,6 +3322,30 @@ function UI:PrimaryAction(action, count)
 
     if tab == "owned" then
         if action == "cancel" then
+            if ns.Manage and ns.Manage.IsCancelJobActive and ns.Manage:IsCancelJobActive() then
+                self:SetMessage("A bulk cancel is already in progress.", true)
+                return
+            end
+            if self.state.visualAnchor then
+                local selection = self.state:GetSelection()
+                self.state:StopVisual()
+                self:Refresh()
+                self:ConfirmCancelOwnedSelection(selection)
+                return
+            end
+            local explicitCount = tonumber(count)
+            if explicitCount and explicitCount > 1 then
+                local selection = {}
+                local startIndex = self.state.cursor or 1
+                local lastIndex = math.min(#self.state.rows, startIndex + explicitCount - 1)
+                for index = startIndex, lastIndex do
+                    if self.state.rows[index] then
+                        selection[#selection + 1] = self.state.rows[index]
+                    end
+                end
+                self:ConfirmCancelOwnedSelection(selection)
+                return
+            end
             self:ConfirmCancelOwned(row)
         else
             self:SetMessage("Owned: x cancels, r refreshes.", true)

@@ -82,7 +82,7 @@ local LINES = {
     "  r               refresh the bag list",
     "",
     "OWNED",
-    "  x               cancel the selected active auction",
+    "  x               cancel selected auction(s) (visual selection or Nx)",
     "  r               refresh owned auctions",
     "  sold/expired    collect at the mailbox",
     "",
