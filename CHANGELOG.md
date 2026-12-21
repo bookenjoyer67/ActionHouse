@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.8
+
+- Remove continuous UI updates while idle: the main window only runs frame updates while animations, scan progress, or Shift comparison are active.
+- Move background scan detection and Upgrades polling to a lightweight timer, and stop sell-progress animation updates when nothing is animating.
+- Coalesce item-info refresh bursts and index browse rows by item ID to avoid repeated full-list scans and refreshes.
+- Cache filter parsing, normalized row text, sort keys, and price-history item counts for smoother large-list browsing and scans.
+
 ## 0.9.7
 
 - right text editor

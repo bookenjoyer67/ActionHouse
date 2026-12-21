@@ -13,6 +13,27 @@ local DEFAULT_WINDOW = 30 * 86400
 local EMA_ALPHA = 0.35
 local TREND_THRESHOLD_PCT = 0.5
 
+local storeCounts = setmetatable({}, { __mode = "k" })
+
+local function itemCount(store)
+    local count = storeCounts[store]
+    if count == nil then
+        count = 0
+        for _ in pairs(store.items) do
+            count = count + 1
+        end
+        storeCounts[store] = count
+    end
+    return count
+end
+
+local function adjustItemCount(store, delta)
+    if storeCounts[store] == nil then
+        return
+    end
+    storeCounts[store] = storeCounts[store] + delta
+end
+
 local function realmName()
     local getRealm = rawget(_G, "GetNormalizedRealmName") or rawget(_G, "GetRealmName")
     if type(getRealm) == "function" then
@@ -74,6 +95,9 @@ function History:EnsureDB()
     end
     if type(store.items) ~= "table" then
         store.items = {}
+        storeCounts[store] = 0
+    elseif storeCounts[store] == nil and next(store.items) == nil then
+        storeCounts[store] = 0
     end
     if (tonumber(store.version) or 0) < HISTORY_VERSION then
         store.version = HISTORY_VERSION
@@ -144,10 +168,7 @@ function History:EnforceItemLimit(keepKey)
     if not store then
         return
     end
-    local count = 0
-    for _ in pairs(store.items) do
-        count = count + 1
-    end
+    local count = itemCount(store)
     while count > MAX_ITEMS do
         local oldestKey, oldestUpdated
         for key, record in pairs(store.items) do
@@ -165,6 +186,7 @@ function History:EnforceItemLimit(keepKey)
         store.items[oldestKey] = nil
         count = count - 1
     end
+    storeCounts[store] = count
 end
 
 function History:Record(itemID, sample, opts)
@@ -208,7 +230,9 @@ function History:Record(itemID, sample, opts)
             itemID = tonumber(itemID) or 0,
             samples = {},
         }
+        itemCount(store)
         store.items[key] = record
+        adjustItemCount(store, 1)
     end
     record.itemID = tonumber(itemID) or record.itemID
     if itemKey then
@@ -297,7 +321,9 @@ function History:ClearKey(key)
     if store.items[key] == nil then
         return false
     end
+    itemCount(store)
     store.items[key] = nil
+    adjustItemCount(store, -1)
     return true
 end
 
@@ -310,11 +336,9 @@ function History:ClearAll()
     if not store then
         return 0
     end
-    local count = 0
-    for _ in pairs(store.items) do
-        count = count + 1
-    end
+    local count = itemCount(store)
     store.items = {}
+    storeCounts[store] = 0
     return count
 end
 
@@ -323,11 +347,7 @@ function History:Count()
     if not store then
         return 0
     end
-    local count = 0
-    for _ in pairs(store.items) do
-        count = count + 1
-    end
-    return count
+    return itemCount(store)
 end
 
 function History:GetTracks()

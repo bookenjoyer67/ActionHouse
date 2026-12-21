@@ -94,57 +94,79 @@ function State:NextTab(delta)
     return self:SetTab(tabs[index])
 end
 
-local function freeTextMatches(row, needle)
+local function freeTextMatches(name, seller, specText, replacesText, needle)
     if needle == "" then
         return true
     end
-    if lower(row.name):find(needle, 1, true) then
+    if name:find(needle, 1, true) then
         return true
     end
-    if lower(row.seller):find(needle, 1, true) then
+    if seller:find(needle, 1, true) then
         return true
     end
-    if lower(row.specText):find(needle, 1, true) then
+    if specText:find(needle, 1, true) then
         return true
     end
-    if lower(row.replacesText):find(needle, 1, true) then
+    if replacesText:find(needle, 1, true) then
         return true
     end
     return false
 end
 
-local function compareToken(row, token)
-    local key, operator, value = token:match("^([%w_]+)([<>=~]+)(.+)$")
-    if not key then
-        return nil
+local function parseFilter(filter)
+    local tokens = {}
+    if filter == "" then
+        return tokens
     end
+    for raw in filter:gmatch("%S+") do
+        local negated = raw:sub(1, 1) == "-"
+        local text = negated and raw:sub(2) or raw
+        local key, operator, value = text:match("^([%w_]+)([<>=~]+)(.+)$")
+        if key then
+            tokens[#tokens + 1] = {
+                negated = negated,
+                key = key,
+                operator = operator,
+                lower = lower(value),
+                number = tonumber(value),
+            }
+        else
+            tokens[#tokens + 1] = {
+                negated = negated,
+                lower = lower(text),
+            }
+        end
+    end
+    return tokens
+end
 
-    local rowValue = row[key]
+local function compareToken(row, token)
+    local rowValue = row[token.key]
     if rowValue == nil then
         return false
     end
 
+    local operator = token.operator
     local rowNumber = tonumber(rowValue)
-    local valueNumber = tonumber(value)
-    if rowNumber and valueNumber then
+    if rowNumber and token.number then
         if operator == "=" or operator == "==" then
-            return rowNumber == valueNumber
+            return rowNumber == token.number
         elseif operator == "~=" then
-            return rowNumber ~= valueNumber
+            return rowNumber ~= token.number
         elseif operator == ">" then
-            return rowNumber > valueNumber
+            return rowNumber > token.number
         elseif operator == ">=" then
-            return rowNumber >= valueNumber
+            return rowNumber >= token.number
         elseif operator == "<" then
-            return rowNumber < valueNumber
+            return rowNumber < token.number
         elseif operator == "<=" then
-            return rowNumber <= valueNumber
+            return rowNumber <= token.number
         end
         return false
     end
 
     local left = lower(rowValue)
-    local right = lower(value)
+    local right = token.lower
     if operator == "=" or operator == "==" then
         return left == right
     elseif operator == "~=" then
@@ -155,40 +177,49 @@ local function compareToken(row, token)
     return false
 end
 
-local function matchesFilter(row, filter)
-    if filter == "" then
-        return true
-    end
-
-    for token in filter:gmatch("%S+") do
-        local negated = token:sub(1, 1) == "-"
-        if negated then
-            token = token:sub(2)
+local function matchesFilter(row, tokens, name, seller, specText, replacesText)
+    for _, token in ipairs(tokens) do
+        local matched
+        if token.key then
+            matched = compareToken(row, token)
+        else
+            matched = freeTextMatches(name, seller, specText, replacesText, token.lower)
         end
-
-        local matched = compareToken(row, token)
-        if matched == nil then
-            matched = freeTextMatches(row, lower(token))
-        end
-
-        if negated then
+        if token.negated then
             matched = not matched
         end
-
         if not matched then
             return false
         end
     end
-
     return true
 end
 
 function State:FilteredRows()
     local result = {}
     local needle = lower(self.search)
+    local tokens = parseFilter(lower(self.filter))
+    local hasTextTokens = needle ~= ""
+    if not hasTextTokens then
+        for _, token in ipairs(tokens) do
+            if not token.key then
+                hasTextTokens = true
+                break
+            end
+        end
+    end
     for _, row in ipairs(self.rawRows) do
-        if freeTextMatches(row, needle) and matchesFilter(row, lower(self.filter)) then
-            result[#result + 1] = row
+        local name, seller, specText, replacesText
+        if hasTextTokens then
+            name = lower(row.name)
+            seller = lower(row.seller)
+            specText = lower(row.specText)
+            replacesText = lower(row.replacesText)
+        end
+        if needle == "" or freeTextMatches(name, seller, specText, replacesText, needle) then
+            if #tokens == 0 or matchesFilter(row, tokens, name, seller, specText, replacesText) then
+                result[#result + 1] = row
+            end
         end
     end
     return result
@@ -237,27 +268,32 @@ end
 function State:SortRows(rows)
     local field = self.sort.field or "price"
     local asc = self.sort.asc ~= false
+    local entries = {}
     for index, row in ipairs(rows) do
-        row._order = index
+        entries[index] = {
+            row = row,
+            key = sortValue(row, field),
+            order = index,
+        }
     end
-    table.sort(rows, function(left, right)
-        local a = sortValue(left, field)
-        local b = sortValue(right, field)
+    table.sort(entries, function(left, right)
+        local a = left.key
+        local b = right.key
         if a == nil and b ~= nil then
             return false
         elseif a ~= nil and b == nil then
             return true
         end
         if a == b then
-            return (left._order or 0) < (right._order or 0)
+            return left.order < right.order
         end
         if asc then
             return a < b
         end
         return a > b
     end)
-    for _, row in ipairs(rows) do
-        row._order = nil
+    for index = 1, #entries do
+        rows[index] = entries[index].row
     end
 end
 

@@ -140,11 +140,27 @@ function SellForm:New(parent)
     self.footer:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
 
     self.progressPhase = 0
-    self.frame:SetScript("OnUpdate", function(_, elapsed)
-        self:OnUpdate(elapsed)
-    end)
+    self:SetProgressAnimation(false)
     self:Layout()
     return self
+end
+
+function SellForm:SetProgressAnimation(enabled)
+    if not self.frame then
+        return
+    end
+    enabled = enabled == true
+    if self.progressAnimationActive == enabled then
+        return
+    end
+    self.progressAnimationActive = enabled
+    if enabled then
+        self.frame:SetScript("OnUpdate", function(_, elapsed)
+            self:OnUpdate(elapsed)
+        end)
+    else
+        self.frame:SetScript("OnUpdate", nil)
+    end
 end
 
 function SellForm:Layout()
@@ -251,6 +267,7 @@ function SellForm:Hide()
     self.progressState = nil
     self.activeProgressRow = nil
     self.overallAnimated = false
+    self:SetProgressAnimation(false)
     if self.progress then
         self.progress:Hide()
     end
@@ -336,6 +353,7 @@ function SellForm:UpdateProgress()
         self.progressState = nil
         self.activeProgressRow = nil
         self.overallAnimated = false
+        self:SetProgressAnimation(false)
         self.progress:Hide()
         self.footer:SetText(DEFAULT_FOOTER)
         self.footer:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
@@ -496,6 +514,7 @@ function SellForm:UpdateProgress()
     end
     self.progressTitle:SetText(title)
     self.progress:Show()
+    self:SetProgressAnimation(self.activeProgressRow ~= nil or self.overallAnimated)
 
     local remaining = total - active
     local footer
