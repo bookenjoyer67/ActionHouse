@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.7
+
+- right text editor
+- Finishing touches to ci/cd pipeline
+- Creating a CI/CD pipeline through Github actions so manually dragging and dropping a zip-file into curse forge isn't needed.
+
+
 ## 0.9.6
 
 - Clean up internal state and UI plumbing across actions, tutorial, prompt completion, sell progress, theme picker, and update checks.
