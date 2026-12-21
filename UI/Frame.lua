@@ -131,10 +131,18 @@ function UI:CreateFrame()
     frame:SetScript("OnMouseDown", function()
         self:FocusKeys()
     end)
-    frame:SetScript("OnUpdate", function(_, elapsed)
-        self:OnUpdate(elapsed)
-    end)
     frame:Hide()
+
+    self.updateEvents = CreateFrame("Frame")
+    self.updateEvents:SetScript("OnEvent", function(_, _, key)
+        if key == "LSHIFT" or key == "RSHIFT" then
+            if self.frame and self.frame:IsShown() and self.state and not self.state.demo then
+                self:UpdateShiftComparison()
+            end
+            self:RefreshUpdateDriver()
+        end
+    end)
+    pcall(self.updateEvents.RegisterEvent, self.updateEvents, "MODIFIER_STATE_CHANGED")
 
     local dbUI = ns.db and ns.db.ui
     if dbUI and dbUI.point then
@@ -347,13 +355,17 @@ function UI:CreateFrame()
         if ns.Scan and self.SyncScanState then
             self:SyncScanState()
         end
+        self:StartPeriodicSync()
+        self:RefreshUpdateDriver()
         self:FocusKeys()
     end)
     frame:SetScript("OnHide", function()
+        self:StopPeriodicSync()
         if self.blocker then
             self.blocker:Hide()
         end
         self:HideScanOverlay()
+        self:SetUpdateDriver(false)
         self:ReleaseKeys()
     end)
 end
@@ -682,6 +694,7 @@ function UI:HideScanOverlay()
     if self.scanShield then
         self.scanShield:Hide()
     end
+    self:RefreshUpdateDriver()
 end
 
 function UI:DismissScanLock()
@@ -779,6 +792,7 @@ function UI:SyncScanState()
         end
         self.scanSnapshot = snapshot
     end
+    self:RefreshUpdateDriver()
     self.scanSyncing = false
     if running or wasRunning then
         self:UpdateStatus()
@@ -1796,6 +1810,7 @@ function UI:ClearThemeGag()
         glyph:Hide()
     end
     self.themeGag = nil
+    self:RefreshUpdateDriver()
 end
 
 function UI:PlayThemeGag(name)
@@ -1837,6 +1852,7 @@ function UI:PlayThemeGag(name)
             serial = self.themeGagSerial,
         }
     end
+    self:RefreshUpdateDriver()
 end
 
 function UI:UpdateThemeGag(elapsed)
@@ -1922,43 +1938,121 @@ function UI:UpdateThemeGag(elapsed)
     end
 end
 
-function UI:OnUpdate(elapsed)
-    self:UpdateThemeGag(elapsed)
+local function shiftDown()
+    local isShift = rawget(_G, "IsShiftKeyDown")
+    if type(isShift) ~= "function" then
+        return false
+    end
+    local ok, down = pcall(isShift)
+    return ok and down and true or false
+end
+
+function UI:SetUpdateDriver(active)
+    if not self.frame then
+        return
+    end
+    active = active == true
+    if self.updateDriverActive == active then
+        return
+    end
+    self.updateDriverActive = active
+    if active then
+        self.frame:SetScript("OnUpdate", function(_, elapsed)
+            self:OnUpdate(elapsed)
+        end)
+    else
+        self.frame:SetScript("OnUpdate", nil)
+    end
+end
+
+function UI:IsUpdateDriverNeeded()
+    if not self.frame or not self.frame:IsShown() then
+        return false
+    end
+    if self.themeGag then
+        return true
+    end
     if self.scanOverlay and self.scanOverlay:IsShown() then
-        self:UpdateScanOverlay(elapsed)
+        return true
     end
     if not self.state or self.state.demo then
-        self:ClearShiftComparison()
+        return false
+    end
+    return self.shiftCompareState == true or shiftDown()
+end
+
+function UI:RefreshUpdateDriver()
+    self:SetUpdateDriver(self:IsUpdateDriverNeeded())
+end
+
+function UI:StopPeriodicSync()
+    self.periodicSyncSerial = nil
+end
+
+function UI:StartPeriodicSync()
+    if self.periodicSyncSerial or not C_Timer or not C_Timer.After then
         return
     end
-    if not self.frame or not self.frame:IsShown() then
-        self:ClearShiftComparison()
+    local serial = {}
+    self.periodicSyncSerial = serial
+    local function schedule()
+        if self.periodicSyncSerial ~= serial then
+            return
+        end
+        C_Timer.After(0.1, function()
+            if self.periodicSyncSerial ~= serial then
+                return
+            end
+            if not self.frame or not self.frame:IsShown() then
+                self:StopPeriodicSync()
+                return
+            end
+            self.periodicSyncTicks = (self.periodicSyncTicks or 0) + 1
+            self:SyncScanState()
+            local shift = shiftDown()
+            if shift or shift ~= self.shiftCompareState then
+                self:UpdateShiftComparison()
+            end
+            self:RefreshUpdateDriver()
+            if self.periodicSyncTicks % 5 == 0 then
+                self:RefreshUpgradesIfChanged()
+            end
+            schedule()
+        end)
+    end
+    schedule()
+end
+
+function UI:RefreshUpgradesIfChanged()
+    if not self.state or self.state.demo or self.state.tab ~= "upgrades" or not ns.Upgrades then
         return
     end
-    self.scanPoll = (self.scanPoll or 0) + (elapsed or 0)
-    if self.scanPoll >= 0.1 then
-        self.scanPoll = 0
-        self:SyncScanState()
-    end
-    if self.state.tab == "upgrades" and not ns.Upgrades then
-        self:ClearShiftComparison()
-        return
-    end
-    self:UpdateShiftComparison()
-    if self.state.tab ~= "upgrades" then
-        return
-    end
-    self.upgradesPoll = (self.upgradesPoll or 0) + (elapsed or 0)
-    if self.upgradesPoll < 0.5 then
-        return
-    end
-    self.upgradesPoll = 0
     local signature = ns.Upgrades:Signature()
     if signature ~= self.upgradesSig then
         self.upgradesSig = signature
         self:LoadRows(false)
         self:Refresh()
     end
+end
+
+function UI:OnUpdate(elapsed)
+    if self.themeGag then
+        self:UpdateThemeGag(elapsed)
+    end
+    if self.scanOverlay and self.scanOverlay:IsShown() then
+        self:UpdateScanOverlay(elapsed)
+    end
+    local shown = self.frame and self.frame:IsShown() and self.state and not self.state.demo
+    if shown then
+        local shift = shiftDown()
+        if shift or shift ~= self.shiftCompareState then
+            self:UpdateShiftComparison()
+        end
+    elseif self.shiftCompareState then
+        self:ClearShiftComparison()
+        self.shiftCompareState = false
+    end
+    self:RefreshUpdateDriver()
 end
 
 function UI:GetRowsVisible()
@@ -3046,15 +3140,6 @@ function UI:RepeatLast(count)
         return
     end
     self:DemoAction(self.lastAction.action, self.lastAction.count)
-end
-
-local function shiftDown()
-    local isShift = rawget(_G, "IsShiftKeyDown")
-    if type(isShift) ~= "function" then
-        return false
-    end
-    local ok, down = pcall(isShift)
-    return ok and down and true or false
 end
 
 local function setItemComparison(tooltip, compare)

@@ -1245,6 +1245,7 @@ function Auction:SetBrowseResults(results, append)
     end
     self.rows = rows
     self.rawBrowse = {}
+    self.browseRowsByItemID = nil
     self.browseResultCount = #results
     if canAppend then
         self.browseNeedsInfoRebuild = self.browseNeedsInfoRebuild or needsInfo
@@ -1261,36 +1262,107 @@ function Auction:SetBrowseResults(results, append)
     end
 end
 
+function Auction:GetBrowseRowsForItem(itemID)
+    local id = tonumber(itemID)
+    if not id then
+        return nil
+    end
+    local index = self.browseRowsByItemID
+    if not index then
+        index = {}
+        for _, row in ipairs(self.rows or {}) do
+            local rowItemID = row.view == "browse" and tonumber(row.itemID) or nil
+            if rowItemID then
+                local bucket = index[rowItemID]
+                if not bucket then
+                    bucket = {}
+                    index[rowItemID] = bucket
+                end
+                bucket[#bucket + 1] = row
+            end
+        end
+        self.browseRowsByItemID = index
+    end
+    return index[id]
+end
+
 function Auction:UpdateBrowseRowsMeta(itemID, meta)
     if not meta then
         return false
     end
     local changed = false
-    for _, row in ipairs(self.rows or {}) do
-        if row.view == "browse" and tonumber(row.itemID) == tonumber(itemID) then
-            if meta.name and row.name ~= meta.name then
-                row.name = meta.name
-                changed = true
-            end
-            if meta.link and not row.itemLink then
-                row.itemLink = meta.link
-                changed = true
-            end
-            if meta.quality and row.quality ~= meta.quality then
-                row.quality = meta.quality
-                changed = true
-            end
-            if meta.icon and row.icon ~= meta.icon then
-                row.icon = meta.icon
-                changed = true
-            end
-            if meta.itemLevel and (tonumber(row.level) or 0) == 0 and meta.itemLevel > 0 then
-                row.level = meta.itemLevel
-                changed = true
-            end
+    for _, row in ipairs(self:GetBrowseRowsForItem(itemID) or {}) do
+        if meta.name and row.name ~= meta.name then
+            row.name = meta.name
+            changed = true
+        end
+        if meta.link and not row.itemLink then
+            row.itemLink = meta.link
+            changed = true
+        end
+        if meta.quality and row.quality ~= meta.quality then
+            row.quality = meta.quality
+            changed = true
+        end
+        if meta.icon and row.icon ~= meta.icon then
+            row.icon = meta.icon
+            changed = true
+        end
+        if meta.itemLevel and (tonumber(row.level) or 0) == 0 and meta.itemLevel > 0 then
+            row.level = meta.itemLevel
+            changed = true
         end
     end
     return changed
+end
+
+function Auction:QueueItemInfoRefresh(itemID)
+    itemID = tonumber(itemID)
+    if not itemID then
+        return
+    end
+    if not self.pendingItemInfo then
+        self.pendingItemInfo = {}
+    end
+    self.pendingItemInfo[itemID] = true
+    if self.pendingItemInfoScheduled then
+        return
+    end
+    self.pendingItemInfoScheduled = true
+    C_Timer.After(0, function()
+        self:FlushItemInfoRefresh()
+    end)
+end
+
+function Auction:FlushItemInfoRefresh()
+    self.pendingItemInfoScheduled = false
+    local pending = self.pendingItemInfo
+    self.pendingItemInfo = nil
+    if not pending or not self.active then
+        return
+    end
+    if self.mode == "browse" then
+        local changed = false
+        for itemID in pairs(pending) do
+            local meta = self:GetItemMeta(itemID)
+            if self:UpdateBrowseRowsMeta(itemID, meta) then
+                changed = true
+            end
+        end
+        if self.browseNeedsInfoRebuild then
+            self:BuildRows()
+            changed = true
+        end
+        if changed then
+            self:Changed(false)
+            if not self.browseNeedsInfoRebuild and ns.Actions and ns.Actions.OnAuctionResults then
+                ns.Actions:OnAuctionResults("browse")
+            end
+        end
+    elseif self.mode == "detail" then
+        self:BuildRows()
+        self:Changed(false)
+    end
 end
 
 function Auction:BuildRows()
@@ -2291,24 +2363,8 @@ function Auction:OnEvent(event, ...)
         local itemID = ...
         if type(itemID) == "number" then
             self:RemoveCache("itemMeta", itemID)
-            if self.active then
-                if self.mode == "browse" then
-                    local meta = self:GetItemMeta(itemID)
-                    local changed = self:UpdateBrowseRowsMeta(itemID, meta)
-                    if self.browseNeedsInfoRebuild then
-                        self:BuildRows()
-                        changed = true
-                    end
-                    if changed then
-                        self:Changed(false)
-                        if not self.browseNeedsInfoRebuild and ns.Actions and ns.Actions.OnAuctionResults then
-                            ns.Actions:OnAuctionResults("browse")
-                        end
-                    end
-                elseif self.mode == "detail" then
-                    self:BuildRows()
-                    self:Changed(false)
-                end
+            if self.active and (self.mode == "browse" or self.mode == "detail") then
+                self:QueueItemInfoRefresh(itemID)
             end
         end
         return

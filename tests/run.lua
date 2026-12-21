@@ -160,6 +160,21 @@ quality.filter = "quality=3"
 quality:SetRows(fixtureRows(20), true)
 eq("filter quality", quality:GetRowCount(), 4)
 
+local negatedQuality = State.New()
+negatedQuality.filter = "-quality=3"
+negatedQuality:SetRows(fixtureRows(20), true)
+eq("filter negated quality", negatedQuality:GetRowCount(), 16)
+
+local stableSort = State.New()
+stableSort.sort = { field = "price", asc = true }
+stableSort:SetRows({
+    { name = "First", price = 100 },
+    { name = "Second", price = 100 },
+    { name = "Third", price = 50 },
+}, true)
+eq("sort is stable and keeps insertion order", stableSort.rows[2].name, "First")
+eq("sort keeps stable tie order", stableSort.rows[3].name, "Second")
+
 for _, tab in ipairs({ "buy", "sell", "owned", "bids" }) do
     local rows = Demo.GetRows(tab)
     check("demo " .. tab .. " rows", #rows > 0, #rows)

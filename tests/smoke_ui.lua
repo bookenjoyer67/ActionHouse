@@ -1139,6 +1139,26 @@ ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 check("browse rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 check("browse row view", ns.UI.state.rows[1].view == "browse", ns.UI.state.rows[1].view)
 check("browse row name", ns.UI.state.rows[1].name == "Copper Ore", ns.UI.state.rows[1].name)
+
+local itemInfoRow = browseResults[1] and ns.UI.state.rows[1]
+itemInfoRow.name = "Stale item name"
+ns.Auction:RemoveCache("itemMeta", 2770)
+local changedCount = 0
+local originalChanged = ns.Auction.Changed
+ns.Auction.Changed = function(auction, ...)
+    changedCount = changedCount + 1
+    return originalChanged(auction, ...)
+end
+ns.Auction:OnEvent("GET_ITEM_INFO_RECEIVED", 2770)
+ns.Auction:OnEvent("GET_ITEM_INFO_RECEIVED", 2770)
+check("queued item info waits for batch", changedCount == 0 and itemInfoRow.name == "Stale item name")
+flushTimers(0)
+check(
+    "item info batch changes once",
+    changedCount == 1 and itemInfoRow.name == "Copper Ore",
+    string.format("changes=%d name=%s", changedCount, tostring(itemInfoRow.name))
+)
+ns.Auction.Changed = originalChanged
 check(
     "normal search has no exact filter",
     calls.browse ~= nil and type(calls.browse.filters) == "table" and #calls.browse.filters == 0,
@@ -2375,7 +2395,10 @@ local buyUnlinkedRow = ns.UI.state:GetSelected()
 check("shift buy unlinked row", buyUnlinkedRow and not buyUnlinkedRow.itemLink)
 ns.UI:UpdateShiftComparison()
 check("shift buy unlinked no tooltip", gameTooltip.__shown == false and ns.UI.shiftTooltipRow == nil)
+check("shift comparison owns update driver", type(ns.UI.frame:GetScript("OnUpdate")) == "function")
 shiftDown = false
+ns.UI:OnUpdate(0)
+check("idle UI releases update driver", ns.UI.frame:GetScript("OnUpdate") == nil)
 
 ns.Manage.optimisticCancelled = {}
 ownedResults[3] = {
