@@ -1,6 +1,6 @@
 local ADDON_NAME, ns = ...
 
-ns.version = "0.9.7"
+ns.version = "0.9.8"
 ns.disabled = false
 ns.sawAuctionHouse = false
 
