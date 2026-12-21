@@ -308,13 +308,14 @@ Commit and push the code you want to ship, then release from a clean `main` with
 ./release.sh 0.9.7
 ```
 
-`release.sh` requires `git` and an authenticated `gh` CLI. It checks that `main` is clean and synced with `origin`, verifies the version and GitHub setup, and then:
+`release.sh` requires `git`, Lua 5.1 (`lua5.1`), and an authenticated `gh` CLI. It checks that `main` is clean and synced with `origin`, verifies the version and GitHub setup, and then:
 
 1. Uses an existing `## x.y.z` section in `CHANGELOG.md`, or drafts one from commits since the previous release and opens it in your editor.
-2. Commits the changelog and version metadata in `ActionHouse.toc` and `Core.lua` as `Release x.y.z`, then pushes `main`.
-3. Waits for CI on that commit. If CI fails, no tag is pushed; fix the issue, push, and rerun the same command.
-4. Creates and pushes the annotated `x.y.z` tag after CI passes.
-5. Watches the **Release** workflow and prints the GitHub and CurseForge URLs when it finishes.
+2. Updates the version metadata in `ActionHouse.toc` and `Core.lua`, then runs the unit and UI smoke suites locally with that version before committing.
+3. Commits the changelog and version metadata as `Release x.y.z`, then pushes `main`.
+4. Waits for CI on that commit. If CI fails, no tag is pushed; fix the issue, push, and rerun the same command.
+5. Creates and pushes the annotated `x.y.z` tag after CI passes.
+6. Watches the **Release** workflow and prints the GitHub and CurseForge URLs when it finishes.
 
 Preview without changing anything with `./release.sh 0.9.7 --dry-run`, or supply prewritten notes with `./release.sh 0.9.7 --notes-file notes.md`. The script only commits release metadata; uncommitted code is rejected and never included.
 

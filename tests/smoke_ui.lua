@@ -3374,25 +3374,27 @@ check(
     ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|banana", "GUILD", "Bad") == false
 )
 check("update ignores wrong prefix", ns.UpdateCheck:ReceiveAddonMessage("OTHER", "AHV1|9.9.9", "GUILD", "Bad") == false)
+local major, minor, patch = ns.version:match("^(%d+)%.(%d+)%.(%d+)$")
+local newerVersion = string.format("%s.%s.%d", major, minor, tonumber(patch) + 1)
 check(
     "update shows newer version notice",
-    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.6", "GUILD", "Helper-Realm") == true
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|" .. newerVersion, "GUILD", "Helper-Realm") == true
 )
 check(
     "update notice mentions CurseForge and sender",
     #updateMessages == updatesBefore + 1
-        and updateMessages[#updateMessages]:find("0.9.6", 1, true) ~= nil
+        and updateMessages[#updateMessages]:find(newerVersion, 1, true) ~= nil
         and updateMessages[#updateMessages]:find("CurseForge", 1, true) ~= nil
         and updateMessages[#updateMessages]:find("Helper-Realm", 1, true) ~= nil,
     updateMessages[#updateMessages]
 )
 check(
     "update notice not repeated for same version",
-    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.6", "GUILD", "Helper") == false
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|" .. newerVersion, "GUILD", "Helper") == false
 )
 check(
     "update status shows seen version",
-    ns.UpdateCheck:Status():find("0.9.6", 1, true) ~= nil,
+    ns.UpdateCheck:Status():find(newerVersion, 1, true) ~= nil,
     ns.UpdateCheck:Status()
 )
 
