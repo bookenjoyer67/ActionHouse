@@ -790,6 +790,8 @@ local files = {
     "Kits.lua",
     "Demo.lua",
     "Tutorial.lua",
+    "Categories.lua",
+    "Filters.lua",
     "Auction.lua",
     "Sell.lua",
     "Manage.lua",
@@ -803,6 +805,7 @@ local files = {
     "UI/ThemePicker.lua",
     "UI/History.lua",
     "UI/Board.lua",
+    "UI/Filters.lua",
     "UI/Tutorial.lua",
     "UI/Frame.lua",
     "Keymap.lua",
@@ -1110,6 +1113,24 @@ check("search applied", ns.UI.state.search == "copper")
 check("search filters", ns.UI.state:GetRowCount() > 0 and ns.UI.state:GetRowCount() < 10, ns.UI.state:GetRowCount())
 
 ns.UI:OpenSearch()
+ns.UI.prompt.edit:SetText("@weapon")
+ns.UI.prompt:Submit()
+check(
+    "category search rejected outside live buy",
+    ns.UI.state.search == "copper" and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("live Buy", 1, true) ~= nil,
+    ns.UI.messageText
+)
+check(
+    "buy filters rejected outside live buy",
+    ns.UI:OpenFilters() == false
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("live Buy", 1, true) ~= nil
+        and not ns.UI.filtersPanel:IsShown(),
+    ns.UI.messageText
+)
+
+ns.UI:OpenSearch()
 check("search prompt reopens cleanly", ns.UI.prompt.edit:GetText() == "copper", ns.UI.prompt.edit:GetText())
 
 ns.UI:OpenSearch()
@@ -1252,6 +1273,291 @@ ns.UI:SetSearch("copper")
 check("normal search restored after exact", calls.browse ~= nil and #calls.browse.filters == 0)
 ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 check("normal search includes unfiltered results", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
+
+calls.browse = nil
+ns.UI:SetSearch("@weapon")
+check(
+    "category class search sends native filter and keeps text",
+    calls.browse ~= nil
+        and calls.browse.searchString == "copper"
+        and calls.browse.itemClassFilters ~= nil
+        and #calls.browse.itemClassFilters == 1
+        and calls.browse.itemClassFilters[1].classID == 2
+        and calls.browse.itemClassFilters[1].subClassID == nil,
+    calls.browse and calls.browse.searchString
+)
+check("category class query label", ns.Auction:GetQueryLabel() == "@weapon /copper", ns.Auction:GetQueryLabel())
+
+calls.browse = nil
+ns.UI:SetSearch("iron")
+check(
+    "text search preserves active category",
+    calls.browse ~= nil
+        and calls.browse.searchString == "iron"
+        and calls.browse.itemClassFilters ~= nil
+        and calls.browse.itemClassFilters[1].classID == 2
+)
+check("category text-only query label", ns.Auction:GetQueryLabel() == "@weapon /iron", ns.Auction:GetQueryLabel())
+
+calls.browse = nil
+ns.UI:SetSearch("@weapon/sword copper")
+check(
+    "category subclass search sends filter and text",
+    calls.browse ~= nil
+        and calls.browse.searchString == "copper"
+        and calls.browse.itemClassFilters ~= nil
+        and calls.browse.itemClassFilters[1].classID == 2
+        and calls.browse.itemClassFilters[1].subClassID == 7,
+    calls.browse and calls.browse.itemClassFilters and calls.browse.itemClassFilters[1]
+)
+check("category subclass query label", ns.Auction:GetQueryLabel() == "@weapon/sword /copper", ns.Auction:GetQueryLabel())
+check("category query text excludes qualifier", ns.Auction:GetQueryText() == "copper", ns.Auction:GetQueryText())
+
+calls.browse = nil
+ns.Auction:Refresh()
+check(
+    "category filter survives refresh",
+    calls.browse ~= nil
+        and calls.browse.itemClassFilters ~= nil
+        and calls.browse.itemClassFilters[1].subClassID == 7
+)
+
+ns.UI:OpenSearch()
+check(
+    "search prompt prefill keeps text only",
+    ns.UI.prompt.edit:GetText() == "copper",
+    ns.UI.prompt.edit:GetText()
+)
+ns.UI.prompt:Close()
+
+calls.browse = nil
+ns.UI:SetSearch("@armor/plate")
+check(
+    "category change keeps current text",
+    calls.browse ~= nil
+        and calls.browse.searchString == "copper"
+        and calls.browse.itemClassFilters ~= nil
+        and calls.browse.itemClassFilters[1].classID == 4
+        and calls.browse.itemClassFilters[1].subClassID == 4,
+    calls.browse and calls.browse.searchString
+)
+check("category armor query label", ns.Auction:GetQueryLabel() == "@armor/plate /copper", ns.Auction:GetQueryLabel())
+
+calls.browse = nil
+ns.UI:SetSearch("@clear")
+check(
+    "category clear restores text-only query",
+    calls.browse ~= nil
+        and calls.browse.searchString == "copper"
+        and calls.browse.itemClassFilters ~= nil
+        and #calls.browse.itemClassFilters == 0
+        and ns.Auction.category == nil,
+    calls.browse and #calls.browse.itemClassFilters
+)
+check("category clear query label", ns.Auction:GetQueryLabel() == "/copper", ns.Auction:GetQueryLabel())
+
+calls.browse = nil
+ns.UI:SetSearch('@weapon "Copper Ore"')
+check(
+    "category combines with exact search",
+    calls.browse ~= nil
+        and calls.browse.searchString == "Copper Ore"
+        and calls.browse.filters ~= nil
+        and calls.browse.filters[1] == 5
+        and calls.browse.itemClassFilters ~= nil
+        and calls.browse.itemClassFilters[1].classID == 2,
+    calls.browse and calls.browse.searchString
+)
+check(
+    "category exact query label",
+    ns.Auction:GetQueryLabel() == '@weapon "Copper Ore"',
+    ns.Auction:GetQueryLabel()
+)
+
+ns.UI:SetSearch("@weapon/sword ore")
+calls.browse = nil
+local categoryLabelBeforeError = ns.Auction:GetQueryLabel()
+ns.UI:SetSearch("@weapon/nope")
+check(
+    "invalid category leaves search unchanged",
+    calls.browse == nil
+        and ns.Auction:GetQueryLabel() == categoryLabelBeforeError
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("Unknown", 1, true) ~= nil,
+    ns.UI.messageText
+)
+check(
+    "category completion suggests class",
+    ns.UI:SearchHistoryMatches("@weap")[1] == "@weapon",
+    ns.UI:SearchHistoryMatches("@weap")[1]
+)
+check(
+    "category completion suggests subclass",
+    ns.UI:SearchHistoryMatches("@weapon/sw")[1] == "@weapon/sword",
+    ns.UI:SearchHistoryMatches("@weapon/sw")[1]
+)
+calls.browse = nil
+ns.UI:SetSearch("@clear")
+check("category cleanup leaves no filter", ns.Auction.category == nil and #calls.browse.itemClassFilters == 0)
+ns.UI:SetSearch("copper")
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+
+calls.browse = nil
+ns.Keymap:OnKey("F", "F")
+local filtersPanel = ns.UI.filtersPanel
+check(
+    "filter view opens in live buy without query",
+    filtersPanel:IsShown()
+        and ns.UI.state.mode == "FILTERS"
+        and not ns.UI.listArea:IsShown()
+        and calls.browse == nil,
+    tostring(ns.UI.state.mode)
+)
+ns.Keymap:OnKey("B", "B")
+check("filter view isolates buy actions", not ns.UI.confirm:IsShown())
+ns.Keymap:OnKey("j", "j")
+ns.Keymap:OnKey("j", "j")
+ns.Keymap:OnKey("Enter", "ENTER")
+check(
+    "filter toggle stages uncollected without query",
+    filtersPanel.draft.uncollected == true and calls.browse == nil
+)
+ns.Keymap:OnKey("a", "a")
+check(
+    "filter apply sends one browse query",
+    not filtersPanel:IsShown()
+        and ns.UI.state.mode == "NORMAL"
+        and calls.browse ~= nil
+        and calls.browse.searchString == "copper"
+        and calls.browse.filters ~= nil
+        and #calls.browse.filters == 1
+        and calls.browse.filters[1] == 1
+        and calls.browse.minLevel == nil
+        and calls.browse.maxLevel == nil,
+    calls.browse and calls.browse.filters and #calls.browse.filters
+)
+check(
+    "filter summary shown in search bar",
+    ns.Auction:GetFilterSummary() == "uncollected"
+        and type(ns.UI.searchBar.stats:GetText()) == "string"
+        and ns.UI.searchBar.stats:GetText():find("filters:", 1, true) ~= nil,
+    ns.Auction:GetFilterSummary()
+)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+
+calls.browse = nil
+ns.UI:OpenFilters()
+check("filter draft reflects applied state", filtersPanel.draft.uncollected == true)
+ns.Keymap:OnKey("j", "j")
+ns.Keymap:OnKey("j", "j")
+ns.Keymap:OnKey("j", "j")
+ns.Keymap:OnKey("Enter", "ENTER")
+check("filter usable toggle staged", filtersPanel.draft.usable == true and calls.browse == nil)
+filtersPanel.cursor = 1
+filtersPanel:Render()
+ns.Keymap:OnKey("Enter", "ENTER")
+check("filter level edit opens prompt", ns.UI.prompt:IsShown())
+ns.UI.prompt.edit:SetText("10")
+ns.UI.prompt:Submit()
+check("filter minimum level staged", filtersPanel.draft.minLevel == 10 and calls.browse == nil)
+filtersPanel.cursor = 2
+filtersPanel:Render()
+ns.Keymap:OnKey("Enter", "ENTER")
+ns.UI.prompt.edit:SetText("20")
+ns.UI.prompt:Submit()
+check("filter maximum level staged", filtersPanel.draft.maxLevel == 20)
+filtersPanel.cursor = 1
+filtersPanel:Render()
+ns.Keymap:OnKey("Enter", "ENTER")
+ns.UI.prompt.edit:SetText("30")
+ns.UI.prompt:Submit()
+check(
+    "filter invalid level range rejected",
+    filtersPanel.draft.minLevel == 10
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("cannot be greater", 1, true) ~= nil,
+    ns.UI.messageText
+)
+filtersPanel.cursor = 5
+filtersPanel:Render()
+ns.Keymap:OnKey("Enter", "ENTER")
+check("filter rarity toggle staged", filtersPanel.draft.rarities.poor == false)
+ns.Keymap:OnKey("a", "a")
+check(
+    "filter apply includes levels, flags, and selected rarities",
+    calls.browse ~= nil
+        and calls.browse.minLevel == 10
+        and calls.browse.maxLevel == 20
+        and calls.browse.filters ~= nil
+        and calls.browse.filters[1] == 7
+        and calls.browse.filters[6] == 12
+        and calls.browse.filters[7] == 1
+        and calls.browse.filters[8] == 2
+        and #calls.browse.filters == 8,
+    calls.browse and calls.browse.filters and #calls.browse.filters
+)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+
+calls.browse = nil
+ns.UI:SetSearch("@weapon")
+check(
+    "category combines with active filters",
+    calls.browse ~= nil
+        and calls.browse.itemClassFilters ~= nil
+        and calls.browse.itemClassFilters[1].classID == 2
+        and calls.browse.filters ~= nil
+        and calls.browse.filters[1] == 7
+        and calls.browse.minLevel == 10
+        and calls.browse.maxLevel == 20
+)
+
+calls.browse = nil
+ns.UI:SetSearch('@weapon "Copper Ore"')
+check(
+    "exact search combines with active filters",
+    calls.browse ~= nil
+        and calls.browse.searchString == "Copper Ore"
+        and calls.browse.filters ~= nil
+        and calls.browse.filters[1] == 5
+        and calls.browse.filters[2] == 7
+        and calls.browse.itemClassFilters[1].classID == 2,
+    calls.browse and calls.browse.filters and calls.browse.filters[1]
+)
+
+ns.UI:SetSearch("@clear copper")
+calls.browse = nil
+ns.UI:OpenFilters()
+ns.Keymap:OnKey("c", "c")
+check(
+    "filter clear restores defaults and query",
+    not filtersPanel:IsShown()
+        and ns.Auction:GetFilterSummary() == nil
+        and calls.browse ~= nil
+        and #calls.browse.filters == 0
+        and calls.browse.minLevel == nil
+        and calls.browse.maxLevel == nil
+        and ns.Auction.filters.minLevel == nil
+        and ns.Auction.filters.rarities.poor == true
+)
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+
+calls.browse = nil
+ns.Commands:Run("filters")
+check(
+    "filters command opens picker",
+    ns.UI.filtersPanel:IsShown() and ns.UI.state.mode == "FILTERS" and calls.browse == nil
+)
+ns.Keymap:OnKey("Esc", "ESCAPE")
+check(
+    "filter escape cancels without query",
+    not ns.UI.filtersPanel:IsShown() and ns.UI.state.mode == "NORMAL" and calls.browse == nil
+)
+
+calls.browse = nil
+ns.UI:SetSearch("@weapon")
+ns.UI:SetSearch("@clear")
+ns.UI:SetSearch("copper")
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
@@ -1642,7 +1948,11 @@ check(
 )
 check("quoted item id enters detail", ns.Auction.mode == "detail", ns.Auction.mode)
 ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
-check("quoted item id detail name", ns.Auction:GetQueryLabel() == "Copper Ore", ns.Auction:GetQueryLabel())
+check(
+    "quoted item id detail keeps query",
+    ns.Auction:GetQueryLabel() == '"2770" > Copper Ore',
+    ns.Auction:GetQueryLabel()
+)
 check("quoted item id row count", #ns.UI.state.rows == 2, #ns.UI.state.rows)
 check("quoted item id raw prompt text", ns.Auction:GetQueryText() == '"2770"', ns.Auction:GetQueryText())
 
@@ -2399,6 +2709,79 @@ check("shift comparison owns update driver", type(ns.UI.frame:GetScript("OnUpdat
 shiftDown = false
 ns.UI:OnUpdate(0)
 check("idle UI releases update driver", ns.UI.frame:GetScript("OnUpdate") == nil)
+
+-- Regression: buying the last lot of an item should return to the search
+-- results with the original query instead of leaving an empty detail screen.
+local buyoutDetailKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+ns.UI:PrimaryAction()
+local detailLabel = ns.Auction:GetQueryLabel()
+check(
+    "detail label keeps original search query",
+    detailLabel:find("/copper", 1, true) ~= nil and detailLabel:find("Test Item", 1, true) ~= nil,
+    detailLabel
+)
+ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
+check("buyout regression detail row", #ns.Auction:GetRows() == 1, #ns.Auction:GetRows())
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+calls.placeBid = nil
+ns.UI:ConfirmBuyout(ns.UI.state:GetSelected())
+check("buyout regression confirm shown", ns.UI.confirm:IsShown())
+ns.UI.confirm:Resolve(true)
+check(
+    "buyout regression sent",
+    calls.placeBid ~= nil and calls.placeBid.auctionID == 201 and calls.placeBid.amount == 300000,
+    calls.placeBid and calls.placeBid.amount
+)
+local savedItemResult = table.remove(itemResults, 1)
+calls.browse = nil
+ns.Auction:OnEvent("BIDS_UPDATED")
+check(
+    "buyout regression refreshes detail after action",
+    ns.Auction.mode == "detail"
+        and ns.Auction.pending == "detail"
+        and ns.Auction.pendingDetailReason == "action",
+    tostring(ns.Auction.pending) .. "/" .. tostring(ns.Auction.pendingDetailReason)
+)
+ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
+check(
+    "buyout regression returns to search results",
+    ns.Auction.mode == "browse"
+        and ns.Auction.detail == nil
+        and calls.browse ~= nil
+        and ns.Auction:GetQueryLabel() == "/copper",
+    tostring(ns.Auction.mode) .. "/" .. tostring(calls.browse) .. "/" .. ns.Auction:GetQueryLabel()
+)
+check(
+    "buyout regression keeps results visible",
+    ns.UI.state:GetRowCount() == 2 and #ns.Auction:GetRows() == 2,
+    tostring(ns.UI.state:GetRowCount()) .. "/" .. tostring(#ns.Auction:GetRows())
+)
+check("buyout regression keeps query text", ns.Auction:GetQueryText() == "copper", ns.Auction:GetQueryText())
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check(
+    "buyout regression refreshed browse results",
+    ns.Auction.pending == nil and ns.UI.state:GetRowCount() == 2,
+    tostring(ns.Auction.pending) .. "/" .. tostring(ns.UI.state:GetRowCount())
+)
+table.insert(itemResults, 1, savedItemResult)
+
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+ns.UI:PrimaryAction()
+flushTimers(10)
+check(
+    "detail timeout restores search results",
+    ns.Auction.mode == "browse"
+        and ns.Auction.detail == nil
+        and ns.UI.state:GetRowCount() == 2
+        and ns.Auction:GetQueryLabel() == "/copper"
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("did not respond", 1, true) ~= nil,
+    tostring(ns.Auction.mode) .. "/" .. ns.Auction:GetQueryLabel() .. "/" .. tostring(ns.UI.messageText)
+)
 
 ns.Manage.optimisticCancelled = {}
 ownedResults[3] = {

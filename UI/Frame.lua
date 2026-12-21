@@ -25,6 +25,7 @@ local MODE_COLORS = {
     THEME = COLORS.gold,
     HISTORY = COLORS.gold,
     BOARD = COLORS.gold,
+    FILTERS = COLORS.gold,
     KEYTEST = COLORS.green,
     TUTORIAL = COLORS.gold,
 }
@@ -270,8 +271,36 @@ function UI:CreateFrame()
     searchBar:SetPoint("TOPRIGHT", -1, -53)
     searchBar:SetHeight(22)
 
+    local function createViewTab(label)
+        local button = CreateFrame("Button", nil, searchBar)
+        button:SetSize(56, 18)
+        button:EnableMouse(true)
+        button.bg = button:CreateTexture(nil, "BACKGROUND")
+        button.bg:SetAllPoints()
+        button.text = fs(button, "GameFontNormalSmall")
+        button.text:SetAllPoints()
+        button.text:SetJustifyH("CENTER")
+        button.text:SetText(label)
+        setColor(button.text, COLORS.dim)
+        return button
+    end
+
+    searchBar.resultsTab = createViewTab("Results")
+    searchBar.resultsTab:SetPoint("LEFT", 8, 0)
+    searchBar.resultsTab:SetScript("OnClick", function()
+        self:CloseFilters()
+        self:FocusKeys()
+    end)
+
+    searchBar.filtersTab = createViewTab("Filters")
+    searchBar.filtersTab:SetPoint("LEFT", searchBar.resultsTab, "RIGHT", 4, 0)
+    searchBar.filtersTab:SetScript("OnClick", function()
+        self:OpenFilters()
+        self:FocusKeys()
+    end)
+
     searchBar.label = fs(searchBar, "GameFontNormalSmall")
-    searchBar.label:SetPoint("LEFT", 12, 0)
+    searchBar.label:SetPoint("LEFT", searchBar.filtersTab, "RIGHT", 10, 0)
     searchBar.label:SetText("SEARCH")
     setColor(searchBar.label, COLORS.dim)
 
@@ -343,6 +372,7 @@ function UI:CreateFrame()
     self.themePicker = ns.UI.ThemePicker:New(frame)
     self.historyPanel = ns.UI.HistoryPanel and ns.UI.HistoryPanel:New(frame)
     self.board = ns.UI.Board and ns.UI.Board:New(frame)
+    self.filtersPanel = ns.UI.Filters and ns.UI.Filters:New(self.content)
     self.tutorialPanel = ns.UI.TutorialPanel and ns.UI.TutorialPanel:New(frame)
     self:CreateThemeEffects(frame)
     self:CreateScanUI(frame)
@@ -513,8 +543,20 @@ function UI:LayoutTextScale()
         self.searchBar:SetPoint("TOPLEFT", 1, searchTop)
         self.searchBar:SetPoint("TOPRIGHT", -1, searchTop)
         self.searchBar:SetHeight(S(22))
+        if self.searchBar.resultsTab then
+            self.searchBar.resultsTab:ClearAllPoints()
+            self.searchBar.resultsTab:SetPoint("LEFT", S(8), 0)
+            self.searchBar.resultsTab:SetSize(S(56), S(18))
+            self.searchBar.filtersTab:ClearAllPoints()
+            self.searchBar.filtersTab:SetPoint("LEFT", self.searchBar.resultsTab, "RIGHT", S(4), 0)
+            self.searchBar.filtersTab:SetSize(S(56), S(18))
+        end
         self.searchBar.label:ClearAllPoints()
-        self.searchBar.label:SetPoint("LEFT", S(12), 0)
+        if self.searchBar.filtersTab then
+            self.searchBar.label:SetPoint("LEFT", self.searchBar.filtersTab, "RIGHT", S(10), 0)
+        else
+            self.searchBar.label:SetPoint("LEFT", S(12), 0)
+        end
         self.searchBar.query:ClearAllPoints()
         self.searchBar.query:SetPoint("LEFT", self.searchBar.label, "RIGHT", S(10), 0)
         self.searchBar.query:SetPoint("RIGHT", self.searchBar, "RIGHT", -S(220), 0)
@@ -595,6 +637,12 @@ function UI:LayoutTextScale()
     if self.historyPanel and self.historyPanel.Layout then
         self.historyPanel:Layout()
     end
+    if self.filtersPanel and self.filtersPanel.Layout then
+        self.filtersPanel:Layout()
+        if self.filtersPanel:IsShown() then
+            self.filtersPanel:Render()
+        end
+    end
     if self.board and self.board:IsShown() then
         self.board:Render()
     end
@@ -652,6 +700,9 @@ function UI:PrepareScanLock()
         self.board.frame:Hide()
         self.board.busy = false
         self.board.previousMode = nil
+    end
+    if self.filtersPanel then
+        self.filtersPanel:Hide(true)
     end
     if ns.Actions and ns.Actions.CancelBackground then
         ns.Actions:CancelBackground()
@@ -1035,6 +1086,9 @@ function UI:SetTab(tab)
     if self:BlockScanAction() then
         return
     end
+    if self.filtersPanel and self.filtersPanel:IsShown() then
+        self.filtersPanel:Hide(true)
+    end
     self:ClearShiftComparison()
     if ns.Manage and self.state.tab == "owned" and tab ~= "owned" then
         ns.Manage.cancelPin = nil
@@ -1322,6 +1376,9 @@ function UI:EnterTutorialDemo(tab)
     if self.historyPanel and self.historyPanel:IsShown() then
         self.historyPanel:Hide()
     end
+    if self.filtersPanel and self.filtersPanel:IsShown() then
+        self.filtersPanel:Hide(true)
+    end
     if self.help and self.help:IsShown() then
         self.help:Hide()
     end
@@ -1456,6 +1513,38 @@ function UI:Refresh()
         self.listHeader:Layout()
     end
     self.list:Refresh()
+    if self.searchBar and self.searchBar.resultsTab then
+        local showBuyViews = self.state.tab == "buy" and not self.state.demo
+        self.searchBar.resultsTab:SetShown(showBuyViews)
+        self.searchBar.filtersTab:SetShown(showBuyViews)
+        if showBuyViews then
+            local filtersShown = self.filtersPanel and self.filtersPanel:IsShown()
+            local function styleView(button, active)
+                if active then
+                    button.bg:SetColorTexture(
+                        COLORS.tabActiveBg[1],
+                        COLORS.tabActiveBg[2],
+                        COLORS.tabActiveBg[3],
+                        COLORS.tabActiveBg[4]
+                    )
+                    setColor(button.text, COLORS.gold)
+                else
+                    button.bg:SetColorTexture(
+                        COLORS.tabInactiveBg[1],
+                        COLORS.tabInactiveBg[2],
+                        COLORS.tabInactiveBg[3],
+                        COLORS.tabInactiveBg[4]
+                    )
+                    setColor(button.text, COLORS.dim)
+                end
+            end
+            styleView(self.searchBar.resultsTab, not filtersShown)
+            styleView(self.searchBar.filtersTab, filtersShown)
+        end
+    end
+    if self.filtersPanel and self.filtersPanel:IsShown() then
+        self.filtersPanel:Render()
+    end
     self:RefreshDetails()
     self:UpdateStatus()
     self:SyncTutorialView()
@@ -1587,7 +1676,13 @@ function UI:UpdateStatus()
         left = left .. "  [combat paused]"
     end
 
-    left = left .. string.format("  %d/%d", self.state.cursor, self.state:GetRowCount())
+    local cursor = self.state.cursor
+    local rowCount = self.state:GetRowCount()
+    if mode == "FILTERS" and self.filtersPanel then
+        cursor = self.filtersPanel.cursor
+        rowCount = #(self.filtersPanel.items or {})
+    end
+    left = left .. string.format("  %d/%d", cursor, rowCount)
     if self.state.visualAnchor then
         local from, to = self.state:GetVisualRange()
         left = left .. string.format("  sel:%d-%d", from, to)
@@ -1667,6 +1762,10 @@ function UI:UpdateStatus()
         if live then
             query = ns.Auction:GetQueryLabel()
             stats = ns.Auction:GetResultLabel() .. "   sort: " .. ns.Auction:GetSortLabel()
+            local filterSummary = ns.Auction.GetFilterSummary and ns.Auction:GetFilterSummary() or nil
+            if filterSummary then
+                stats = stats .. "   filters: " .. filterSummary
+            end
         else
             query = "—"
             if self.state.search ~= "" then
@@ -1754,6 +1853,9 @@ function UI:ApplyTheme()
     end
     if self.historyPanel and self.historyPanel.ApplyTheme then
         self.historyPanel:ApplyTheme()
+    end
+    if self.filtersPanel and self.filtersPanel.ApplyTheme then
+        self.filtersPanel:ApplyTheme()
     end
     if self.board and self.board:IsShown() then
         self.board:Render()
@@ -2146,6 +2248,15 @@ function UI:SearchHistoryMatches(text)
     local needle = current:gsub("^%s+", ""):gsub("%s+$", ""):lower()
     local results = {}
     local seen = {}
+    if ns.Categories then
+        for _, candidate in ipairs(ns.Categories.Complete(text) or {}) do
+            local key = candidate:lower()
+            if candidate ~= current and not seen[key] then
+                seen[key] = true
+                results[#results + 1] = candidate
+            end
+        end
+    end
     for index = #history, 1, -1 do
         local entry = tostring(history[index] or "")
         local key = entry:lower()
@@ -2160,6 +2271,41 @@ function UI:SearchHistoryMatches(text)
         end
     end
     return results
+end
+
+function UI:OpenFilters()
+    if self:BlockScanAction() then
+        return false
+    end
+    self:Init()
+    if not self:IsLive() then
+        self:SetMessage("Buy filters are available on the live Buy tab.", true)
+        return false
+    end
+    if not ns.Auction or not ns.Auction:IsActive() then
+        self:SetMessage("Open the auction house first.", true)
+        return false
+    end
+    if not self.filtersPanel then
+        self:SetMessage("Buy filters are unavailable.", true)
+        return false
+    end
+    if self.prompt and self.prompt:IsShown() then
+        self.prompt:Close(false)
+    end
+    local shown = self.filtersPanel:Show()
+    if shown then
+        self:SetMessage("Buy filters: j/k move, Enter edit/toggle, a apply, c clear, Esc cancel.")
+    end
+    return shown
+end
+
+function UI:CloseFilters()
+    if self.filtersPanel and self.filtersPanel:IsShown() then
+        self.filtersPanel:Hide()
+        return true
+    end
+    return false
 end
 
 function UI:OpenSearch()
@@ -2187,6 +2333,10 @@ end
 
 function UI:SubmitSearch(text)
     if self:BlockScanAction() then
+        return
+    end
+    if not self:IsLive() and ns.Categories and ns.Categories.IsQualifier(text) then
+        self:SetMessage("Category search (@...) is only available on the live Buy tab.", true)
         return
     end
     self:RememberSearch(text)
@@ -2228,7 +2378,7 @@ function UI:SetFilter(text)
         return
     end
     if self:IsLive() then
-        self:SetMessage("Live server filters come next; use / to search the auction house.", true)
+        self:SetMessage("Local row filters are unavailable on live Buy; press F or use :filters for server filters.", true)
         return
     end
     self.state:SetFilter(text)
@@ -2281,6 +2431,9 @@ function UI:ShowDemo(tab)
     if self.sellForm and self.sellForm:IsShown() then
         self.sellForm:Hide()
     end
+    if self.filtersPanel and self.filtersPanel:IsShown() then
+        self.filtersPanel:Hide(true)
+    end
     self.state.demo = true
     self.state.live = false
     self.state.keytest = false
@@ -2311,6 +2464,9 @@ function UI:ShowReal(options)
     end
     if self.sellForm and self.sellForm:IsShown() then
         self.sellForm:Hide()
+    end
+    if self.filtersPanel and self.filtersPanel:IsShown() then
+        self.filtersPanel:Hide(true)
     end
     self.state.demo = false
     self.state.live = true
@@ -2375,6 +2531,9 @@ function UI:StartKeytest()
     end
     if self.sellForm and self.sellForm:IsShown() then
         self.sellForm:Hide()
+    end
+    if self.filtersPanel and self.filtersPanel:IsShown() then
+        self.filtersPanel:Hide(true)
     end
     self.state.demo = true
     self.state.live = false
@@ -3475,6 +3634,10 @@ function UI:RequestClose()
     if self:BlockScanAction() then
         return
     end
+    if self.filtersPanel and self.filtersPanel:IsShown() then
+        self.filtersPanel:Hide()
+        return
+    end
     if self.confirm and self.confirm:IsShown() then
         self.confirm:Resolve(false)
         return
@@ -3532,6 +3695,9 @@ function UI:Hide()
     end
     if self.themePicker then
         self.themePicker:Hide()
+    end
+    if self.filtersPanel then
+        self.filtersPanel:Hide(true)
     end
     if self.board and self.board:IsShown() then
         self.board.frame:Hide()

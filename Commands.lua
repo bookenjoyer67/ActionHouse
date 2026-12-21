@@ -1047,6 +1047,40 @@ local COMMANDS = {
         end,
     },
     {
+        name = "filters",
+        usage = "filters [clear]",
+        desc = "Edit live Buy level, Uncollected/Usable, and rarity filters.",
+        complete = function()
+            return { "clear" }
+        end,
+        run = function(rest)
+            local text = tostring(rest or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+            if text == "clear" then
+                if ns.UI.state.demo then
+                    ns.UI:SetMessage("Buy filters are only available on the live Buy tab.", true)
+                    return
+                end
+                if ns.UI.state.tab ~= "buy" then
+                    ns.UI:SetTab("buy")
+                end
+                local ok, err = ns.Auction:ClearFilters()
+                if ok then
+                    ns.UI:SetMessage("Buy filters cleared.")
+                else
+                    ns.UI:SetMessage(err or "Could not clear filters.", true)
+                end
+                return
+            elseif text ~= "" then
+                ns.UI:SetMessage("Usage: filters [clear]", true)
+                return
+            end
+            if ns.UI.state.tab ~= "buy" then
+                ns.UI:SetTab("buy")
+            end
+            ns.UI:OpenFilters()
+        end,
+    },
+    {
         name = "favorites",
         aliases = { "fav" },
         usage = "favorites",
