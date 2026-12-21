@@ -302,19 +302,23 @@ CI runs on pull requests and pushes to `main`: Lua 5.1 syntax checks, both test 
 
 ### Releasing
 
-Releases are cut from annotated version tags on `main`; nothing is packaged or uploaded by hand:
+Commit and push the code you want to ship, then release from a clean `main` with one command:
 
-1. Add a `## x.y.z` section at the top of `CHANGELOG.md` and merge it to `main`.
-2. Create and push the tag:
+```bash
+./release.sh 0.9.7
+```
 
-   ```bash
-   git tag -a 0.9.6 -m "ActionHouse 0.9.6"
-   git push origin 0.9.6
-   ```
+`release.sh` requires `git` and an authenticated `gh` CLI. It checks that `main` is clean and synced with `origin`, verifies the version and GitHub setup, and then:
 
-3. Watch the **Release** workflow and check the GitHub Release and CurseForge file.
+1. Uses an existing `## x.y.z` section in `CHANGELOG.md`, or drafts one from commits since the previous release and opens it in your editor.
+2. Commits the changelog and version metadata in `ActionHouse.toc` and `Core.lua` as `Release x.y.z`, then pushes `main`.
+3. Waits for CI on that commit. If CI fails, no tag is pushed; fix the issue, push, and rerun the same command.
+4. Creates and pushes the annotated `x.y.z` tag after CI passes.
+5. Watches the **Release** workflow and prints the GitHub and CurseForge URLs when it finishes.
 
-The workflow first runs CI, then checks that the tag is annotated, reachable from `main`, and documented in `CHANGELOG.md`. It stamps the version into the build workspace (the tag, not a commit, is the version source of truth), preflights the package without uploading, and requires `CF_API_TOKEN`. One packager run then builds the zip, uploads it to CurseForge and the GitHub Release, and uses that version's `CHANGELOG.md` section as the release notes. A missing or rejected CurseForge token fails the release; the packager does not create a GitHub-only release by accident.
+Preview without changing anything with `./release.sh 0.9.7 --dry-run`, or supply prewritten notes with `./release.sh 0.9.7 --notes-file notes.md`. The script only commits release metadata; uncommitted code is rejected and never included.
+
+The Release workflow checks that the tag is annotated, reachable from `main`, and documented in `CHANGELOG.md`. It stamps the version into the build workspace (the tag remains the version source of truth), preflights the package without uploading, and requires `CF_API_TOKEN`. One packager run then builds the zip, uploads it to CurseForge and the GitHub Release, and uses that version's `CHANGELOG.md` section as the release notes. A missing or rejected CurseForge token fails the release; the packager does not create a GitHub-only release by accident.
 
 `workflow_dispatch` can re-run the workflow against a tag. Use its `skip_curseforge` input only when CurseForge already accepted the file and the GitHub upload failed—otherwise a rerun uploads a duplicate CurseForge file.
 

@@ -31,7 +31,7 @@ for required in ActionHouse/ActionHouse.toc ActionHouse/Bindings.xml ActionHouse
     fi
 done
 
-forbidden='(^|/)\.git(/|$)|(^|/)\.github(/|$)|^ActionHouse/(tests|dist|scripts|\.release)(/|$)|^ActionHouse/(\.pkgmeta|\.gitignore|\.selene\.toml|stylua\.toml|install\.sh|\.release-notes\.md|\.release-pkgmeta\.yaml)$'
+forbidden='(^|/)\.git(/|$)|(^|/)\.github(/|$)|^ActionHouse/(tests|dist|scripts|\.release)(/|$)|^ActionHouse/(\.pkgmeta|\.gitignore|\.selene\.toml|stylua\.toml|install\.sh|release\.sh|AGENTS\.md|\.release-notes\.md|\.release-pkgmeta\.yaml)$'
 if grep -Eq "$forbidden" <<< "$entries"; then
     echo "Package contains files that must not ship:" >&2
     grep -E "$forbidden" <<< "$entries" >&2
