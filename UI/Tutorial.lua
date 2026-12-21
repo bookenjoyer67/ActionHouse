@@ -11,7 +11,6 @@ local COACH_HEIGHT = 142
 local COACH_TOP = 77
 local HUB_WIDTH = 560
 local HUB_HEIGHT = 392
-local WELCOME_HEIGHT = 184
 local TOC_VISIBLE = 3
 
 local function S(value)
@@ -1023,6 +1022,3 @@ function TutorialPanel:Key(token)
     end
     return true
 end
-
-TutorialPanel.COACH_TOP = COACH_TOP
-TutorialPanel.COACH_HEIGHT = COACH_HEIGHT

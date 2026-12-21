@@ -233,7 +233,6 @@ end
 function Prompt:ResetCompletion()
     self.completionCandidates = nil
     self.completionIndex = 1
-    self.completionBase = nil
 end
 
 function Prompt:ClearSuggestion()
@@ -396,7 +395,6 @@ function Prompt:Complete(direction)
             return
         end
         self.completionCandidates = candidates
-        self.completionBase = text
         if direction < 0 then
             self.completionIndex = #candidates
         else

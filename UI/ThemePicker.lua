@@ -232,7 +232,6 @@ function ThemePicker:RenderThemes()
                 display = display .. "  (custom)"
             end
             row.dataIndex = index
-            row.themeName = themeName
             row.marker:SetText(themeName == current and "●" or "")
             row.name:SetText(display)
             self:StyleRow(row, index, index == self.selected)
@@ -244,7 +243,6 @@ function ThemePicker:RenderThemes()
             end
         else
             row.dataIndex = nil
-            row.themeName = nil
             row:Hide()
         end
     end
@@ -278,7 +276,6 @@ function ThemePicker:RenderEditor()
             local slotName = slots[index]
             local hex, overridden = ns.Theme:GetSlotInfo(themeName, slotName)
             row.dataIndex = index
-            row.themeName = nil
             row.marker:SetText(overridden and "*" or "")
             row.name:SetText(string.format("%-16s %s", slotName, tostring(hex or "?")))
             self:StyleRow(row, index, index == self.editorSelected)
@@ -292,7 +289,6 @@ function ThemePicker:RenderEditor()
             end
         else
             row.dataIndex = nil
-            row.themeName = nil
             row:Hide()
         end
     end

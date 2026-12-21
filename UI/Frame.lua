@@ -2423,11 +2423,9 @@ function UI:DemoPrimaryAction()
         action = "post"
     elseif self.state.tab == "owned" then
         action = "cancel"
-    elseif self.state.tab == "bids" then
-        action = "bid"
     elseif self.state.tab == "buy" and row.kind == "commodity" then
         action = "buy"
-    elseif row.buyout == 0 then
+    elseif self.state.tab == "bids" or row.buyout == 0 then
         action = "bid"
     end
     self:DemoAction(action, 1)

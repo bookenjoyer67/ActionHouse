@@ -232,18 +232,13 @@ local function cellColor(key, row, highlighted)
         return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
     elseif key == "pct" then
         return COLORS.green[1], COLORS.green[2], COLORS.green[3]
-    elseif key == "slot" then
+    elseif key == "slot" or key == "replaces" then
         if highlighted then
             return selectedText[1], selectedText[2], selectedText[3]
         end
         return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
     elseif key == "spec" then
         return COLORS.gold[1], COLORS.gold[2], COLORS.gold[3]
-    elseif key == "replaces" then
-        if highlighted then
-            return selectedText[1], selectedText[2], selectedText[3]
-        end
-        return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
     elseif key == "upgrade" then
         if (tonumber(row.gain) or 0) > 0 then
             return COLORS.green[1], COLORS.green[2], COLORS.green[3]

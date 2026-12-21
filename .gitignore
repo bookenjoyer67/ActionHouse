@@ -3,3 +3,6 @@
 .DS_Store
 .release/
 .release.sh
+.release-notes.md
+.release-pkgmeta.yaml
+dist/
