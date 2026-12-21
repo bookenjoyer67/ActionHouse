@@ -571,6 +571,8 @@ C_AuctionHouse = {
     end,
     PlaceBid = function(auctionID, amount)
         calls.placeBid = { auctionID = auctionID, amount = amount }
+        calls.placeBids = calls.placeBids or {}
+        calls.placeBids[#calls.placeBids + 1] = { auctionID = auctionID, amount = amount }
     end,
     GetNumOwnedAuctions = function()
         return 0
@@ -1453,27 +1455,71 @@ ns.Keymap:OnKey("j", "j")
 ns.Keymap:OnKey("j", "j")
 ns.Keymap:OnKey("Enter", "ENTER")
 check("filter usable toggle staged", filtersPanel.draft.usable == true and calls.browse == nil)
+local function typePrompt(text)
+    local edit = ns.UI.prompt.edit
+    edit:SetText(text)
+    local script = edit:GetScript("OnTextChanged")
+    if script then
+        script(edit, true)
+    end
+end
+
 filtersPanel.cursor = 1
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
 check("filter level edit opens prompt", ns.UI.prompt:IsShown())
-ns.UI.prompt.edit:SetText("10")
+check("filter level row starts with staged value", filtersPanel.rows[1].value:GetText() == "any")
+typePrompt("1")
+check("filter level row mirrors typing", filtersPanel.rows[1].value:GetText() == "1")
+typePrompt("10")
+check("filter level row shows full input", filtersPanel.rows[1].value:GetText() == "10")
+typePrompt("")
+check("filter level row shows any when input cleared", filtersPanel.rows[1].value:GetText() == "any")
+typePrompt("10")
 ns.UI.prompt:Submit()
-check("filter minimum level staged", filtersPanel.draft.minLevel == 10 and calls.browse == nil)
-filtersPanel.cursor = 2
-filtersPanel:Render()
-ns.Keymap:OnKey("Enter", "ENTER")
-ns.UI.prompt.edit:SetText("20")
-ns.UI.prompt:Submit()
-check("filter maximum level staged", filtersPanel.draft.maxLevel == 20)
+check(
+    "filter minimum level staged and displayed",
+    filtersPanel.draft.minLevel == 10 and filtersPanel.rows[1].value:GetText() == "10" and calls.browse == nil
+)
 filtersPanel.cursor = 1
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
-ns.UI.prompt.edit:SetText("30")
+typePrompt("99")
+check("filter level preview updates before cancel", filtersPanel.rows[1].value:GetText() == "99")
+ns.UI.prompt:Close()
+check(
+    "filter level cancel restores staged display",
+    filtersPanel.rows[1].value:GetText() == "10" and filtersPanel.draft.minLevel == 10
+)
+filtersPanel.cursor = 2
+filtersPanel:Render()
+ns.Keymap:OnKey("Enter", "ENTER")
+typePrompt("20")
+check("filter maximum row mirrors typing", filtersPanel.rows[2].value:GetText() == "20")
+ns.UI.prompt:Submit()
+check(
+    "filter maximum level staged and displayed",
+    filtersPanel.draft.maxLevel == 20 and filtersPanel.rows[2].value:GetText() == "20"
+)
+filtersPanel.cursor = 1
+filtersPanel:Render()
+ns.Keymap:OnKey("Enter", "ENTER")
+typePrompt("abc")
+check("filter invalid typing remains visible", filtersPanel.rows[1].value:GetText() == "abc")
+ns.UI.prompt:Submit()
+check(
+    "filter invalid level reverts display",
+    filtersPanel.draft.minLevel == 10 and filtersPanel.rows[1].value:GetText() == "10"
+)
+filtersPanel.cursor = 1
+filtersPanel:Render()
+ns.Keymap:OnKey("Enter", "ENTER")
+typePrompt("30")
 ns.UI.prompt:Submit()
 check(
     "filter invalid level range rejected",
     filtersPanel.draft.minLevel == 10
+        and filtersPanel.rows[1].value:GetText() == "10"
         and type(ns.UI.messageText) == "string"
         and ns.UI.messageText:find("cannot be greater", 1, true) ~= nil,
     ns.UI.messageText
@@ -1496,6 +1542,14 @@ check(
         and #calls.browse.filters == 8,
     calls.browse and calls.browse.filters and #calls.browse.filters
 )
+calls.browse = nil
+ns.UI:OpenFilters()
+check(
+    "filter level display persists after reopen",
+    filtersPanel.rows[1].value:GetText() == "10" and filtersPanel.rows[2].value:GetText() == "20"
+)
+ns.Keymap:OnKey("Esc", "ESCAPE")
+check("filter reopen cancel leaves query unchanged", not filtersPanel:IsShown() and calls.browse == nil)
 ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 calls.browse = nil
@@ -2710,9 +2764,18 @@ shiftDown = false
 ns.UI:OnUpdate(0)
 check("idle UI releases update driver", ns.UI.frame:GetScript("OnUpdate") == nil)
 
--- Regression: buying the last lot of an item should return to the search
--- results with the original query instead of leaving an empty detail screen.
+-- Regression: buying a lot keeps the current item detail screen, including
+-- the original query breadcrumb, instead of jumping back to browse results.
 local buyoutDetailKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+local function copyItemResult(result)
+    local copy = {}
+    for key, value in pairs(result) do
+        copy[key] = value
+    end
+    return copy
+end
+
+-- Buying the last lot retries once before declaring the item empty.
 ns.UI.state:SetCursor(2)
 ns.UI:Refresh()
 ns.UI:PrimaryAction()
@@ -2739,6 +2802,12 @@ local savedItemResult = table.remove(itemResults, 1)
 calls.browse = nil
 ns.Auction:OnEvent("BIDS_UPDATED")
 check(
+    "buyout regression delays detail refresh after action",
+    ns.Auction.mode == "detail" and ns.Auction.pending == nil,
+    tostring(ns.Auction.mode) .. "/" .. tostring(ns.Auction.pending)
+)
+flushTimers(0.5)
+check(
     "buyout regression refreshes detail after action",
     ns.Auction.mode == "detail"
         and ns.Auction.pending == "detail"
@@ -2747,27 +2816,178 @@ check(
 )
 ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
 check(
-    "buyout regression returns to search results",
-    ns.Auction.mode == "browse"
-        and ns.Auction.detail == nil
-        and calls.browse ~= nil
-        and ns.Auction:GetQueryLabel() == "/copper",
+    "empty post-buyout detail stays on the item",
+    ns.Auction.mode == "detail"
+        and ns.Auction.detail ~= nil
+        and calls.browse == nil
+        and ns.Auction:GetQueryLabel() == "/copper > Test Item",
     tostring(ns.Auction.mode) .. "/" .. tostring(calls.browse) .. "/" .. ns.Auction:GetQueryLabel()
 )
 check(
-    "buyout regression keeps results visible",
-    ns.UI.state:GetRowCount() == 2 and #ns.Auction:GetRows() == 2,
-    tostring(ns.UI.state:GetRowCount()) .. "/" .. tostring(#ns.Auction:GetRows())
+    "empty post-buyout detail starts verification",
+    ns.Auction.pending == nil
+        and #ns.Auction:GetRows() == 0
+        and ns.UI.state:GetRowCount() == 0
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("Refreshing listings", 1, true) ~= nil
+        and not ns.UI.messageText:find("No lots", 1, true),
+    tostring(ns.UI.messageText)
+)
+flushTimers(0.5)
+check(
+    "post-buyout verification sends detail query",
+    ns.Auction.pending == "detail"
+        and ns.Auction.pendingDetailReason == "verify"
+        and ns.Auction.mode == "detail",
+    tostring(ns.Auction.pending) .. "/" .. tostring(ns.Auction.pendingDetailReason)
+)
+ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
+check(
+    "verified empty post-buyout detail explains how to leave",
+    ns.Auction.mode == "detail"
+        and ns.Auction.detail ~= nil
+        and calls.browse == nil
+        and #ns.Auction:GetRows() == 0
+        and ns.Auction:GetQueryLabel() == "/copper > Test Item"
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("No lots found", 1, true) ~= nil
+        and not ns.UI.messageText:find("No lots remaining", 1, true)
+        and ns.UI.messageText:find("Backspace", 1, true) ~= nil,
+    tostring(ns.Auction.mode) .. "/" .. tostring(calls.browse) .. "/" .. tostring(ns.UI.messageText)
 )
 check("buyout regression keeps query text", ns.Auction:GetQueryText() == "copper", ns.Auction:GetQueryText())
-ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+ns.UI:Back()
 check(
-    "buyout regression refreshed browse results",
-    ns.Auction.pending == nil and ns.UI.state:GetRowCount() == 2,
-    tostring(ns.Auction.pending) .. "/" .. tostring(ns.UI.state:GetRowCount())
+    "back after empty post-buyout returns to browse",
+    ns.Auction.mode == "browse" and ns.Auction:GetQueryLabel() == "/copper" and ns.UI.state:GetRowCount() == 2,
+    tostring(ns.Auction.mode) .. "/" .. tostring(ns.UI.state:GetRowCount())
 )
 table.insert(itemResults, 1, savedItemResult)
 
+-- Buying one lot while another remains survives a transient empty update.
+local remainingItemResult = copyItemResult(savedItemResult)
+remainingItemResult.auctionID = 202
+itemResults[1] = savedItemResult
+itemResults[2] = remainingItemResult
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+ns.UI:PrimaryAction()
+ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
+check("buyout regression starts with two detail rows", #ns.Auction:GetRows() == 2, #ns.Auction:GetRows())
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+calls.placeBid = nil
+ns.UI:ConfirmBuyout(ns.UI.state:GetSelected())
+ns.UI.confirm:Resolve(true)
+table.remove(itemResults, 1)
+table.remove(itemResults, 1)
+calls.browse = nil
+ns.Auction:OnEvent("BIDS_UPDATED")
+flushTimers(0.5)
+check(
+    "remaining-lot buyout refreshes detail after action",
+    ns.Auction.mode == "detail" and ns.Auction.pendingDetailReason == "action",
+    tostring(ns.Auction.pendingDetailReason)
+)
+ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
+check(
+    "transient empty post-buyout update waits for verification",
+    ns.Auction.mode == "detail"
+        and ns.Auction.pending == nil
+        and #ns.Auction:GetRows() == 0
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("Refreshing listings", 1, true) ~= nil,
+    tostring(ns.Auction.mode) .. "/" .. tostring(ns.UI.messageText)
+)
+table.insert(itemResults, 1, remainingItemResult)
+flushTimers(0.5)
+check(
+    "transient empty post-buyout verification refreshes detail",
+    ns.Auction.pending == "detail" and ns.Auction.pendingDetailReason == "verify",
+    tostring(ns.Auction.pending) .. "/" .. tostring(ns.Auction.pendingDetailReason)
+)
+ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
+check(
+    "remaining-lot buyout stays on item detail",
+    ns.Auction.mode == "detail"
+        and ns.Auction.detail ~= nil
+        and calls.browse == nil
+        and ns.Auction:GetQueryLabel() == "/copper > Test Item",
+    tostring(ns.Auction.mode) .. "/" .. tostring(calls.browse) .. "/" .. ns.Auction:GetQueryLabel()
+)
+check(
+    "remaining-lot buyout shows the other listing",
+    #ns.Auction:GetRows() == 1
+        and #ns.UI.state.rows == 1
+        and ns.UI.state.rows[1].auctionID == 202
+        and type(ns.UI.messageText) == "string"
+        and not ns.UI.messageText:find("No lots", 1, true),
+    tostring(ns.UI.state:GetRowCount()) .. "/" .. tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].auctionID)
+)
+ns.UI:Back()
+check(
+    "back after remaining-lot buyout returns to browse",
+    ns.Auction.mode == "browse" and ns.UI.state:GetRowCount() == 2,
+    tostring(ns.Auction.mode) .. "/" .. tostring(ns.UI.state:GetRowCount())
+)
+itemResults[1] = savedItemResult
+itemResults[2] = nil
+
+-- A post-buyout detail timeout keeps the item screen and asks for a refresh.
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+ns.UI:PrimaryAction()
+ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+calls.placeBid = nil
+ns.UI:ConfirmBuyout(ns.UI.state:GetSelected())
+ns.UI.confirm:Resolve(true)
+table.remove(itemResults, 1)
+calls.browse = nil
+ns.Auction:OnEvent("BIDS_UPDATED")
+flushTimers(0.5)
+flushTimers(10)
+check(
+    "post-buyout detail timeout stays on item detail",
+    ns.Auction.mode == "detail"
+        and ns.Auction.detail ~= nil
+        and calls.browse == nil
+        and ns.Auction:GetQueryLabel() == "/copper > Test Item"
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("did not respond", 1, true) ~= nil,
+    tostring(ns.Auction.mode) .. "/" .. tostring(calls.browse) .. "/" .. tostring(ns.UI.messageText)
+)
+ns.UI:Back()
+table.insert(itemResults, 1, savedItemResult)
+
+-- Navigating away cancels a scheduled post-buyout refresh.
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+ns.UI:PrimaryAction()
+ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+calls.placeBid = nil
+ns.UI:ConfirmBuyout(ns.UI.state:GetSelected())
+ns.UI.confirm:Resolve(true)
+table.remove(itemResults, 1)
+ns.Auction:OnEvent("BIDS_UPDATED")
+ns.UI:Back()
+calls.search = nil
+calls.browse = nil
+flushTimers(0.5)
+check(
+    "stale post-buyout refresh is ignored after leaving detail",
+    ns.Auction.mode == "browse"
+        and calls.search == nil
+        and calls.browse == nil
+        and ns.Auction.pending == nil,
+    tostring(ns.Auction.mode) .. "/" .. tostring(calls.search) .. "/" .. tostring(ns.Auction.pending)
+)
+table.insert(itemResults, 1, savedItemResult)
+
+-- A non-purchase detail timeout still falls back to the saved results.
 ns.UI.state:SetCursor(2)
 ns.UI:Refresh()
 ns.UI:PrimaryAction()
@@ -2782,6 +3002,377 @@ check(
         and ns.UI.messageText:find("did not respond", 1, true) ~= nil,
     tostring(ns.Auction.mode) .. "/" .. ns.Auction:GetQueryLabel() .. "/" .. tostring(ns.UI.messageText)
 )
+
+-- Non-commodity quantity buyout: a row is a price bucket of identical auctions.
+local function setItemResults(rows)
+    for index = #itemResults, 1, -1 do
+        itemResults[index] = nil
+    end
+    for index, row in ipairs(rows or {}) do
+        itemResults[index] = row
+    end
+end
+
+local function openItemDetail(rows)
+    setItemResults(rows)
+    ns.UI.state:SetCursor(2)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction()
+    ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", buyoutDetailKey)
+end
+
+local function purchaseItemResultsRefresh(key)
+    ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", key or buyoutDetailKey)
+end
+
+-- Buying four items from one 10-item price bucket, not from another price.
+local bucket = copyItemResult(savedItemResult)
+bucket.auctionID = 300
+bucket.quantity = 10
+bucket.buyoutAmount = 250
+bucket.bidAmount = 200
+bucket.containsOwnerItem = false
+local otherBucket = copyItemResult(savedItemResult)
+otherBucket.auctionID = 310
+otherBucket.quantity = 5
+otherBucket.buyoutAmount = 300000
+otherBucket.containsOwnerItem = false
+openItemDetail({ bucket, otherBucket })
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+calls.placeBids = {}
+ns.UI:PrimaryAction("buyout")
+check(
+    "item buyout quantity prompt is prefilled with one",
+    ns.UI:IsPromptOpen() and ns.UI.prompt.edit:GetText() == "1" and not ns.UI.confirm:IsShown(),
+    ns.UI.prompt.edit and ns.UI.prompt.edit:GetText()
+)
+ns.UI.prompt.edit:SetText("11")
+ns.UI.prompt:Submit()
+check(
+    "quantity above selected price bucket is rejected",
+    ns.Auction.itemBuyout == nil
+        and not ns.UI.confirm:IsShown()
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("exceeds maximum", 1, true) ~= nil
+        and #(calls.placeBids or {}) == 0,
+    tostring(ns.UI.messageText)
+)
+ns.UI:PrimaryAction("buyout")
+ns.UI.prompt.edit:SetText("4")
+ns.UI.prompt:Submit()
+local bucketConfirmText = ns.UI.confirm.text:GetText()
+check(
+    "bucket confirmation prices four items at the unit buyout",
+    ns.UI.confirm:IsShown()
+        and bucketConfirmText:find("Buy 4 Test Item at 2s 50c each for 10s", 1, true) ~= nil,
+    bucketConfirmText
+)
+ns.UI.confirm:Resolve(true)
+check(
+    "first bucket purchase sent",
+    #(calls.placeBids or {}) == 1
+        and calls.placeBids[1].auctionID == 300
+        and calls.placeBids[1].amount == 250,
+    calls.placeBids[1] and calls.placeBids[1].amount
+)
+flushTimers(0)
+check(
+    "next bucket purchase prompt opens waiting",
+    ns.UI.confirm:IsShown()
+        and type(ns.UI.confirm.text:GetText()) == "string"
+        and ns.UI.confirm.text:GetText():find("Buy item 2 of 4", 1, true) ~= nil
+        and ns.UI.confirm.text:GetText():find("[waiting]", 1, true) ~= nil,
+    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+)
+ns.UI.confirm:Resolve(true)
+check(
+    "waiting bucket prompt blocks y",
+    ns.UI.confirm:IsShown() and #(calls.placeBids or {}) == 1,
+    #(calls.placeBids or {})
+)
+ns.Auction:OnEvent("BIDS_UPDATED")
+check(
+    "bucket settlement refreshes the next listing",
+    ns.Auction.pending == "detail" and ns.Auction.pendingDetailReason == "buyout-refresh",
+    tostring(ns.Auction.pending) .. "/" .. tostring(ns.Auction.pendingDetailReason)
+)
+bucket.auctionID = 301
+purchaseItemResultsRefresh()
+check(
+    "refreshed bucket row makes next prompt ready",
+    ns.UI.confirm:IsShown()
+        and type(ns.UI.confirm.text:GetText()) == "string"
+        and not ns.UI.confirm.text:GetText():find("[waiting]", 1, true),
+    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+)
+ns.UI.confirm:Resolve(true)
+check("second bucket item sent", #calls.placeBids == 2 and calls.placeBids[2].auctionID == 301)
+flushTimers(0)
+ns.Auction:OnEvent("BIDS_UPDATED")
+bucket.auctionID = 302
+purchaseItemResultsRefresh()
+ns.UI.confirm:Resolve(true)
+check("third bucket item sent", #calls.placeBids == 3 and calls.placeBids[3].auctionID == 302)
+flushTimers(0)
+ns.Auction:OnEvent("BIDS_UPDATED")
+bucket.auctionID = 303
+purchaseItemResultsRefresh()
+ns.UI.confirm:Resolve(true)
+check("fourth bucket item sent", #calls.placeBids == 4 and calls.placeBids[4].auctionID == 303)
+ns.Auction:OnEvent("BIDS_UPDATED")
+check(
+    "bucket bulk buyout completes at selected price",
+    ns.Auction.itemBuyout == nil
+        and #calls.placeBids == 4
+        and calls.placeBids[4].amount == 250
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("Bulk buyout complete: 4 items", 1, true) ~= nil,
+    tostring(ns.UI.messageText)
+)
+flushTimers(0.5)
+purchaseItemResultsRefresh()
+ns.UI:Back()
+check("back to browse after bucket purchases", ns.Auction.mode == "browse")
+
+-- Visual mode can buy across different price buckets.
+local visualLow = copyItemResult(savedItemResult)
+visualLow.auctionID = 320
+visualLow.quantity = 1
+visualLow.buyoutAmount = 250
+visualLow.containsOwnerItem = false
+local visualHigh = copyItemResult(savedItemResult)
+visualHigh.auctionID = 321
+visualHigh.quantity = 1
+visualHigh.buyoutAmount = 500
+visualHigh.containsOwnerItem = false
+openItemDetail({ visualLow, visualHigh })
+calls.placeBids = {}
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("buyout")
+check(
+    "visual item quantity prompt starts at one",
+    ns.UI:IsPromptOpen() and ns.UI.prompt.edit:GetText() == "1",
+    ns.UI.prompt.edit and ns.UI.prompt.edit:GetText()
+)
+ns.UI.prompt.edit:SetText("2")
+ns.UI.prompt:Submit()
+local visualConfirmText = ns.UI.confirm.text:GetText()
+check(
+    "visual bucket confirmation uses selected prices",
+    ns.UI.confirm:IsShown()
+        and visualConfirmText:find("Buy 2 Test Item from selected prices for 7s 50c", 1, true) ~= nil,
+    visualConfirmText
+)
+ns.UI.confirm:Resolve(true)
+check("visual first purchase sent", #calls.placeBids == 1 and calls.placeBids[1].auctionID == 320)
+flushTimers(0)
+ns.Auction:OnEvent("BIDS_UPDATED")
+purchaseItemResultsRefresh()
+check(
+    "visual next bucket prompt becomes ready",
+    ns.UI.confirm:IsShown()
+        and type(ns.UI.confirm.text:GetText()) == "string"
+        and not ns.UI.confirm.text:GetText():find("[waiting]", 1, true),
+    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+)
+ns.UI.confirm:Resolve(true)
+check(
+    "visual second purchase uses next price bucket",
+    #calls.placeBids == 2 and calls.placeBids[2].auctionID == 321 and calls.placeBids[2].amount == 500,
+    calls.placeBids[2] and calls.placeBids[2].amount
+)
+ns.Auction:OnEvent("BIDS_UPDATED")
+check("visual bucket buyout completes", ns.Auction.itemBuyout == nil and #calls.placeBids == 2)
+flushTimers(0.5)
+purchaseItemResultsRefresh()
+ns.UI:Back()
+
+local ownPool, ownErr = ns.Auction:GetItemBuyoutPool(bucket, {
+    { view = "item", auctionID = 998, status = "yours", buyout = 250, qty = 1 },
+})
+check("bulk buyout rejects own listing", ownPool == nil and ownErr:find("own", 1, true) ~= nil, ownErr)
+local noBuyoutPool, noBuyoutErr = ns.Auction:GetItemBuyoutPool(bucket, {
+    { view = "item", auctionID = 999, buyout = 0, qty = 1 },
+})
+check("bulk buyout rejects missing buyout", noBuyoutPool == nil and noBuyoutErr:find("buyout", 1, true) ~= nil, noBuyoutErr)
+
+-- Failure during refresh of the next listing stops remaining purchases.
+local failBucket = copyItemResult(savedItemResult)
+failBucket.auctionID = 330
+failBucket.quantity = 2
+failBucket.buyoutAmount = 250
+failBucket.containsOwnerItem = false
+openItemDetail({ failBucket })
+calls.placeBids = {}
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("buyout")
+ns.UI.prompt.edit:SetText("2")
+ns.UI.prompt:Submit()
+ns.UI.confirm:Resolve(true)
+ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("UI_ERROR_MESSAGE", "Auction not available.")
+check(
+    "refresh failure stops remaining bucket purchases",
+    ns.Auction.itemBuyout == nil
+        and #calls.placeBids == 1
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("Bulk buyout stopped after 1 of 2 items", 1, true) ~= nil,
+    tostring(ns.UI.messageText)
+)
+flushTimers(0.5)
+flushTimers(10)
+purchaseItemResultsRefresh()
+ns.UI:Back()
+
+-- Throttle wait keeps the refreshed next prompt waiting until ready.
+local throttleBucket = copyItemResult(savedItemResult)
+throttleBucket.auctionID = 340
+throttleBucket.quantity = 2
+throttleBucket.buyoutAmount = 250
+throttleBucket.containsOwnerItem = false
+openItemDetail({ throttleBucket })
+calls.placeBids = {}
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("buyout")
+ns.UI.prompt.edit:SetText("2")
+ns.UI.prompt:Submit()
+ns.UI.confirm:Resolve(true)
+flushTimers(0)
+ns.Auction:OnEvent("BIDS_UPDATED")
+throttleReady = false
+throttleBucket.auctionID = 341
+purchaseItemResultsRefresh()
+check(
+    "throttle wait keeps next bucket prompt waiting",
+    ns.UI.confirm:IsShown()
+        and type(ns.UI.confirm.text:GetText()) == "string"
+        and ns.UI.confirm.text:GetText():find("[waiting]", 1, true) ~= nil,
+    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+)
+ns.UI.confirm:Resolve(true)
+check("throttle wait blocks next bucket purchase", #calls.placeBids == 1)
+throttleReady = true
+ns.Auction:RefreshNextItemBuyoutPromptIfWaiting(ns.Auction.itemBuyout)
+ns.UI.confirm:Resolve(true)
+check("ready next bucket prompt sends second purchase", #calls.placeBids == 2 and calls.placeBids[2].auctionID == 341)
+ns.Auction:OnEvent("BIDS_UPDATED")
+check("throttled bucket flow completes", ns.Auction.itemBuyout == nil and #calls.placeBids == 2)
+flushTimers(0.5)
+purchaseItemResultsRefresh()
+ns.UI:Back()
+
+-- Fallback settlement refreshes the next bucket listing without auto-sending.
+local fallbackBucket = copyItemResult(savedItemResult)
+fallbackBucket.auctionID = 350
+fallbackBucket.quantity = 2
+fallbackBucket.buyoutAmount = 250
+fallbackBucket.containsOwnerItem = false
+openItemDetail({ fallbackBucket })
+calls.placeBids = {}
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("buyout")
+ns.UI.prompt.edit:SetText("2")
+ns.UI.prompt:Submit()
+ns.UI.confirm:Resolve(true)
+flushTimers(0)
+check("fallback test sent first purchase", #calls.placeBids == 1 and ns.UI.confirm:IsShown())
+flushTimers(1.5)
+check(
+    "fallback settlement refreshes next listing without auto-send",
+    #calls.placeBids == 1
+        and ns.Auction.pending == "detail"
+        and ns.Auction.pendingDetailReason == "buyout-refresh",
+    tostring(ns.Auction.pending) .. "/" .. tostring(ns.Auction.pendingDetailReason)
+)
+fallbackBucket.auctionID = 351
+purchaseItemResultsRefresh()
+check(
+    "fallback refresh makes prompt ready",
+    ns.UI.confirm:IsShown()
+        and type(ns.UI.confirm.text:GetText()) == "string"
+        and not ns.UI.confirm.text:GetText():find("[waiting]", 1, true),
+    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+)
+ns.UI.confirm:Resolve(true)
+check("fallback confirmation sends second purchase", #calls.placeBids == 2 and calls.placeBids[2].auctionID == 351)
+ns.Auction:OnEvent("BIDS_UPDATED")
+check("fallback bucket flow completes", ns.Auction.itemBuyout == nil)
+flushTimers(0.5)
+purchaseItemResultsRefresh()
+ns.UI:Back()
+
+-- Confirm off still requires the hardware prompt for later items.
+local previousConfirmSetting = ns.db.confirm
+ns.db.confirm = "off"
+local confirmOffBucket = copyItemResult(savedItemResult)
+confirmOffBucket.auctionID = 360
+confirmOffBucket.quantity = 2
+confirmOffBucket.buyoutAmount = 250
+confirmOffBucket.containsOwnerItem = false
+openItemDetail({ confirmOffBucket })
+calls.placeBids = {}
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("buyout")
+ns.UI.prompt.edit:SetText("2")
+ns.UI.prompt:Submit()
+check(
+    "confirm off sends first item from quantity prompt",
+    #calls.placeBids == 1 and not ns.UI.confirm:IsShown(),
+    #(calls.placeBids or {})
+)
+flushTimers(0)
+ns.Auction:OnEvent("BIDS_UPDATED")
+confirmOffBucket.auctionID = 361
+purchaseItemResultsRefresh()
+check(
+    "confirm off still prompts for next item",
+    ns.UI.confirm:IsShown()
+        and type(ns.UI.confirm.text:GetText()) == "string"
+        and ns.UI.confirm.text:GetText():find("Buy item 2 of 2", 1, true) ~= nil,
+    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+)
+ns.UI.confirm:Resolve(true)
+check("confirm-off prompt sends second item", #calls.placeBids == 2 and calls.placeBids[2].auctionID == 361)
+ns.Auction:OnEvent("BIDS_UPDATED")
+check("confirm-off bucket flow completes", ns.Auction.itemBuyout == nil)
+ns.db.confirm = previousConfirmSetting
+flushTimers(0.5)
+purchaseItemResultsRefresh()
+ns.UI:Back()
+
+-- Leaving the detail aborts unsent purchases and closes the prompt.
+local abortBucket = copyItemResult(savedItemResult)
+abortBucket.auctionID = 370
+abortBucket.quantity = 2
+abortBucket.buyoutAmount = 250
+abortBucket.containsOwnerItem = false
+openItemDetail({ abortBucket })
+calls.placeBids = {}
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("buyout")
+ns.UI.prompt.edit:SetText("2")
+ns.UI.prompt:Submit()
+ns.UI.confirm:Resolve(true)
+flushTimers(0)
+check("abort test sent first item", #calls.placeBids == 1 and ns.UI.confirm:IsShown())
+ns.UI:Back()
+check(
+    "leaving detail aborts bucket buyout",
+    ns.Auction.itemBuyout == nil and ns.Auction.mode == "browse" and not ns.UI.confirm:IsShown(),
+    tostring(ns.Auction.itemBuyout) .. "/" .. tostring(ns.Auction.mode)
+)
+ns.Auction:OnEvent("BIDS_UPDATED")
+check("aborted bucket buyout sends no remaining item", #calls.placeBids == 1)
+setItemResults({ savedItemResult })
 
 ns.Manage.optimisticCancelled = {}
 ownedResults[3] = {

@@ -1106,6 +1106,9 @@ function UI:SetTab(tab)
     if self.state.tab == "buy" and tab ~= "buy" and ns.Auction and ns.Auction.AbortOwnCancel then
         ns.Auction:AbortOwnCancel("Bulk purchase stopped because you left Buy.")
     end
+    if self.state.tab == "buy" and tab ~= "buy" and ns.Auction and ns.Auction.AbortItemBuyout then
+        ns.Auction:AbortItemBuyout("you left Buy", true)
+    end
     if not self.state:SetTab(tab) then
         self:SetMessage("Unknown tab: " .. tostring(tab), true)
         return
@@ -2427,6 +2430,7 @@ function UI:ShowDemo(tab)
     end
     if ns.Auction and not self.state.demo then
         ns.Auction:CancelCommodityPurchase(true)
+        ns.Auction:CancelItemBuyout(true)
     end
     if self.sellForm and self.sellForm:IsShown() then
         self.sellForm:Hide()
@@ -2528,6 +2532,7 @@ function UI:StartKeytest()
     end
     if ns.Auction and not self.state.demo then
         ns.Auction:CancelCommodityPurchase(true)
+        ns.Auction:CancelItemBuyout(true)
     end
     if self.sellForm and self.sellForm:IsShown() then
         self.sellForm:Hide()
@@ -3046,6 +3051,80 @@ function UI:RefreshNextOwnCancelPrompt(job, row, token, waiting)
     return true
 end
 
+local function itemBuyoutPromptText(job, row, waiting)
+    local text = string.format(
+        "Buy item %d of %d: %s for %s?",
+        tonumber(job.index) or 1,
+        tonumber(job.total) or 1,
+        tostring(row.name or "item"),
+        ns.Money.Format(row.buyout or 0)
+    )
+    if waiting then
+        text = text .. "  [waiting]"
+    end
+    return text
+end
+
+function UI:ShowNextItemBuyoutPrompt(job, row, token, waiting)
+    if not self.frame or not self:IsShown() or self.state.demo or not row or not job then
+        return false
+    end
+    if not ns.Auction or ns.Auction.mode ~= "detail" then
+        return false
+    end
+    token = token or job.promptToken
+    self:OpenConfirm(itemBuyoutPromptText(job, row, waiting), function()
+        if ns.Auction and ns.Auction.ContinueItemBuyoutPurchase then
+            ns.Auction:ContinueItemBuyoutPurchase(job, token)
+        end
+    end, function()
+        if ns.Auction and ns.Auction.StopItemBuyout then
+            ns.Auction:StopItemBuyout(job, token)
+        end
+    end, nil, {
+        action = "buyout",
+        visual = true,
+        lots = job.total,
+        source = "bulk-buyout",
+        itemBuyout = true,
+        promptToken = token,
+        cooldown = 0.2,
+        canResolve = function()
+            return ns.Auction
+                and ns.Auction.CanContinueItemBuyout
+                and ns.Auction:CanContinueItemBuyout(job, token) == true
+        end,
+        onBlocked = function()
+            if ns.Auction and ns.Auction.NotifyBlockedItemBuyoutPrompt then
+                ns.Auction:NotifyBlockedItemBuyoutPrompt(job, token)
+            end
+        end,
+    })
+    if waiting then
+        self.confirm:SetHint("Waiting for previous buyout...  y when ready")
+    else
+        self.confirm:ResetHint()
+    end
+    return true
+end
+
+function UI:RefreshNextItemBuyoutPrompt(job, row, token, waiting)
+    if not self.confirm or not self.confirm:IsShown() then
+        return false
+    end
+    local meta = self.confirm.meta
+    if not meta or not meta.itemBuyout or meta.promptToken ~= token then
+        return false
+    end
+    self.confirm.text:SetText(itemBuyoutPromptText(job, row, waiting))
+    if waiting then
+        self.confirm:SetHint("Waiting for previous buyout...  y when ready")
+    else
+        self.confirm:ResetHint()
+    end
+    return true
+end
+
 function UI:ConfirmRaiseBid(row, amount)
     if not row or row.view ~= "bids" then
         self:SetMessage("Select a bid first.", true)
@@ -3104,6 +3183,77 @@ function UI:PromptCommodityQuantity(row, defaultQuantity)
         end
         ns.Auction:StartCommodityPurchase(quantity)
     end, nil, true)
+end
+
+function UI:PromptItemQuantity(row, visualRows, defaultQuantity)
+    if not row or row.view ~= "item" then
+        self:SetMessage("Select an item auction first.", true)
+        return
+    end
+    local pool, maxQuantityOrErr = ns.Auction:GetItemBuyoutPool(row, visualRows)
+    if not pool then
+        self:SetMessage(maxQuantityOrErr or "No buyout auctions are available.", true)
+        return
+    end
+    local maxQuantity = maxQuantityOrErr
+    local requested = math.floor(tonumber(defaultQuantity) or 1)
+    if requested < 1 then
+        requested = 1
+    end
+    if requested > maxQuantity then
+        requested = maxQuantity
+    end
+    self.prompt:Open("qty", tostring(requested), "qty", function(text)
+        local quantity, err
+        if text:match("^%s*$") then
+            quantity = requested
+        else
+            quantity, err = ns.Money.ParseQuantity(text, maxQuantity)
+        end
+        if not quantity then
+            self:SetMessage(err or "Invalid quantity.", true)
+            return
+        end
+        self:ConfirmItemQuantityPurchase(row, quantity, visualRows)
+    end, nil, true)
+end
+
+function UI:ConfirmItemQuantityPurchase(row, quantity, visualRows)
+    local plan, err = ns.Auction:PlanItemQuantityPurchase(row, quantity, visualRows)
+    if not plan then
+        ns.Auction:Notify(err, true)
+        return
+    end
+    local function start()
+        ns.Auction:StartItemBuyoutPlan(plan)
+    end
+    if not self:ConfirmRequired() then
+        start()
+        return
+    end
+    local name = plan.name or "item"
+    local text
+    if plan.quantity == 1 then
+        text = string.format("Buy 1 %s for %s?", name, ns.Money.Format(plan.totalCost))
+    elseif plan.restrictPrice or plan.singlePrice then
+        text = string.format(
+            "Buy %d %s at %s each for %s?",
+            plan.quantity,
+            name,
+            ns.Money.Format(plan.price),
+            ns.Money.Format(plan.totalCost)
+        )
+    else
+        text = string.format(
+            "Buy %d %s from selected prices for %s?",
+            plan.quantity,
+            name,
+            ns.Money.Format(plan.totalCost)
+        )
+    end
+    self:OpenConfirm(text, start, function()
+        self:SetMessage("Bulk buyout cancelled.")
+    end)
 end
 
 function UI:ConfirmBid(row, amount)
@@ -3265,6 +3415,10 @@ function UI:BuySelected(quantity)
         self:SetMessage("Buying is only wired for live Buy results.", true)
         return
     end
+    if ns.Auction:IsItemBuyoutActive() then
+        self:SetMessage("A bulk buyout is in progress.", true)
+        return
+    end
     local row = self.state:GetSelected()
     if not row then
         self:SetMessage("No row selected.", true)
@@ -3278,7 +3432,7 @@ function UI:BuySelected(quantity)
         end
     elseif row.view == "item" then
         if (row.buyout or 0) > 0 then
-            self:ConfirmBuyout(row)
+            self:PromptItemQuantity(row, nil, quantity)
         else
             self:ConfirmBid(row)
         end
@@ -3474,6 +3628,10 @@ function UI:PrimaryAction(action, count)
             self:SetMessage("Live Buy is unavailable.", true)
             return
         end
+        if ns.Auction:IsItemBuyoutActive() then
+            self:SetMessage("A bulk buyout is in progress.", true)
+            return
+        end
         if not row then
             self:SetMessage("No row selected.", true)
             return
@@ -3482,7 +3640,11 @@ function UI:PrimaryAction(action, count)
             local selection = self.state:GetSelection()
             self.state:StopVisual()
             self:Refresh()
-            self:ConfirmCommoditySelectionPurchase(selection)
+            if ns.Auction.detail and ns.Auction.detail.isCommodity then
+                self:ConfirmCommoditySelectionPurchase(selection)
+            else
+                self:PromptItemQuantity(selection[1], selection)
+            end
             return
         end
         if self.state.visualAnchor and action == "bid" then
@@ -3500,7 +3662,7 @@ function UI:PrimaryAction(action, count)
                 self:PromptCommodityQuantity(row, explicitCount)
             elseif row.view == "item" then
                 if (row.buyout or 0) > 0 then
-                    self:ConfirmBuyout(row)
+                    self:PromptItemQuantity(row, nil, explicitCount)
                 else
                     self:ConfirmBid(row)
                 end
@@ -3513,6 +3675,8 @@ function UI:PrimaryAction(action, count)
             elseif row.view == "item" then
                 if action == "buy" and (row.buyout or 0) <= 0 then
                     self:ConfirmBid(row)
+                elseif (row.buyout or 0) > 0 then
+                    self:PromptItemQuantity(row, nil, explicitCount)
                 else
                     self:ConfirmBuyout(row)
                 end
@@ -3680,6 +3844,7 @@ function UI:Hide()
     end
     if not self.state.demo and ns.Auction then
         ns.Auction:CancelCommodityPurchase(true)
+        ns.Auction:CancelItemBuyout(true)
     end
     if ns.Actions and ns.Actions.OnUIHidden then
         ns.Actions:OnUIHidden()

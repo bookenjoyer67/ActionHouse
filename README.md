@@ -66,8 +66,8 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Exact item search with quotation marks: `"Copper Ore"` uses the native exact-match filter and also enforces exact case-insensitive item-name matching client-side (excluding partial results like “Copper Claymore”); `"2770"` or a quoted item link opens that exact item’s lots directly via its item key.
 - Drill into an item to see its lots and commodity quantities.
 - Sort by name or price; load more results with `m`.
-- Bid, buy out, and buy commodity quantities with a quantity prompt; commodity quantities default to the amount available at the selected price (toggle with `:set buyqty=on|off`).
-- Visual-buy multiple commodity price lots at once: select lots with `v`/`V` and press `b`, `B`, or `Enter`; the client buys cheapest-first and the quote confirm shows the actual total. If the selection includes your own listings, ActionHouse offers to cancel them and then continues buying the remaining selected quantity from other sellers.
+- Bid, buy out, and buy quantities with a quantity prompt. Commodity quantities default to the amount available at the selected price (toggle with `:set buyqty=on|off`). For non-commodity items, WoW Forever groups identical auctions into one price row: QTY is how many items are available there and BUYOUT is the price of one. The prompt is prefilled with `1`; entering a quantity buys that many individual auctions at the selected price (or from the selected rows in visual mode), one `y` confirmation each, and refreshes the row between purchases. Bid-only and own listings are excluded.
+- Visual-buy multiple commodity price lots or non-commodity item auctions at once: select rows with `v`/`V` and press `b`, `B`, or `Enter`. Commodity buys go through the native cheapest-first quote; non-commodity visual buys can include different prices, ask for a quantity, and buy the selected auctions sequentially with a `y` confirmation for each purchase so every protected buyout has a hardware key event. If a commodity selection includes your own listings, ActionHouse offers to cancel them and then continues buying the remaining selected quantity from other sellers.
 - Opening the auction house defaults to the Buy tab's favorites view. If you have no favorites yet, it stays there and tells you to press `f` on an item to add one.
 - Toggle auction favorites with `f` on a Buy or Upgrades item (marked with `*` in the list) and search them with `:favorites`.
 - Reads the server throttle and reports query errors instead of failing silently.
@@ -110,7 +110,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Ruled posting: `:post 20 "Linen Cloth" under 1c 24h` stages the normal sell form with quantity, duration, and pricing applied. It never submits the form.
 - Relative posting rules (`match` or `under N`) are remembered per item after a successful post, along with duration. Rules never store quantity or absolute prices. `:rules` lists them and `:rules forget <item>` removes one. Disable automatic remembering with `:set postrules=off`.
 - `.` repeats the last buy ceiling/quantity or posting rule on the current Buy or Sell row, always producing a fresh quote or form. A count (`3.`) overrides the quantity.
-- Commodity-only in this version: non-commodity buyouts remain manual.
+- Command-line capped buys remain commodity-only; non-commodity bulk buyouts use the Buy detail quantity prompt or visual selection.
 
 ### Target board
 
@@ -174,7 +174,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 | `B` | buyout |
 | `p` | post (Sell) |
 | `f` | toggle favorite (Buy/Upgrades) |
-| `b` / `B` / `Enter` in visual | buy selected commodity price lots together |
+| `b` / `B` / `Enter` in visual | buy selected commodity lots or non-commodity item auctions together |
 | `x` / `Delete` | cancel selected owned auction(s); visual selection cancels all selected, `Nx` cancels `N` from cursor |
 | `v` / `V` | visual mode on the current row (in Sell, select stacks before `p`/`Enter` to batch post) |
 | `+` / `-` | enlarge / shrink text in 5% steps (80–130%, default 100%, saved) |

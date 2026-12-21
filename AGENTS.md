@@ -82,6 +82,32 @@ rather than introducing a parallel abstraction.
 - Development-only files must be excluded through `.pkgmeta`; `install.sh` reads
   the same ignore list so local installs match release zips.
 
+## WoW Forever auction data semantics
+
+- `C_AuctionHouse.GetItemSearchResultInfo` returns **price buckets of identical
+  auctions**, not one auction with a stack quantity. In an item result row,
+  `quantity` is how many items/auctions are available at that price, and
+  `buyoutAmount` is the buyout price of **one** item/auction, not of the whole
+  row. Do not multiply or divide these in the wrong direction, and do not treat
+  the row as an indivisible stack.
+- `C_AuctionHouse.PlaceBid(auctionID, buyoutAmount)` buys one auction/item.
+  Buying a requested quantity from a price bucket requires repeated purchases
+  of that many auctions, checking the selected price and refreshing the item
+  results between purchases to obtain the next `auctionID`. Never try to buy
+  the whole row at once or reject a partial quantity as a "whole lot" problem.
+- Normal (non-visual) non-commodity quantity purchases must remain restricted to
+  the selected price bucket. Visual mode may spend across selected price rows.
+- `PlaceBid` is protected and must originate from a hardware key event. Bulk
+  non-commodity buying therefore uses one `y` confirmation per auction, issued
+  from the confirmation callback; never call `PlaceBid` from a timer or event
+  callback to advance the queue.
+- Commodity results use a different API/model (`GetCommoditySearchResultInfo`
+  and `StartCommoditiesPurchase`); do not apply item-bucket assumptions to
+  commodities.
+- Tests for item bulk buying must model grouped price rows, update the bucket's
+  `auctionID` after each settled purchase, assert `quantity × unit buyout` cost,
+  and verify that normal mode never crosses into another price.
+
 ## Packaging and releases
 
 - Never commit build output. `.release/`, `dist/`, `.release-notes.md`, and
