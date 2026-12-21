@@ -94,10 +94,23 @@ open_editor() {
         die "No terminal is available for the release-notes editor; use --notes-file."
     fi
 
-    local editor="${VISUAL:-${EDITOR:-vi}}"
-    local -a editor_cmd
-    read -r -a editor_cmd <<< "$editor"
-    command -v "${editor_cmd[0]}" >/dev/null 2>&1 || die "Editor not found: ${editor_cmd[0]}"
+    local editor="${VISUAL:-${EDITOR:-}}"
+    local -a editor_cmd=()
+    if [[ -n "$editor" ]]; then
+        read -r -a editor_cmd <<< "$editor"
+        command -v "${editor_cmd[0]}" >/dev/null 2>&1 \
+            || die "Editor not found: ${editor_cmd[0]} (check VISUAL and EDITOR)."
+    else
+        local candidate
+        for candidate in nvim vim vi nano; do
+            if command -v "$candidate" >/dev/null 2>&1; then
+                editor_cmd=("$candidate")
+                break
+            fi
+        done
+        [[ ${#editor_cmd[@]} -gt 0 ]] \
+            || die "No editor found. Set VISUAL or EDITOR (for example: EDITOR=nvim ./release.sh <version>)."
+    fi
 
     info "Opening release notes in ${editor_cmd[0]}"
     "${editor_cmd[@]}" "$file" || die "Editor exited with an error; release aborted."
