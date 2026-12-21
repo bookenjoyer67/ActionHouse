@@ -260,32 +260,6 @@ function Actions:FormatPricing(pricing)
     return "no rule"
 end
 
-function Actions:FormatSpec(spec)
-    if not spec then
-        return ""
-    end
-    if spec.kind == "post" then
-        local bits = { "post " .. tostring(spec.quantity) .. " " .. tostring(spec.itemName or "item") }
-        if spec.pricing then
-            bits[#bits + 1] = self:FormatPricing(spec.pricing)
-        end
-        if spec.duration then
-            bits[#bits + 1] = ns.Sell and ns.Sell.DurationLabel and ns.Sell:DurationLabel(spec.duration)
-                or DURATION_LABEL[spec.duration]
-                or tostring(spec.duration)
-        end
-        return table.concat(bits, " ")
-    end
-    local verb = spec.kind == "want" and "want" or "buy"
-    return string.format(
-        "%s %d %s <= %s",
-        verb,
-        tonumber(spec.quantity) or 0,
-        tostring(spec.itemName or "item"),
-        ns.Money.FormatShort(tonumber(spec.maxPrice) or 0)
-    )
-end
-
 -- Posting rules -------------------------------------------------------------
 
 function Actions:EnsureRulesDB()
@@ -563,8 +537,6 @@ end
 function Actions:FailJob(reason)
     local job = self.job
     if job and job.kind == "observe" then
-        job.request.error = reason
-        job.request.result = nil
         self:FinishJob()
         self:AdvanceObserve()
         return
@@ -916,7 +888,6 @@ function Actions:HandleDetailRows()
             observation = ns.Targets:AnalyzeRows(rows, request.maxPrice)
         end
         observation.source = "check"
-        request.result = observation
         if self.observe and request.itemID then
             self.observe.results[tonumber(request.itemID)] = observation
         end
@@ -1083,7 +1054,7 @@ function Actions:OnAuctionResults(kind)
     end
 end
 
-function Actions:OnAuctionFailed(kind, reason)
+function Actions:OnAuctionFailed(_, reason)
     if self.job then
         self:FailJob(reason or "Auction house query failed.")
     end
@@ -1141,7 +1112,6 @@ function Actions:CheckQuote(guard, quote)
             return false
         end
     end
-    quote.intent = guard
     guard.quote = quote
     guard.actualCost = tonumber(quote.totalPrice) or 0
     if quote.source ~= "selection" and guard.lotCount then
@@ -1663,24 +1633,4 @@ function Actions:OnUIHidden()
     end
     self.activeBuy = nil
     self.transitioning = false
-end
-
-function Actions:StatusLines()
-    local lines = {}
-    local last = self.last
-    if last then
-        lines[#lines + 1] = "last: " .. self:FormatSpec(last)
-    else
-        lines[#lines + 1] = "last: none"
-    end
-    if self.kitRun then
-        lines[#lines + 1] = string.format(
-            "kit: %s %d/%d%s",
-            tostring(self.kitRun.name),
-            math.min(self.kitRun.index or 1, #(self.kitRun.steps or {})),
-            #(self.kitRun.steps or {}),
-            self.kitRun.paused and " (paused)" or ""
-        )
-    end
-    return lines
 end

@@ -251,9 +251,7 @@ function UpdateCheck:OnEvent(event, ...)
     if event == "CHAT_MSG_ADDON" then
         local prefix, message, channel, sender = ...
         self:ReceiveAddonMessage(prefix, message, channel, sender)
-    elseif event == "GROUP_ROSTER_UPDATE" or event == "GUILD_ROSTER_UPDATE" then
-        self:ScheduleBroadcast(BROADCAST_DEBOUNCE)
-    elseif event == "PLAYER_ENTERING_WORLD" then
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "GUILD_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
         self:ScheduleBroadcast(BROADCAST_DEBOUNCE)
     end
 end

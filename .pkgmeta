@@ -9,3 +9,5 @@ ignore:
   - install.sh
   - dist
   - tests
+  - .release-notes.md
+  - .release-pkgmeta.yaml

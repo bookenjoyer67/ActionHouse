@@ -298,13 +298,31 @@ selene Util/Money.lua Util/Keys.lua State.lua Demo.lua
 
 `.pkgmeta` lists what is kept out of the release zip; `install.sh` reads that same list so a local install matches a downloaded release.
 
-Releases are cut by pushing a version tag — no local packaging:
+CI runs on pull requests and pushes to `main`: Lua 5.1 syntax checks, both test suites, a no-upload packager build, and zip verification (TOC entries exist, every Lua file is listed in the TOC, the version and CurseForge project match, and no dev files ship). The verified zip is kept as a short-lived CI artifact. Release zips live on GitHub Releases; `dist/` is not committed.
 
-```bash
-git tag 0.6.0 && git push origin 0.6.0
-```
+### Releasing
 
-`.github/workflows/release.yml` stamps the tag into the TOC, runs the unit suite, packages with BigWigsMods/packager, attaches the zip to a GitHub Release, and uploads it to CurseForge (`CF_API_TOKEN` repository secret).
+Releases are cut from annotated version tags on `main`; nothing is packaged or uploaded by hand:
+
+1. Add a `## x.y.z` section at the top of `CHANGELOG.md` and merge it to `main`.
+2. Create and push the tag:
+
+   ```bash
+   git tag -a 0.9.6 -m "ActionHouse 0.9.6"
+   git push origin 0.9.6
+   ```
+
+3. Watch the **Release** workflow and check the GitHub Release and CurseForge file.
+
+The workflow first runs CI, then checks that the tag is annotated, reachable from `main`, and documented in `CHANGELOG.md`. It stamps the version into the build workspace (the tag, not a commit, is the version source of truth), preflights the package without uploading, and requires `CF_API_TOKEN`. One packager run then builds the zip, uploads it to CurseForge and the GitHub Release, and uses that version's `CHANGELOG.md` section as the release notes. A missing or rejected CurseForge token fails the release; the packager does not create a GitHub-only release by accident.
+
+`workflow_dispatch` can re-run the workflow against a tag. Use its `skip_curseforge` input only when CurseForge already accepted the file and the GitHub upload failed—otherwise a rerun uploads a duplicate CurseForge file.
+
+One-time GitHub setup:
+
+- Create an Actions environment named `release`. Restrict it to version tags, optionally require a reviewer, and add the CurseForge API token as its `CF_API_TOKEN` secret. Rotate the secret there when the token changes; never commit it.
+- Protect `main` and require the CI `Test and package` check before merging.
+- Restrict who can create or push version tags so only maintainers can start a release.
 
 ## License
 

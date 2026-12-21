@@ -704,9 +704,7 @@ local COMMANDS = {
                     return
                 end
             end
-            if ns.UI.state.demo then
-                ns.UI:PrimaryAction("bid", 1)
-            elseif ns.UI:IsLive() or ns.UI.state.tab == "bids" then
+            if not ns.UI.state.demo and (ns.UI:IsLive() or ns.UI.state.tab == "bids") then
                 ns.UI:BidSelected(amount)
             else
                 ns.UI:PrimaryAction("bid", 1)

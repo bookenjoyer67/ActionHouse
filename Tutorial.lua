@@ -294,10 +294,6 @@ function Tutorial:IsSessionOpen()
     return self.session == true
 end
 
-function Tutorial:IsPaused()
-    return self.paused == true
-end
-
 function Tutorial:CurrentLesson()
     return self.active and self.lessonId and self:GetLesson(self.lessonId) or nil
 end
@@ -332,27 +328,9 @@ function Tutorial:Position()
     return { lesson = lesson.id, step = position.step }
 end
 
-function Tutorial:IsCompleted(lessonId)
-    local db = self:GetDB()
-    return db ~= nil and db.completed[lessonId or CORE_ID] == true
-end
-
 function Tutorial:ShouldPrompt()
     local db = self:GetDB()
     return db ~= nil and db.promptSeen ~= true and not self.active and not self.session
-end
-
-function Tutorial:HasAnyProgress()
-    local db = self:GetDB()
-    if not db then
-        return false
-    end
-    for _, lesson in ipairs(LESSONS) do
-        if db.completed[lesson.id] then
-            return true
-        end
-    end
-    return self:Position() ~= nil
 end
 
 function Tutorial:SavePosition()
@@ -366,13 +344,6 @@ function Tutorial:SavePosition()
         db.position = { lesson = lesson.id, step = step.id }
     end
     db.version = SCHEMA_VERSION
-end
-
-function Tutorial:ClearPosition()
-    local db = self:GetDB()
-    if db then
-        db.position = nil
-    end
 end
 
 function Tutorial:CurrentTheme()
@@ -411,7 +382,6 @@ end
 
 function Tutorial:ShowHub(view)
     self.hubMode = view.mode or "hub"
-    self.hubLessonId = view.lessonId
     if self.ui and self.ui.ShowTutorialHub then
         self.ui:ShowTutorialHub(view)
     end
@@ -535,7 +505,6 @@ function Tutorial:PresentWelcome()
     end
     self.session = false
     self.origin = nil
-    self.completionLesson = nil
     return self:Start(CORE_ID, { resume = false }) == true
 end
 
@@ -560,7 +529,6 @@ function Tutorial:OpenHub()
             self.pendingOrigin = ui:CaptureTutorialOrigin()
         end
     end
-    self.completionLesson = nil
     self:ShowHub(self:HubView("hub"))
 end
 
@@ -573,7 +541,6 @@ function Tutorial:OpenContents()
     if self.ui and self.ui.HideTutorialCoach then
         self.ui:HideTutorialCoach()
     end
-    self.completionLesson = nil
     self:ShowHub(self:HubView("toc"))
 end
 
@@ -586,8 +553,6 @@ function Tutorial:ShowCompletion(lesson)
     if self.ui and self.ui.HideTutorialCoach then
         self.ui:HideTutorialCoach()
     end
-    self.completionLesson = lesson.id
-    self.lastLesson = lesson.id
     self:ShowHub(self:HubView("complete", lesson.id))
 end
 
@@ -680,7 +645,6 @@ function Tutorial:EnterLesson(lessonId, opts)
         end
     end
 
-    self.lastLesson = lesson.id
     self.themeBefore = nil
     self.active = true
     self.lessonId = lesson.id
@@ -688,7 +652,6 @@ function Tutorial:EnterLesson(lessonId, opts)
     self.attempts = 0
     self.paused = false
     self.feedbackText = nil
-    self.completionLesson = nil
     if lesson.restoreTheme then
         self.themeBefore = self:CurrentTheme()
     end
@@ -764,7 +727,6 @@ function Tutorial:CloseHub()
         if ui and ui.HideTutorialHub then
             ui:HideTutorialHub()
         end
-        self.completionLesson = nil
         self:RenderCoach()
         return
     end
@@ -773,7 +735,6 @@ function Tutorial:CloseHub()
     if ui and ui.HideTutorialHub then
         ui:HideTutorialHub()
     end
-    self.completionLesson = nil
     if hadSession then
         self:RestoreOrigin()
     elseif backdropOnly and ui and ui.Hide then
@@ -795,7 +756,6 @@ function Tutorial:KeepDemo()
     self.session = false
     self.origin = nil
     self.pendingOrigin = nil
-    self.completionLesson = nil
     self.active = false
     if ui and ui.SetTutorialInset then
         ui:SetTutorialInset(false)
@@ -850,7 +810,7 @@ function Tutorial:Exit()
     end
 end
 
-function Tutorial:Stop(reason, opts)
+function Tutorial:Stop(_, opts)
     opts = opts or {}
     if self.active then
         self:SavePosition()
@@ -873,14 +833,6 @@ function Tutorial:Stop(reason, opts)
     end
 end
 
-function Tutorial:SuspendForHub()
-    if self.active then
-        self:SuspendActive()
-        return true
-    end
-    return false
-end
-
 function Tutorial:OnUIHidden()
     local hadActive = self.active
     if hadActive then
@@ -896,7 +848,6 @@ function Tutorial:OnUIHidden()
     self.session = false
     self.origin = nil
     self.pendingOrigin = nil
-    self.completionLesson = nil
     if self.ui and self.ui.HideTutorialAll then
         self.ui:HideTutorialAll()
     end
@@ -919,7 +870,6 @@ function Tutorial:OnExternalDemo()
     self.session = false
     self.origin = nil
     self.pendingOrigin = nil
-    self.completionLesson = nil
     if self.ui and self.ui.HideTutorialAll then
         self.ui:HideTutorialAll()
     end
@@ -942,7 +892,6 @@ function Tutorial:OnLeaveSandbox()
     self.session = false
     self.origin = nil
     self.pendingOrigin = nil
-    self.completionLesson = nil
     if self.ui and self.ui.HideTutorialAll then
         self.ui:HideTutorialAll()
     end
@@ -1047,8 +996,6 @@ function Tutorial:Reset()
     self.attempts = 0
     self.paused = false
     self.feedbackText = nil
-    self.completionLesson = nil
-    self.lastLesson = nil
     self.session = false
     self.origin = nil
     self.pendingOrigin = nil
@@ -1069,7 +1016,6 @@ function Tutorial:StatusLines()
     local current
     if self.active then
         local lesson = self:CurrentLesson()
-        local step = self:CurrentStep()
         current = string.format("%s (%d/%d)", lesson.title, self.stepIndex, #(lesson.steps or {}))
     elseif position then
         current = string.format("%s: %s", self:GetLesson(position.lesson).title, position.step)
@@ -1102,6 +1048,3 @@ function Tutorial:CompletionCount()
     end
     return count
 end
-
-Tutorial.SCHEMA_VERSION = SCHEMA_VERSION
-Tutorial.CORE_ID = CORE_ID

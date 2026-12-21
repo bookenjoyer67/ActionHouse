@@ -228,10 +228,6 @@ function Manage:IsActive()
     return self.active and true or false
 end
 
-function Manage:IsQueryPending()
-    return self.pendingKind ~= nil
-end
-
 function Manage:GetOwnedRows()
     return self.ownedRows or {}
 end

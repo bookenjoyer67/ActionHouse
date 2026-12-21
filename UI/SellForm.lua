@@ -247,7 +247,6 @@ function SellForm:Hide()
     end
     self.frame:Hide()
     self.form = nil
-    self.progressJob = nil
     self.progressSnapshot = nil
     self.progressState = nil
     self.activeProgressRow = nil
@@ -333,7 +332,6 @@ function SellForm:UpdateProgress()
     local job = ns.Sell and ns.Sell.GetPostJob and ns.Sell:GetPostJob() or nil
     local posting = ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting()
     if not posting or not job or #(job.stacks or {}) == 0 then
-        self.progressJob = nil
         self.progressSnapshot = nil
         self.progressState = nil
         self.activeProgressRow = nil
@@ -344,7 +342,6 @@ function SellForm:UpdateProgress()
         return
     end
 
-    self.progressJob = job
     local phase = job.phase or "waiting"
     local total = #job.stacks
     local quantity = tonumber(job.quantity) or 0
@@ -415,9 +412,10 @@ function SellForm:UpdateProgress()
                 label = "confirming"
             elseif (phase == "queued" or phase == "waiting") and stackIndex == 1 then
                 label = "queued"
-            elseif job.cancelRequested and stackIndex > active and status == "pending" then
-                label = "cancelled"
-            elseif phase == "cancelled" and status ~= "posted" then
+            elseif
+                (job.cancelRequested and stackIndex > active and status == "pending")
+                or (phase == "cancelled" and status ~= "posted")
+            then
                 label = "cancelled"
             end
             row.text:SetText(

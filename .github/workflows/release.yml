@@ -1,67 +1,105 @@
 name: Release
 
-# Push a version tag (no "v" prefix) to publish:
-#   git tag 0.6.0 && git push origin 0.6.0
-# Or re-fire an existing tag from the Actions tab (workflow_dispatch).
+# Publish from an annotated version tag (no "v" prefix) reachable from main:
+#   git tag -a 0.9.6 -m "ActionHouse 0.9.6" && git push origin 0.9.6
+#
+# workflow_dispatch only works when run against a version tag. Use its
+# "skip_curseforge" input only to recover after CurseForge accepted a file but
+# the GitHub Release upload failed; otherwise re-running would upload twice.
 on:
   push:
     tags:
       - "[0-9]*"
   workflow_dispatch:
+    inputs:
+      skip_curseforge:
+        description: "Recovery only: publish the GitHub Release without uploading to CurseForge"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish addon
+    needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
     steps:
       - name: Require a version tag
         run: |
           set -euo pipefail
           if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
-            echo "Releases are cut from a version tag, got ref '${GITHUB_REF}'." >&2
+            echo "Releases must run against a version tag, got '${GITHUB_REF}' (${GITHUB_REF_TYPE})." >&2
             exit 1
           fi
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.ref }}
           fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
 
-      - name: Stamp the tag into the TOC
+      - name: Validate tag and prepare release
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: bash .github/scripts/prepare-release.sh "$VERSION"
+
+      - name: Preflight package build (no upload)
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
+        with:
+          args: -d -m .release-pkgmeta.yaml -n "{package-name}-{project-version}:{project-version}"
+
+      - name: Verify preflight package
+        env:
+          VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          sed -i -E "s/^## Version:.*/## Version: ${version}/" ActionHouse.toc
-          sed -i -E "s/^ns\.version = .*/ns.version = \"${version}\"/" Core.lua
-          grep -E '^## (Title|Version|Interface|X-Curse-Project-ID):' ActionHouse.toc
-          grep -E '^ns\.version = ' Core.lua
+          shopt -s nullglob
+          zips=(.release/*.zip)
+          if [[ ${#zips[@]} -ne 1 ]]; then
+            echo "Expected exactly one preflight zip in .release/, found ${#zips[@]}" >&2
+            exit 1
+          fi
+          bash .github/scripts/verify-package.sh "${zips[0]}" "$VERSION"
 
-      - name: Build Lua 5.1
-        run: |
-          set -euo pipefail
-          curl -sSfL -o lua-5.1.5.tar.gz https://www.lua.org/ftp/lua-5.1.5.tar.gz
-          tar xzf lua-5.1.5.tar.gz
-          make -C lua-5.1.5 posix
-          echo "$PWD/lua-5.1.5/src" >> "$GITHUB_PATH"
-
-      - name: Tests
-        run: |
-          set -euo pipefail
-          lua tests/run.lua
-          lua tests/smoke_ui.lua
-
-      - name: CurseForge token missing
-        if: env.CF_API_TOKEN == ''
-        run: echo "::warning::CF_API_TOKEN is not set — this run will produce a GitHub release only, with no CurseForge upload."
+      - name: Require CurseForge token
+        if: ${{ !inputs.skip_curseforge }}
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CF_API_TOKEN" ]]; then
+            echo "::error::CF_API_TOKEN is missing. Add it as an Actions secret on the 'release' environment; refusing to publish a GitHub-only release."
+            exit 1
+          fi
 
-      - name: Package and publish
-        uses: BigWigsMods/packager@v2
-        with:
-          args: -n "{package-name}-{project-version}:{project-version}"
+      - name: Build and publish to CurseForge and GitHub
+        if: ${{ !inputs.skip_curseforge }}
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: -m .release-pkgmeta.yaml -n "{package-name}-{project-version}:{project-version}"
+
+      - name: Build and publish to GitHub only (explicit recovery)
+        if: ${{ inputs.skip_curseforge }}
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
+        env:
+          GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: -L -m .release-pkgmeta.yaml -n "{package-name}-{project-version}:{project-version}"
