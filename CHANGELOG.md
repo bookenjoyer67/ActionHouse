@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.6
+
+- Clean up internal state and UI plumbing across actions, tutorial, prompt completion, sell progress, theme picker, and update checks.
+- Keep demo and live bid actions routed to the Bids tab consistently.
+- Add CI checks and tag-driven GitHub and CurseForge release publishing.
+
 ## 0.9.5
 
 - Fix WoW Forever auction duration mapping: posting durations are now labeled, parsed, and stored as 2h / 8h / 24h instead of the retail 12h / 24h / 48h labels. Selecting 24h now posts a real 24h auction.
