@@ -22,8 +22,8 @@ The script commits release metadata, pushes main, waits for CI, pushes an
 annotated tag, and watches the Release workflow. It stops before tagging if CI
 fails.
 
-Requires: git, gh (authenticated), and a GitHub "release" environment with a
-CF_API_TOKEN secret.
+Requires: git, gh (authenticated), Lua 5.1 (lua5.1), and a GitHub "release"
+environment with a CF_API_TOKEN secret.
 EOF
 }
 
@@ -229,7 +229,7 @@ if [[ -n "$notes_file" ]]; then
     notes_file="$(cd "$(dirname "$notes_file")" && pwd)/$(basename "$notes_file")"
 fi
 
-for command in git gh awk sed grep; do
+for command in git gh awk sed grep lua5.1; do
     command -v "$command" >/dev/null 2>&1 || die "Required command not found: $command"
 done
 
@@ -344,6 +344,16 @@ if [[ "$section_count" -eq 0 ]]; then
 fi
 
 bash .github/scripts/stamp-version.sh "$version"
+
+info "Running local tests for $version"
+if ! lua5.1 tests/run.lua; then
+    git checkout -- CHANGELOG.md ActionHouse.toc Core.lua
+    die "Unit tests failed; release aborted and release metadata was reverted."
+fi
+if ! lua5.1 tests/smoke_ui.lua; then
+    git checkout -- CHANGELOG.md ActionHouse.toc Core.lua
+    die "UI smoke tests failed; release aborted and release metadata was reverted."
+fi
 
 while IFS= read -r line; do
     [[ -n "$line" ]] || continue
