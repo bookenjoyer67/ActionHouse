@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.10
+
+- Add quantity-based bulk buying for non-commodity item price rows. Pressing buyout opens a quantity prompt prefilled with 1; normal mode buys only from the selected unit-price bucket, while visual selection can span selected price rows. WoW Forever groups identical auctions into one price row, so the quantity is the number of items to buy at that price; each item is bought as one auction with its own `y` hardware confirmation, results refresh to the next auction ID between purchases, and the flow stops on the first failure.
+- Show typed level values live in the active Buy filter row while editing.
+- Fix confirming a buyout leaving an empty, queryless item detail screen. The item screen now stays open, keeps the search breadcrumb, verifies an empty refresh before showing a neutral no-lots message, and returns to results only when Backspace is pressed.
+
 ## 0.9.9
 
 - Add a Filters subview for live Buy with native level range, Uncollected Only, Usable Only, and rarity filters. Changes are staged and applied with one query; active filters are summarized in the search bar.

@@ -4,6 +4,8 @@ local Auction = {}
 ns.Auction = Auction
 
 local QUERY_TIMEOUT = 10
+local DETAIL_REFRESH_DELAY = 0.5
+local ITEM_BUYOUT_FALLBACK = 1.5
 local CACHE_LIMIT = 2000
 
 local function getAPI()
@@ -129,10 +131,13 @@ function Auction:Init()
     self.pending = nil
     self.pendingToken = nil
     self.pendingDetailReason = nil
+    self.detailRefreshSeq = 0
     self.lastError = nil
     self.quote = nil
     self.purchase = nil
     self.quoteGuard = nil
+    self.itemBuyout = nil
+    self.lastItemBuyoutPlan = nil
     self.suppressHistory = false
     self.actionPending = false
     self.actionWaitingForSent = nil
@@ -270,6 +275,25 @@ function Auction:ClearPending()
     self.timeoutWaitingForSent = nil
 end
 
+function Auction:CancelDetailRefresh()
+    self.detailRefreshSeq = (self.detailRefreshSeq or 0) + 1
+end
+
+function Auction:ScheduleDetailRefresh(reason, delay)
+    self:CancelDetailRefresh()
+    local seq = self.detailRefreshSeq
+    local detailKey = self.detail and self.detail.keyString
+    C_Timer.After(delay or DETAIL_REFRESH_DELAY, function()
+        if self.detailRefreshSeq ~= seq or not self.active then
+            return
+        end
+        if self.mode ~= "detail" or not self.detail or self.detail.keyString ~= detailKey then
+            return
+        end
+        self:Refresh(reason)
+    end)
+end
+
 function Auction:StartTimeout(token)
     C_Timer.After(QUERY_TIMEOUT, function()
         if self.pendingToken ~= token or not self.pending then
@@ -280,8 +304,16 @@ function Auction:StartTimeout(token)
         self:ClearPending()
         self:ResetBrowseRequests()
         self.lastError = "Auction house did not respond."
+        if pending == "detail" and detailReason == "buyout-refresh" and self.itemBuyout then
+            self:AbortItemBuyout("could not refresh listings for the next purchase", true)
+            return
+        end
         if pending == "detail" and self.mode == "detail" and self.detail then
-            self:RestoreBrowseFromDetail(self.lastError, true, detailReason == "action")
+            if detailReason == "action" or detailReason == "verify" then
+                self:Notify(self.lastError .. " Press r to refresh.", true)
+            else
+                self:RestoreBrowseFromDetail(self.lastError, true, false)
+            end
             if ns.Actions and ns.Actions.OnAuctionFailed then
                 ns.Actions:OnAuctionFailed(pending, self.lastError)
             end
@@ -310,12 +342,25 @@ function Auction:ArmActionFallback()
     C_Timer.After(1.5, function()
         if self.actionPending and self.actionTimerToken == token and self.active then
             self.actionPending = false
-            self:Refresh("action")
+            self:ScheduleDetailRefresh("action")
         end
     end)
 end
 
 function Auction:OnThrottleEvent(kind)
+    if self.itemBuyout then
+        local job = self.itemBuyout
+        if kind == "dropped" then
+            if self:OwnPendingCount(job) > 0 then
+                self:AbortItemBuyout("the auction house dropped a request", true)
+                return
+            elseif job.awaitingConfirm then
+                self:RefreshNextItemBuyoutPromptIfWaiting(job)
+            end
+        elseif job.awaitingConfirm and (kind == "response" or kind == "ready" or kind == "sent") then
+            self:RefreshNextItemBuyoutPromptIfWaiting(job)
+        end
+    end
     if kind == "sent" then
         if self.pending and self.timeoutWaitingForSent == self.pendingToken then
             self.timeoutWaitingForSent = nil
@@ -511,6 +556,7 @@ function Auction:PrepareForReload()
     self:AbortOwnCancel(nil)
     self:ClearPending()
     self:CancelCommodityPurchase(true)
+    self:CancelItemBuyout(true)
     self:ResetThrottleTracking()
     if ns.Compat and ns.Compat.CloseAuctionHouse then
         ns.Compat:CloseAuctionHouse()
@@ -693,7 +739,7 @@ function Auction:GetStatusLines()
             tostring(self.quote.totalPrice)
         )
     end
-    return {
+    local lines = {
         "active=" .. tostring(self.active),
         "mode=" .. tostring(self.mode),
         "query=" .. tostring(self.queryText or ""),
@@ -712,6 +758,10 @@ function Auction:GetStatusLines()
         "purchase=" .. (self.purchase and "pending" or "none"),
         "lastError=" .. tostring(self.lastError or "none"),
     }
+    if self.lastItemBuyoutPlan then
+        lines[#lines + 1] = "bulkPlan=" .. tostring(self.lastItemBuyoutPlan)
+    end
+    return lines
 end
 
 function Auction:OnShow()
@@ -719,10 +769,13 @@ function Auction:OnShow()
     self:AbortOwnCancel(nil)
     self.active = true
     self:ClearPending()
+    self:CancelDetailRefresh()
     self:ResetBrowseRequests()
     self:ResetThrottleTracking()
     self:GetThrottleState()
     self:CancelCommodityPurchase(true)
+    self:CancelItemBuyout(true)
+    self.lastItemBuyoutPlan = nil
     self.mode = "browse"
     self.queryText = ""
     self.hasQueried = false
@@ -747,7 +800,9 @@ end
 function Auction:OnClose()
     self:AbortOwnCancel(nil)
     self:CancelCommodityPurchase(true)
+    self:CancelItemBuyout(true)
     self:ClearPending()
+    self:CancelDetailRefresh()
     self:ResetThrottleTracking()
     self.active = false
     self.rows = {}
@@ -811,6 +866,8 @@ function Auction:Search(text)
         self:Notify("Open the auction house first.", true)
         return
     end
+    self:CancelDetailRefresh()
+    self:AbortItemBuyout("the search changed", true)
     local qualifier, qualifierErr
     if ns.Categories then
         qualifier, qualifierErr = ns.Categories.ParseInput(text)
@@ -1077,6 +1134,8 @@ function Auction:SearchFavorites()
     end
     self:ResetBrowseRequests()
     self:ClearPending()
+    self:CancelDetailRefresh()
+    self:AbortItemBuyout("the search changed", true)
     self.queryText = ""
     self.queryRaw = ""
     self.exactSearch = false
@@ -1116,6 +1175,8 @@ function Auction:OpenItem(row)
         return
     end
 
+    self:CancelDetailRefresh()
+    self:AbortItemBuyout("another item was opened", true)
     self.browseSnapshot = self.rows
     self.mode = "detail"
     self.detail = {
@@ -1161,6 +1222,7 @@ function Auction:SendDetailSearch(reason)
     if not self.active or not self.detail then
         return
     end
+    self:CancelDetailRefresh()
     local ok, err = self:CanQuery()
     if not ok then
         self:Notify(err, true)
@@ -1170,7 +1232,13 @@ function Auction:SendDetailSearch(reason)
     local sent, sendErr = call("SendSearchQuery", self.detail.itemKey, sorts, splitOwned)
     if not sent then
         self.lastError = "Item search failed: " .. tostring(sendErr)
-        self:RestoreBrowseFromDetail(self.lastError, true, reason == "action")
+        if reason == "buyout-refresh" then
+            self:AbortItemBuyout("could not refresh listings for the next purchase", true)
+        elseif reason == "action" or reason == "verify" then
+            self:Notify(self.lastError, true)
+        else
+            self:RestoreBrowseFromDetail(self.lastError, true, false)
+        end
         if ns.Actions and ns.Actions.OnAuctionFailed then
             ns.Actions:OnAuctionFailed("detail", self.lastError)
         end
@@ -1191,6 +1259,8 @@ function Auction:Back()
         return
     end
     self:ClearPending()
+    self:CancelDetailRefresh()
+    self:AbortItemBuyout("the item detail was closed", true)
     self.mode = "browse"
     self.detail = nil
     self.rows = self.browseSnapshot or {}
@@ -1201,6 +1271,7 @@ end
 
 function Auction:RestoreBrowseFromDetail(message, isError, refreshResults)
     self:ClearPending()
+    self:CancelDetailRefresh()
     self.mode = "browse"
     self.detail = nil
     self.rows = self.browseSnapshot or {}
@@ -1224,6 +1295,10 @@ end
 
 function Auction:Refresh(reason)
     if scanLocked() then
+        return
+    end
+    if self.itemBuyout then
+        self:Notify("A bulk buyout is in progress.", true)
         return
     end
     if self.mode == "detail" and self.detail then
@@ -1636,6 +1711,10 @@ function Auction:StartCommodityPurchase(quantity)
         self:Notify("Select a commodity lot first.", true)
         return
     end
+    if self.itemBuyout then
+        self:Notify("A bulk buyout is in progress.", true)
+        return
+    end
     if self.purchase or self.quote then
         self:Notify("A commodity purchase is already in progress.", true)
         return
@@ -1749,6 +1828,10 @@ function Auction:StartPlannedCommodityPurchase(itemID, name, rows, quantity, est
         self:Notify("The selected commodity is no longer open.", true)
         return false
     end
+    if self.itemBuyout then
+        self:Notify("A bulk buyout is in progress.", true)
+        return false
+    end
     if self.purchase or self.quote then
         self:Notify("A commodity purchase is already in progress.", true)
         return false
@@ -1805,6 +1888,614 @@ function Auction:StartCommoditySelectionPurchase(rows)
         plan.otherMinPrice,
         plan.otherMaxPrice
     )
+end
+
+local function itemBuyoutPrice(row)
+    return math.floor(tonumber(row and row.buyout) or 0)
+end
+
+local function itemRowQuantity(row)
+    return math.floor(tonumber(row and row.qty) or 0)
+end
+
+function Auction:IsItemBuyoutActive()
+    return self.itemBuyout ~= nil
+end
+
+function Auction:GetItemBuyoutPool(anchorRow, visualRows)
+    if visualRows then
+        if #visualRows == 0 then
+            return nil, "No auctions selected."
+        end
+        local pool = {}
+        local total = 0
+        for _, row in ipairs(visualRows) do
+            if not row or row.view ~= "item" then
+                return nil, "Bulk buyout supports item auctions only."
+            end
+            if row.status == "yours" then
+                return nil, "Selection includes your own listing."
+            end
+            local price = itemBuyoutPrice(row)
+            local quantity = itemRowQuantity(row)
+            if not row.auctionID or price < 1 then
+                return nil, "Selected auction has no buyout."
+            end
+            if quantity < 1 then
+                return nil, "Selected auction has no quantity."
+            end
+            pool[#pool + 1] = row
+            total = total + quantity
+        end
+        return pool, total, nil
+    end
+
+    if not anchorRow or anchorRow.view ~= "item" then
+        return nil, "Select an item auction first."
+    end
+    if anchorRow.status == "yours" then
+        return nil, "You cannot buy your own listing."
+    end
+    if not anchorRow.auctionID then
+        return nil, "That auction has no auction ID."
+    end
+    local price = itemBuyoutPrice(anchorRow)
+    if price < 1 then
+        return nil, "That auction has no buyout."
+    end
+    local pool = {}
+    local total = 0
+    for _, row in ipairs(self.rows or {}) do
+        if
+            row.view == "item"
+            and row.status ~= "yours"
+            and row.auctionID ~= nil
+            and itemBuyoutPrice(row) == price
+        then
+            local quantity = itemRowQuantity(row)
+            if quantity > 0 then
+                pool[#pool + 1] = row
+                total = total + quantity
+            end
+        end
+    end
+    if #pool == 0 then
+        return nil, "No buyout auctions are available at that price."
+    end
+    return pool, total, price
+end
+
+function Auction:PlanItemQuantityPurchase(anchorRow, quantity, visualRows)
+    if scanLocked() then
+        return nil, "Auction actions are blocked during a scan."
+    end
+    if not self.active or not self.detail then
+        return nil, "Open an item first."
+    end
+    if self.detail.isCommodity then
+        return nil, "Use the commodity purchase flow for commodity items."
+    end
+    if self.itemBuyout then
+        return nil, "A bulk buyout is already in progress."
+    end
+    if self.actionPending or self.purchase or self.quote or self.ownCancel then
+        return nil, "Finish the current auction action first."
+    end
+    quantity = math.floor(tonumber(quantity) or 0)
+    if quantity < 1 then
+        return nil, "Quantity must be at least 1."
+    end
+    local pool, maxQuantity, price = self:GetItemBuyoutPool(anchorRow, visualRows)
+    if not pool then
+        return nil, maxQuantity
+    end
+    if quantity > maxQuantity then
+        if visualRows then
+            return nil, string.format("Only %d items are available in the selection.", maxQuantity)
+        end
+        return nil, string.format("Only %d items are available at that price.", maxQuantity)
+    end
+
+    local steps = {}
+    local remaining = quantity
+    local totalCost = 0
+    local firstAuctionID
+    local firstPrice
+    for _, row in ipairs(pool) do
+        if remaining > 0 then
+            local rowQuantity = itemRowQuantity(row)
+            local rowPrice = itemBuyoutPrice(row)
+            local take = math.min(remaining, rowQuantity)
+            if take > 0 then
+                if not firstAuctionID then
+                    firstAuctionID = row.auctionID
+                    firstPrice = rowPrice
+                end
+                for _ = 1, take do
+                    steps[#steps + 1] = { price = rowPrice }
+                end
+                totalCost = totalCost + take * rowPrice
+                remaining = remaining - take
+            end
+        end
+    end
+    if remaining > 0 or #steps ~= quantity then
+        return nil, "Not enough items are available in the selection."
+    end
+    local singlePrice = true
+    for _, step in ipairs(steps) do
+        if step.price ~= firstPrice then
+            singlePrice = false
+            break
+        end
+    end
+    local plan = {
+        itemID = self.detail.itemID,
+        itemKey = self.detail.itemKey,
+        keyString = self.detail.keyString,
+        name = self.detail.name or "item",
+        steps = steps,
+        requested = quantity,
+        quantity = quantity,
+        totalCost = totalCost,
+        price = firstPrice,
+        restrictPrice = visualRows == nil,
+        singlePrice = singlePrice,
+        firstAuctionID = firstAuctionID,
+        firstPrice = firstPrice,
+    }
+    self.lastItemBuyoutPlan = string.format(
+        "requested=%d items=%d total=%d firstPrice=%d auctions=%s",
+        quantity,
+        plan.quantity,
+        plan.totalCost,
+        firstPrice or 0,
+        tostring(firstAuctionID)
+    )
+    return plan
+end
+
+function Auction:FinishItemBuyout(job)
+    if self.itemBuyout ~= job then
+        return
+    end
+    self.itemBuyout = nil
+    job.token = (job.token or 0) + 1
+    job.promptToken = (job.promptToken or 0) + 1
+    job.pending = {}
+    job.pendingOrder = {}
+    job.awaitingConfirm = false
+    self.lastError = nil
+    self:Notify(
+        string.format(
+            "Bulk buyout complete: %d item%s for %s.",
+            job.quantity,
+            job.quantity == 1 and "" or "s",
+            ns.Money.Format(job.totalCost or 0)
+        )
+    )
+    self:ScheduleDetailRefresh("action")
+    self:Touch()
+end
+
+function Auction:AbortItemBuyout(reason, isError, silent)
+    local job = self.itemBuyout
+    if not job then
+        return false
+    end
+    self.itemBuyout = nil
+    job.token = (job.token or 0) + 1
+    job.promptToken = (job.promptToken or 0) + 1
+    job.pending = {}
+    job.pendingOrder = {}
+    job.awaitingConfirm = false
+    local confirm = ns.UI and ns.UI.confirm
+    if confirm and confirm:IsShown() and confirm.meta and confirm.meta.itemBuyout then
+        confirm:Close()
+    end
+    if not silent then
+        local message = reason
+        if reason and reason ~= "" then
+            if job.succeeded and job.succeeded > 0 then
+                message = string.format(
+                    "Bulk buyout stopped after %d of %d item%s: %s.",
+                    job.succeeded,
+                    job.total,
+                    job.total == 1 and "" or "s",
+                    tostring(reason)
+                )
+                self:ScheduleDetailRefresh("action")
+            else
+                message = "Bulk buyout stopped: " .. tostring(reason) .. "."
+            end
+        end
+        if message and message ~= "" then
+            self:Notify(message, isError)
+        end
+    end
+    self:Touch()
+    return true
+end
+
+function Auction:CancelItemBuyout(silent)
+    if not self.itemBuyout then
+        return false
+    end
+    return self:AbortItemBuyout(nil, false, silent)
+end
+
+function Auction:TakeItemBuyoutPending(job, key)
+    if not job or not job.pending or next(job.pending) == nil then
+        return nil
+    end
+    local chosen
+    if key ~= nil and job.pending[key] ~= nil then
+        chosen = key
+    else
+        for _, pendingKey in ipairs(job.pendingOrder or {}) do
+            if job.pending[pendingKey] ~= nil then
+                chosen = pendingKey
+                break
+            end
+        end
+    end
+    if chosen == nil then
+        return nil
+    end
+    local row = job.pending[chosen]
+    job.pending[chosen] = nil
+    return chosen, row
+end
+
+function Auction:ItemBuyoutPromptRow(job)
+    local step = job and job.steps and job.steps[job.index]
+    if not step then
+        return nil
+    end
+    return {
+        name = job.name or "item",
+        qty = 1,
+        buyout = tonumber(step.price) or 0,
+        auctionID = job.currentAuctionID,
+    }
+end
+
+function Auction:SendNextItemBuyout()
+    local job = self.itemBuyout
+    if not job then
+        return false
+    end
+    if not self.active or self.mode ~= "detail" or not self.detail or self.detail.keyString ~= job.keyString then
+        self:AbortItemBuyout("the item is no longer open", true)
+        return false
+    end
+    if job.index > job.total then
+        if self:OwnPendingCount(job) == 0 and not job.awaitingConfirm then
+            self:FinishItemBuyout(job)
+        end
+        return false
+    end
+    local step = job.steps[job.index]
+    if not step then
+        self:AbortItemBuyout("the next purchase is unavailable", true)
+        return false
+    end
+    local auctionID = job.currentAuctionID
+    if not auctionID then
+        return false
+    end
+    local price = tonumber(step.price) or 0
+    local sent, err = call("PlaceBid", auctionID, price)
+    if not sent then
+        self:AbortItemBuyout("place bid failed: " .. tostring(err), true)
+        return false
+    end
+    local key = tonumber(auctionID) or auctionID
+    if job.pending[key] == nil then
+        job.pending[key] = { auctionID = auctionID, price = price, step = job.index }
+        job.pendingOrder[#job.pendingOrder + 1] = key
+        job.sentCount = (job.sentCount or 0) + 1
+    end
+    local sentIndex = job.index
+    job.lastAuctionID = auctionID
+    job.currentAuctionID = nil
+    job.index = job.index + 1
+    job.token = (job.token or 0) + 1
+    local token = job.token
+    C_Timer.After(ITEM_BUYOUT_FALLBACK, function()
+        if self.itemBuyout == job and self:OwnPendingCount(job) > 0 and job.token == token then
+            self:OnItemBuyoutSettled(nil)
+        end
+    end)
+    self:Notify(string.format("Buying item %d of %d...", sentIndex, job.total))
+    if job.index <= job.total then
+        self:PromptNextItemBuyout()
+    end
+    self:Touch()
+    return true
+end
+
+function Auction:IsItemBuyoutPromptReady(job)
+    if not job or self.itemBuyout ~= job or not job.awaitingConfirm then
+        return false
+    end
+    if not job.currentAuctionID or self:OwnPendingCount(job) > 0 then
+        return false
+    end
+    if not self:IsOwnCancelPromptReady(job) then
+        return false
+    end
+    return self.active ~= false
+end
+
+function Auction:CanContinueItemBuyout(job, token, auctionID)
+    if not job or self.itemBuyout ~= job or not job.awaitingConfirm then
+        return false
+    end
+    if token ~= nil and token ~= job.promptToken then
+        return false
+    end
+    local step = job.steps and job.steps[job.index]
+    if not step then
+        return false
+    end
+    if auctionID ~= nil and tonumber(job.currentAuctionID) ~= tonumber(auctionID) then
+        return false
+    end
+    if not self:IsItemBuyoutPromptReady(job) then
+        return false
+    end
+    return self.active ~= false
+end
+
+function Auction:RefreshNextItemBuyoutPromptIfWaiting(job)
+    job = job or self.itemBuyout
+    if not job or self.itemBuyout ~= job or not job.awaitingConfirm then
+        return
+    end
+    local row = self:ItemBuyoutPromptRow(job)
+    if not row then
+        return
+    end
+    local ui = ns.UI
+    if ui and ui.RefreshNextItemBuyoutPrompt then
+        ui:RefreshNextItemBuyoutPrompt(job, row, job.promptToken, not self:IsItemBuyoutPromptReady(job))
+    end
+end
+
+function Auction:NotifyBlockedItemBuyoutPrompt(job, token)
+    if self.itemBuyout ~= job or job.promptToken ~= token or not job.awaitingConfirm then
+        return
+    end
+    if not self:IsItemBuyoutPromptReady(job) then
+        self:Notify("Waiting for previous buyout; try again in a moment.")
+        self:RefreshNextItemBuyoutPromptIfWaiting(job)
+    end
+end
+
+function Auction:PromptNextItemBuyout()
+    local job = self.itemBuyout
+    if not job or job.awaitingConfirm then
+        return false
+    end
+    if not self.active or self.mode ~= "detail" or not self.detail or self.detail.keyString ~= job.keyString then
+        self:AbortItemBuyout("the item is no longer open", true)
+        return false
+    end
+    local row = self:ItemBuyoutPromptRow(job)
+    if not row then
+        job.awaitingConfirm = false
+        if job.index > job.total and self:OwnPendingCount(job) == 0 then
+            self:FinishItemBuyout(job)
+        end
+        return false
+    end
+    local ui = ns.UI
+    if not ui or not ui.IsShown or not ui:IsShown() or not ui.ShowNextItemBuyoutPrompt then
+        self:AbortItemBuyout("the window is not available", true)
+        return false
+    end
+    job.awaitingConfirm = true
+    job.promptToken = (job.promptToken or 0) + 1
+    local token = job.promptToken
+    C_Timer.After(0, function()
+        if self.itemBuyout ~= job or job.promptToken ~= token or not job.awaitingConfirm then
+            return
+        end
+        if not self.active or self.mode ~= "detail" or not self.detail or self.detail.keyString ~= job.keyString then
+            job.awaitingConfirm = false
+            self:AbortItemBuyout("the item is no longer open", true)
+            return
+        end
+        if not (ui:IsShown() and ui.state) or not ui.ShowNextItemBuyoutPrompt then
+            job.awaitingConfirm = false
+            self:AbortItemBuyout("the window is not available", true)
+            return
+        end
+        local promptRow = self:ItemBuyoutPromptRow(job)
+        if not promptRow then
+            return
+        end
+        local ready = self:IsItemBuyoutPromptReady(job)
+        local shown = ui:ShowNextItemBuyoutPrompt(job, promptRow, token, not ready)
+        if not shown then
+            job.awaitingConfirm = false
+            self:AbortItemBuyout("the confirmation prompt is unavailable", true)
+        end
+    end)
+    return true
+end
+
+function Auction:ContinueItemBuyoutPurchase(job, token, auctionID)
+    job = job or self.itemBuyout
+    if not job or self.itemBuyout ~= job or not job.awaitingConfirm then
+        return false
+    end
+    if token ~= nil and token ~= job.promptToken then
+        return false
+    end
+    if auctionID ~= nil and tonumber(job.currentAuctionID) ~= tonumber(auctionID) then
+        return false
+    end
+    if not self:IsItemBuyoutPromptReady(job) then
+        self:Notify("Waiting for previous buyout; try again in a moment.")
+        self:RefreshNextItemBuyoutPromptIfWaiting(job)
+        return false
+    end
+    job.awaitingConfirm = false
+    job.promptToken = (job.promptToken or 0) + 1
+    return self:SendNextItemBuyout()
+end
+
+function Auction:StopItemBuyout(job, token)
+    job = job or self.itemBuyout
+    if not job or self.itemBuyout ~= job then
+        return false
+    end
+    if token ~= nil and token ~= job.promptToken then
+        return false
+    end
+    job.promptToken = (job.promptToken or 0) + 1
+    return self:AbortItemBuyout("you cancelled the remaining purchases", true)
+end
+
+function Auction:RequestItemBuyoutRefresh()
+    local job = self.itemBuyout
+    if not job or not job.awaitingConfirm then
+        return false
+    end
+    if self.pending == "detail" and self.pendingDetailReason == "buyout-refresh" then
+        return true
+    end
+    return self:SendDetailSearch("buyout-refresh")
+end
+
+function Auction:ApplyItemBuyoutRefresh()
+    local job = self.itemBuyout
+    if not job or not job.awaitingConfirm then
+        return false
+    end
+    local step = job.steps and job.steps[job.index]
+    if not step then
+        return false
+    end
+    local price = tonumber(step.price) or 0
+    local found
+    for _, row in ipairs(self.rows or {}) do
+        if
+            row.view == "item"
+            and row.status ~= "yours"
+            and row.auctionID ~= nil
+            and row.auctionID ~= job.lastAuctionID
+            and itemBuyoutPrice(row) == price
+        then
+            found = row
+            break
+        end
+    end
+    if not found then
+        self:AbortItemBuyout("no more listings were available at the selected price", true)
+        return false
+    end
+    job.currentAuctionID = found.auctionID
+    job.currentPrice = price
+    self:RefreshNextItemBuyoutPromptIfWaiting(job)
+    self:Notify(string.format("Ready to buy item %d of %d.", job.index, job.total))
+    self:Touch()
+    return true
+end
+
+function Auction:OnItemBuyoutSettled(auctionID)
+    local job = self.itemBuyout
+    if not job or not job.pending or next(job.pending) == nil then
+        return false
+    end
+    local key = tonumber(auctionID) or auctionID
+    local confirmedKey, pendingRow = self:TakeItemBuyoutPending(job, key)
+    if confirmedKey == nil or not pendingRow then
+        return false
+    end
+    job.token = (job.token or 0) + 1
+    job.succeeded = (job.succeeded or 0) + 1
+    job.quantity = (job.quantity or 0) + 1
+    job.totalCost = (job.totalCost or 0) + (tonumber(pendingRow.price) or 0)
+    local pendingCount = self:OwnPendingCount(job)
+    if pendingCount == 0 and not job.awaitingConfirm and job.index > job.total then
+        self:FinishItemBuyout(job)
+        return true
+    end
+    if job.awaitingConfirm and pendingCount == 0 then
+        job.currentAuctionID = nil
+        self:RequestItemBuyoutRefresh()
+    end
+    self:Touch()
+    return true
+end
+
+function Auction:StartItemBuyoutPlan(plan)
+    if scanLocked() then
+        self:Notify("Auction actions are blocked during a scan.", true)
+        return false
+    end
+    if not self.active or not self.detail then
+        self:Notify("Open an item first.", true)
+        return false
+    end
+    if self.itemBuyout then
+        self:Notify("A bulk buyout is already in progress.", true)
+        return false
+    end
+    if self.actionPending or self.purchase or self.quote or self.ownCancel then
+        self:Notify("Finish the current auction action first.", true)
+        return false
+    end
+    if not plan or not plan.steps or #plan.steps == 0 or not plan.firstAuctionID then
+        self:Notify("No auctions selected for bulk buyout.", true)
+        return false
+    end
+    if self.detail.keyString ~= plan.keyString then
+        self:Notify("The selected item is no longer open.", true)
+        return false
+    end
+    local currentByID = {}
+    for _, row in ipairs(self.rows or {}) do
+        if row.view == "item" and row.auctionID ~= nil then
+            currentByID[row.auctionID] = row
+        end
+    end
+    local first = currentByID[plan.firstAuctionID]
+    if not first or first.status == "yours" or itemBuyoutPrice(first) ~= tonumber(plan.firstPrice) then
+        self:Notify("The selected listing is no longer available.", true)
+        return false
+    end
+    self.itemBuyout = {
+        steps = plan.steps,
+        index = 1,
+        total = #plan.steps,
+        succeeded = 0,
+        quantity = 0,
+        totalCost = 0,
+        plannedCost = plan.totalCost,
+        name = plan.name,
+        itemID = plan.itemID,
+        keyString = plan.keyString,
+        pending = {},
+        pendingOrder = {},
+        sentCount = 0,
+        currentAuctionID = plan.firstAuctionID,
+        currentPrice = plan.firstPrice,
+        lastAuctionID = nil,
+        awaitingConfirm = false,
+        promptToken = 0,
+        token = 0,
+    }
+    self.lastError = nil
+    self:SendNextItemBuyout()
+    return true
+end
+
+function Auction:ContinueItemBuyout()
+    return self:OnItemBuyoutSettled(nil)
 end
 
 function Auction:OwnPendingCount(job)
@@ -2234,10 +2925,15 @@ function Auction:PlaceBid(auctionID, amount, kind)
         self:Notify("That auction has no valid price.", true)
         return
     end
+    if self.itemBuyout then
+        self:Notify("A bulk buyout is in progress.", true)
+        return
+    end
     if self.actionPending then
         self:Notify("An auction action is already pending.", true)
         return
     end
+    self:CancelDetailRefresh()
     local sent, err = call("PlaceBid", auctionID, amount)
     if not sent then
         self:Notify("Auction action failed: " .. tostring(err), true)
@@ -2324,10 +3020,22 @@ function Auction:OnEvent(event, ...)
 
     if event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_ADDED" then
         local itemID = ...
-        if not self.active or self.mode ~= "detail" or not self.detail or not self.pending then
+        if not self.active or self.mode ~= "detail" or not self.detail then
             return
         end
         if type(itemID) == "number" and tonumber(itemID) ~= self.detail.itemID then
+            return
+        end
+        if self.itemBuyout and self.pending == "detail" and self.pendingDetailReason == "buyout-refresh" then
+            self:ClearPending()
+            self.lastError = nil
+            self.detail.isCommodity = true
+            self:BuildRows()
+            self:Changed(true)
+            self:ApplyItemBuyoutRefresh()
+            return
+        end
+        if not self.pending then
             return
         end
         self.detail.isCommodity = true
@@ -2344,11 +3052,9 @@ function Auction:OnEvent(event, ...)
             and detailReason == "action"
         then
             local name = self.detail and self.detail.name or "that item"
-            self:RestoreBrowseFromDetail(
-                "No lots remaining for " .. tostring(name) .. ". Returning to search results.",
-                false,
-                true
-            )
+            self:Changed(true)
+            self:Notify("Refreshing listings for " .. tostring(name) .. "...")
+            self:ScheduleDetailRefresh("verify")
             return
         end
         if ns.Actions and ns.Actions.OnDetailRows then
@@ -2359,7 +3065,15 @@ function Auction:OnEvent(event, ...)
             ns.Actions:OnAuctionResults("detail")
         end
         if #self.rows == 0 then
-            self:Notify("No commodity lots found.")
+            if detailReason == "verify" then
+                local name = self.detail and self.detail.name or "that item"
+                self:Notify(
+                    "No lots found for " .. tostring(name) .. ". Backspace returns to results.",
+                    false
+                )
+            else
+                self:Notify("No commodity lots found.")
+            end
         else
             self:Notify(string.format("%d commodity lots.", #self.rows))
         end
@@ -2368,10 +3082,22 @@ function Auction:OnEvent(event, ...)
 
     if event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
         local itemKey = ...
-        if not self.active or self.mode ~= "detail" or not self.detail or not self.pending then
+        if not self.active or self.mode ~= "detail" or not self.detail then
             return
         end
         if type(itemKey) == "table" and itemKeyString(itemKey) ~= self.detail.keyString then
+            return
+        end
+        if self.itemBuyout and self.pending == "detail" and self.pendingDetailReason == "buyout-refresh" then
+            self:ClearPending()
+            self.lastError = nil
+            self.detail.isCommodity = false
+            self:BuildRows()
+            self:Changed(true)
+            self:ApplyItemBuyoutRefresh()
+            return
+        end
+        if not self.pending then
             return
         end
         self.detail.isCommodity = false
@@ -2388,11 +3114,9 @@ function Auction:OnEvent(event, ...)
             and detailReason == "action"
         then
             local name = self.detail and self.detail.name or "that item"
-            self:RestoreBrowseFromDetail(
-                "No lots remaining for " .. tostring(name) .. ". Returning to search results.",
-                false,
-                true
-            )
+            self:Changed(true)
+            self:Notify("Refreshing listings for " .. tostring(name) .. "...")
+            self:ScheduleDetailRefresh("verify")
             return
         end
         self:Changed(event == "ITEM_SEARCH_RESULTS_UPDATED")
@@ -2400,7 +3124,15 @@ function Auction:OnEvent(event, ...)
             ns.Actions:OnAuctionResults("detail")
         end
         if #self.rows == 0 then
-            self:Notify("No item lots found.")
+            if detailReason == "verify" then
+                local name = self.detail and self.detail.name or "that item"
+                self:Notify(
+                    "No lots found for " .. tostring(name) .. ". Backspace returns to results.",
+                    false
+                )
+            else
+                self:Notify("No item lots found.")
+            end
         else
             self:Notify(string.format("%d item lots.", #self.rows))
         end
@@ -2469,11 +3201,7 @@ function Auction:OnEvent(event, ...)
             ns.Actions:OnPurchaseSucceeded(context, quote)
         end
         self:Touch()
-        C_Timer.After(0.6, function()
-            if self.active then
-                self:Refresh("action")
-            end
-        end)
+        self:ScheduleDetailRefresh("action", 0.6)
         return
     end
 
@@ -2537,10 +3265,14 @@ function Auction:OnEvent(event, ...)
     end
 
     if event == "BIDS_UPDATED" or event == "AUCTION_CANCELED" then
+        if event == "BIDS_UPDATED" and self.itemBuyout then
+            self:ContinueItemBuyout()
+            return
+        end
         if self.actionPending then
             self.actionPending = false
             self:Notify("Auction action completed.")
-            self:Refresh("action")
+            self:ScheduleDetailRefresh("action")
         end
         return
     end
@@ -2553,6 +3285,11 @@ function Auction:OnEvent(event, ...)
         if self.ownCancel then
             self.lastError = message
             self:AbortOwnCancel(message, true)
+            return
+        end
+        if self.itemBuyout then
+            self.lastError = message
+            self:AbortItemBuyout("the auction house reported: " .. message, true)
             return
         end
         if self.pending or self.purchase or self.actionPending then

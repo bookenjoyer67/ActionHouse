@@ -6,6 +6,8 @@ ns.UI = ns.UI or {}
 ns.UI.Filters = Filters
 
 local ROW_COUNT = 11
+local VALUE_LEFT = 220
+local VALUE_WIDTH = 80
 
 local function S(value)
     return ns.Fonts:Scale(value)
@@ -60,15 +62,15 @@ function Filters:New(parent)
         row.bar:SetPoint("BOTTOMLEFT")
         row.bar:SetWidth(3)
         row.label = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
-        row.label:SetPoint("LEFT", S(12), 0)
-        row.label:SetPoint("RIGHT", row, "RIGHT", -S(110), 0)
         row.label:SetJustifyH("LEFT")
         row.label:SetJustifyV("MIDDLE")
         row.label:SetWordWrap(false)
         row.value = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
-        row.value:SetPoint("RIGHT", -S(10), 0)
-        row.value:SetWidth(S(96))
+        row.value:SetPoint("LEFT", S(VALUE_LEFT), 0)
+        row.value:SetWidth(S(VALUE_WIDTH))
         row.value:SetJustifyH("RIGHT")
+        row.label:SetPoint("LEFT", S(12), 0)
+        row.label:SetPoint("RIGHT", row.value, "LEFT", -S(8), 0)
         row.value:SetJustifyV("MIDDLE")
         row.value:SetWordWrap(false)
         row:SetScript("OnMouseDown", function()
@@ -91,6 +93,8 @@ function Filters:New(parent)
     self.visibleRows = ROW_COUNT
     self.items = {}
     self.draft = nil
+    self.editing = nil
+    self.editPreview = nil
     self.previousMode = nil
     self.pendingG = false
 
@@ -129,10 +133,10 @@ function Filters:Layout()
         row:SetHeight(rowHeight)
         row.label:ClearAllPoints()
         row.label:SetPoint("LEFT", S(12), 0)
-        row.label:SetPoint("RIGHT", row, "RIGHT", -S(110), 0)
+        row.label:SetPoint("RIGHT", row.value, "LEFT", -S(8), 0)
         row.value:ClearAllPoints()
-        row.value:SetPoint("RIGHT", -S(10), 0)
-        row.value:SetWidth(S(96))
+        row.value:SetPoint("LEFT", S(VALUE_LEFT), 0)
+        row.value:SetWidth(S(VALUE_WIDTH))
     end
     self.footer:ClearAllPoints()
     self.footer:SetPoint("BOTTOMLEFT", S(12), S(12))
@@ -154,6 +158,14 @@ function Filters:ApplyTheme()
     end
 end
 
+function Filters:LevelDisplay(which, value)
+    if self.editing == which and self.editPreview ~= nil then
+        local preview = tostring(self.editPreview):gsub("^%s+", ""):gsub("%s+$", "")
+        return preview ~= "" and preview or "any"
+    end
+    return value and tostring(value) or "any"
+end
+
 function Filters:BuildItems()
     local draft = self.draft
     local items = {
@@ -161,13 +173,13 @@ function Filters:BuildItems()
             kind = "level",
             which = "min",
             label = "Level Range  ·  Minimum",
-            value = draft.minLevel and tostring(draft.minLevel) or "any",
+            value = self:LevelDisplay("min", draft.minLevel),
         },
         {
             kind = "level",
             which = "max",
             label = "Level Range  ·  Maximum",
-            value = draft.maxLevel and tostring(draft.maxLevel) or "any",
+            value = self:LevelDisplay("max", draft.maxLevel),
         },
         {
             kind = "toggle",
@@ -269,24 +281,53 @@ function Filters:EditLevel(which)
     local field = which == "min" and "minLevel" or "maxLevel"
     local prefix = which == "min" and "min " or "max "
     local initial = self.draft[field] and tostring(self.draft[field]) or ""
-    ns.UI.prompt:Open(prefix, initial, "edit", function(text)
-        local value, err = ns.Filters.ParseLevel(text)
-        if err then
-            ns.UI:SetMessage(err, true)
-            return
+    self.editing = which
+    self.editPreview = initial
+    self:Render()
+    ns.UI.prompt:Open(
+        prefix,
+        initial,
+        "edit",
+        function(text)
+            self.editing = nil
+            self.editPreview = nil
+            local value, err = ns.Filters.ParseLevel(text)
+            if err then
+                ns.UI:SetMessage(err, true)
+                self:Render()
+                return
+            end
+            local previous = self.draft[field]
+            self.draft[field] = value
+            local ok, validateErr = ns.Filters.Validate(self.draft)
+            if not ok then
+                self.draft[field] = previous
+                ns.UI:SetMessage(validateErr or "Invalid level range.", true)
+                self:Render()
+                return
+            end
+            local label = which == "min" and "Minimum level" or "Maximum level"
+            ns.UI:SetMessage(label .. ": " .. (value and tostring(value) or "any"))
+            self:Render()
+        end,
+        nil,
+        true,
+        false,
+        function(text)
+            if self.editing ~= which then
+                return
+            end
+            self.editPreview = text
+            self:Render()
+        end,
+        function()
+            if self.editing == which then
+                self.editing = nil
+                self.editPreview = nil
+                self:Render()
+            end
         end
-        local previous = self.draft[field]
-        self.draft[field] = value
-        local ok, validateErr = ns.Filters.Validate(self.draft)
-        if not ok then
-            self.draft[field] = previous
-            ns.UI:SetMessage(validateErr or "Invalid level range.", true)
-            return
-        end
-        local label = which == "min" and "Minimum level" or "Maximum level"
-        ns.UI:SetMessage(label .. ": " .. (value and tostring(value) or "any"))
-        self:Render()
-    end, nil, true, false)
+    )
 end
 
 function Filters:ToggleSelected()
@@ -366,6 +407,8 @@ function Filters:Show()
         end
     end
     self.draft = ns.Filters.Copy(applied)
+    self.editing = nil
+    self.editPreview = nil
     self.cursor = 1
     self.top = 1
     self.pendingG = false
@@ -389,6 +432,8 @@ function Filters:Hide(skipRefresh)
         return
     end
     self.frame:Hide()
+    self.editing = nil
+    self.editPreview = nil
     if ns.UI then
         if ns.UI.listHeader then
             ns.UI.listHeader:Show()

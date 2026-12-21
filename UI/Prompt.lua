@@ -112,6 +112,9 @@ function Prompt:New(parent)
             self.suggestStack = {}
         end
         self:RefreshSuggestion()
+        if self.onChange then
+            self.onChange(self.edit:GetText(), userInput)
+        end
     end)
     self.edit:SetScript("OnKeyDown", function(_, key)
         if key == "UP" then
@@ -175,7 +178,7 @@ function Prompt:HasFocus()
     return self.edit and self.edit:HasFocus()
 end
 
-function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, selectAll, suggest)
+function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, selectAll, suggest, onChange, onClosed)
     self.openSeq = (self.openSeq or 0) + 1
     local openSeq = self.openSeq
 
@@ -185,6 +188,8 @@ function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, sele
     self.completion = completion
     self.selectAll = selectAll
     self.suggest = suggest and true or false
+    self.onChange = onChange
+    self.onClosed = onClosed
     self.suggestStack = {}
     self.historyIndex = nil
     self:ResetCompletion()
@@ -214,6 +219,7 @@ function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, sele
 end
 
 function Prompt:Close(restoreFocus)
+    local onClosed = self.onClosed
     if self.frame:IsShown() then
         self.frame:Hide()
         self.edit:ClearFocus()
@@ -222,9 +228,14 @@ function Prompt:Close(restoreFocus)
     self.completion = nil
     self.selectAll = nil
     self.suggest = false
+    self.onChange = nil
+    self.onClosed = nil
     self.suggestStack = {}
     self.historyIndex = nil
     self:ClearSuggestion()
+    if onClosed then
+        onClosed()
+    end
     if restoreFocus ~= false and ns.UI then
         ns.UI:FocusKeys()
     end
