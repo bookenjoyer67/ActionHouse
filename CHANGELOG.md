@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.5
+
+- Fix WoW Forever auction duration mapping: posting durations are now labeled, parsed, and stored as 2h / 8h / 24h instead of the retail 12h / 24h / 48h labels. Selecting 24h now posts a real 24h auction.
+- Fix cancel lag and stale owned listings: coalesce cancel/owned update events, avoid unnecessary owned rescans, lazily fetch cancel fees, skip owned rebuilds off-tab, remove redundant list relayout, and resync owned auctions after cancels.
+- Keep the Owned cursor stable across delayed updates and optimistic cancellations.
+- Add bulk cancel in the Owned tab: visual selection (`v`/`V`) + `x`/`Delete`, plus `Nx` count prefix, with fee confirmation, skipped-row handling, progress, summary, and final resync.
+- Make bulk cancel prompt-driven per listing with waiting/ready gating, stale-token checks, key-repeat suppression, and prompt cooldown so fast confirmations cannot misfire or send multiple protected cancel calls.
+- Fix item search result time-left formatting to prefer exact remaining seconds and map 1-based `AUCTION_TIME_LEFT*` strings correctly.
+
 ## 0.9.4
 
 - Start scrolling lists and boards earlier so more upcoming rows stay visible below the cursor. The default scrolloff is now 10 rows (capped at half the visible rows), and existing databases still on the old default of 3 migrate to 10. Boards use the same half-page margin logic.

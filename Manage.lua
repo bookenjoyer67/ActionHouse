@@ -28,11 +28,11 @@ local function call(name, ...)
     if not fn then
         return false, "missing " .. name
     end
-    local values = { pcall(fn, ...) }
-    if not values[1] then
-        return false, tostring(values[2])
+    local ok, first, second, third = pcall(fn, ...)
+    if not ok then
+        return false, tostring(first)
     end
-    return true, values[2], values[3], values[4]
+    return true, first, second, third
 end
 
 local function scanLocked()
@@ -64,11 +64,14 @@ local function itemDetails(itemID, itemLink)
         return meta.name, meta.quality, meta.link or itemLink, meta.icon
     end
 
-    local getInfo = _G.C_Item and _G.C_Item.GetItemInfo or _G.GetItemInfo
-    if type(getInfo) == "function" then
-        local values = { pcall(getInfo, itemLink or itemID) }
-        if values[1] and values[2] then
-            return values[2], values[4] or 1, values[3] or itemLink, values[11]
+    -- GetItemMeta already attempted C_Item.GetItemInfo when itemID is numeric.
+    if not (ns.Auction and type(ns.Auction.GetItemMeta) == "function" and type(itemID) == "number") then
+        local getInfo = _G.C_Item and _G.C_Item.GetItemInfo or _G.GetItemInfo
+        if type(getInfo) == "function" then
+            local values = { pcall(getInfo, itemLink or itemID) }
+            if values[1] and values[2] then
+                return values[2], values[4] or 1, values[3] or itemLink, values[11]
+            end
         end
     end
 
@@ -123,7 +126,7 @@ local function timeText(info)
         return formatSeconds(info.timeLeftSeconds)
     end
     if info.timeLeft ~= nil then
-        return BAND_LABEL[info.timeLeft] or tostring(info.timeLeft)
+        return BAND_LABEL[tonumber(info.timeLeft) or -1] or ""
     end
     return ""
 end
@@ -135,6 +138,14 @@ local function playerGUID()
     end
     local ok, guid = pcall(fn, "player")
     return ok and guid or nil
+end
+
+local function idKey(value)
+    local number = tonumber(value)
+    if number ~= nil then
+        return number
+    end
+    return value
 end
 
 function Manage:Init()
@@ -154,10 +165,17 @@ function Manage:Init()
     self.cancelPin = nil
     self.cancelWaitingForSent = nil
     self.cancelTimerToken = 0
+    self.cancelJob = nil
     self.bidPending = nil
     self.bidWaitingForSent = nil
     self.bidTimerToken = 0
     self.refreshToken = 0
+    self.ownedRebuildToken = 0
+    self.ownedRebuildPending = nil
+    self.ownedResyncToken = 0
+    self.optimisticCancelled = self.optimisticCancelled or {}
+    self.metaRefresh = nil
+    self.metaRefreshIDs = nil
 
     if ns.Throttle then
         ns.Throttle:Init()
@@ -247,11 +265,20 @@ end
 function Manage:OnShow()
     self:Init()
     self.active = true
+    self.ownedRebuildToken = (self.ownedRebuildToken or 0) + 1
+    self.ownedRebuildPending = nil
+    self.ownedResyncToken = (self.ownedResyncToken or 0) + 1
+    self.optimisticCancelled = self.optimisticCancelled or {}
+    self.metaRefresh = nil
+    self.metaRefreshIDs = nil
+    self.cancelTimerToken = (self.cancelTimerToken or 0) + 1
+    self.cancelJob = nil
     self:ClearPending()
     self.ownedRows = {}
     self.bidRows = {}
     self.cancelPending = nil
     self.cancelWaitingForSent = nil
+    self.cancelPin = nil
     self.bidPending = nil
     self.bidWaitingForSent = nil
     self.lastError = nil
@@ -259,11 +286,23 @@ end
 
 function Manage:OnClose()
     self.active = false
+    self.ownedRebuildToken = (self.ownedRebuildToken or 0) + 1
+    self.ownedRebuildPending = nil
+    self.ownedResyncToken = (self.ownedResyncToken or 0) + 1
+    self.cancelTimerToken = (self.cancelTimerToken or 0) + 1
+    if self.cancelJob then
+        self.cancelJob.token = (self.cancelJob.token or 0) + 1
+        self.cancelJob.pending = {}
+        self.cancelJob = nil
+    end
+    self.metaRefresh = nil
+    self.metaRefreshIDs = nil
     self:ClearPending()
     self.ownedRows = {}
     self.bidRows = {}
     self.cancelPending = nil
     self.cancelWaitingForSent = nil
+    self.cancelPin = nil
     self.bidPending = nil
     self.bidWaitingForSent = nil
 end
@@ -283,17 +322,144 @@ function Manage:ArmPendingTimeout(kind, token)
     end
 end
 
-function Manage:ArmCancelFallback(row)
+function Manage:PendingCancelCount(job)
+    local count = 0
+    for _ in pairs((job and job.pending) or {}) do
+        count = count + 1
+    end
+    return count
+end
+
+function Manage:TakePendingCancel(job, key)
+    if not job or not job.pending or next(job.pending) == nil then
+        return nil
+    end
+    local chosen
+    if key ~= nil and job.pending[key] ~= nil then
+        chosen = key
+    else
+        for _, pendingKey in ipairs(job.pendingOrder or {}) do
+            if job.pending[pendingKey] ~= nil then
+                chosen = pendingKey
+                break
+            end
+        end
+    end
+    if chosen == nil then
+        return nil
+    end
+    local row = job.pending[chosen]
+    job.pending[chosen] = nil
+    return chosen, row
+end
+
+function Manage:IsCancelPromptReady(job)
+    if self:PendingCancelCount(job) > 0 then
+        return false
+    end
+    local api = rawget(_G, "C_AuctionHouse")
+    if api and type(api.IsThrottledMessageSystemReady) == "function" then
+        local ok, ready = pcall(api.IsThrottledMessageSystemReady)
+        if ok and ready == false then
+            return false
+        end
+    end
+    if ns.Throttle then
+        if ns.Throttle.IsQueued and ns.Throttle:IsQueued() then
+            return false
+        end
+        if ns.Throttle.GetState then
+            local state = ns.Throttle:GetState()
+            if state and (state.inFlight or state.state == "sending") then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+function Manage:CanContinueCancelJob(job, token, auctionID)
+    if not job or self.cancelJob ~= job or not job.awaitingConfirm then
+        return false
+    end
+    if token ~= nil and token ~= job.promptToken then
+        return false
+    end
+    local row = job.rows and job.rows[job.index]
+    if not row then
+        return false
+    end
+    if auctionID ~= nil and idKey(row.auctionID) ~= idKey(auctionID) then
+        return false
+    end
+    if not self:IsCancelPromptReady(job) then
+        return false
+    end
+    return self.active and not scanLocked()
+end
+
+function Manage:RefreshCancelPromptIfWaiting(job)
+    job = job or self.cancelJob
+    if not job or self.cancelJob ~= job or not job.awaitingConfirm then
+        return
+    end
+    local row = job.rows and job.rows[job.index]
+    if not row then
+        return
+    end
+    local ui = ns.UI
+    if ui and ui.RefreshNextBulkCancelPrompt then
+        ui:RefreshNextBulkCancelPrompt(job, row, job.promptToken, not self:IsCancelPromptReady(job))
+    end
+end
+
+function Manage:NotifyBlockedCancelPrompt(job, token)
+    if self.cancelJob ~= job or job.promptToken ~= token or not job.awaitingConfirm then
+        return
+    end
+    if not self:IsCancelPromptReady(job) then
+        self:Notify("Waiting for previous cancel; try again in a moment.")
+        self:RefreshCancelPromptIfWaiting(job)
+    end
+end
+
+function Manage:ArmCancelJobTimeout(job)
+    if not job or self.cancelJob ~= job then
+        return
+    end
+    if self:PendingCancelCount(job) <= 0 then
+        return
+    end
     self.cancelTimerToken = (self.cancelTimerToken or 0) + 1
     local token = self.cancelTimerToken
-    C_Timer.After(4, function()
-        if self.cancelTimerToken ~= token then
+    local delay = job.total > 1 and 10 or 4
+    C_Timer.After(delay, function()
+        if self.cancelTimerToken ~= token or self.cancelJob ~= job then
             return
         end
-        if self.cancelPending == row.auctionID then
-            self.cancelPending = nil
-            self:Notify("Cancel status unknown; refreshing owned auctions.", true)
-            self:RefreshOwned()
+        local remaining = self:PendingCancelCount(job)
+        if remaining <= 0 then
+            return
+        end
+        job.failed = (job.failed or 0) + remaining
+        job.pending = {}
+        if job.awaitingConfirm then
+            self.lastError = "Cancel status unknown; press y to continue."
+            self:Notify(self.lastError, true)
+            self:RefreshCancelPromptIfWaiting(job)
+            return
+        end
+        if job.total > 1 then
+            self:AbortCancelJob(
+                string.format(
+                    "Bulk cancel timed out after %d of %d; refreshing owned auctions.",
+                    job.completed or 0,
+                    job.total
+                ),
+                true
+            )
+        else
+            self:AbortCancelJob("Cancel status unknown; refreshing owned auctions.", true)
         end
     end)
 end
@@ -318,10 +484,9 @@ function Manage:OnThrottleEvent(kind)
             self.timeoutWaitingForSent = nil
             self:StartTimeout(self.pendingToken, self.pendingKind)
         end
-        if self.cancelWaitingForSent then
-            local row = self.cancelWaitingForSent
-            self.cancelWaitingForSent = nil
-            self:ArmCancelFallback(row)
+        if self.cancelJob then
+            self:ArmCancelJobTimeout(self.cancelJob)
+            self:RefreshCancelPromptIfWaiting(self.cancelJob)
         end
         if self.bidWaitingForSent then
             local row = self.bidWaitingForSent
@@ -335,7 +500,25 @@ function Manage:OnThrottleEvent(kind)
             self.lastError = "Auction house dropped the query; try again."
             self:Notify(self.lastError, true)
         end
-        if self.cancelWaitingForSent then
+        if self.cancelJob then
+            local job = self.cancelJob
+            local droppedKey = self:TakePendingCancel(job, nil)
+            if droppedKey ~= nil then
+                job.failed = (job.failed or 0) + 1
+                self.lastError = "Auction house dropped a cancel."
+                if self:PendingCancelCount(job) > 0 then
+                    if not job.awaitingConfirm then
+                        self:ArmCancelJobTimeout(job)
+                    end
+                elseif not job.awaitingConfirm and job.index > job.total then
+                    if job.total > 1 then
+                        self:FinishCancelJob()
+                    else
+                        self:AbortCancelJob("Auction house dropped the cancel; try again.", true)
+                    end
+                end
+            end
+        elseif self.cancelWaitingForSent then
             self.cancelWaitingForSent = nil
             self.cancelPending = nil
             self.cancelPin = nil
@@ -350,6 +533,9 @@ function Manage:OnThrottleEvent(kind)
         end
         self:Touch()
     else
+        if self.cancelJob then
+            self:RefreshCancelPromptIfWaiting(self.cancelJob)
+        end
         self:Touch()
     end
 end
@@ -376,13 +562,18 @@ function Manage:CanQuery()
     return true
 end
 
-function Manage:RefreshOwned()
+function Manage:RefreshOwned(silent)
     if scanLocked() then
         return false
     end
+    if not silent then
+        self.ownedResyncToken = (self.ownedResyncToken or 0) + 1
+    end
     local ok, err = self:CanQuery()
     if not ok then
-        self:Notify(err, true)
+        if not silent then
+            self:Notify(err, true)
+        end
         return false
     end
 
@@ -391,7 +582,9 @@ function Manage:RefreshOwned()
     local sent, sendErr = call("QueryOwnedAuctions", { { sortOrder = nameSort, reverseSort = false } })
     if not sent then
         self.lastError = "Owned query failed: " .. tostring(sendErr)
-        self:Notify(self.lastError, true)
+        if not silent then
+            self:Notify(self.lastError, true)
+        end
         return false
     end
 
@@ -400,9 +593,53 @@ function Manage:RefreshOwned()
     self.pendingToken = self.requestSeq
     self.lastError = nil
     self:ArmPendingTimeout("owned", self.pendingToken)
-    self:Notify("Loading owned auctions...")
+    if not silent then
+        self:Notify("Loading owned auctions...")
+    end
     self:Touch()
     return true
+end
+
+function Manage:MarkOptimisticallyCancelled(auctionID)
+    local key = idKey(auctionID)
+    if key == nil then
+        return
+    end
+    self.optimisticCancelled = self.optimisticCancelled or {}
+    self.optimisticCancelled[key] = true
+end
+
+function Manage:IsOptimisticallyCancelled(auctionID)
+    local key = idKey(auctionID)
+    return key ~= nil and self.optimisticCancelled ~= nil and self.optimisticCancelled[key] == true
+end
+
+function Manage:RequestOwnedResync(delay, attempt)
+    if not self.active then
+        return
+    end
+    self.ownedResyncToken = (self.ownedResyncToken or 0) + 1
+    local token = self.ownedResyncToken
+    local tries = attempt or 0
+    C_Timer.After(delay or 1, function()
+        if self.ownedResyncToken ~= token or not self.active then
+            return
+        end
+        local tab = ns.UI and ns.UI.state and ns.UI.state.tab
+        if tab ~= "owned" then
+            return
+        end
+        if scanLocked() then
+            return
+        end
+        if self.pendingKind then
+            if tries < 20 then
+                self:RequestOwnedResync(0.5, tries + 1)
+            end
+            return
+        end
+        self:RefreshOwned(true)
+    end)
 end
 
 function Manage:RefreshBids()
@@ -440,57 +677,82 @@ end
 
 function Manage:BuildOwnedRows()
     local rows = {}
+    local seen = {}
+    local optimistic = self.optimisticCancelled
     local ok, count = call("GetNumOwnedAuctions")
     count = ok and tonumber(count) or 0
     for index = 1, count do
         local infoOk, info = call("GetOwnedAuctionInfo", index)
         if infoOk and type(info) == "table" and info.itemKey then
-            local name, quality, link, icon = itemDetails(info.itemKey.itemID, info.itemLink)
-            local canCancel = false
-            if info.status ~= 1 and info.auctionID then
-                local cancelOk, cancel = call("CanCancelAuction", info.auctionID)
-                canCancel = cancelOk and cancel and true or false
+            local auctionKey = idKey(info.auctionID)
+            if auctionKey ~= nil then
+                seen[auctionKey] = true
             end
-            local cancelCost = nil
-            if canCancel then
-                local costOk, cost = call("GetCancelCost", info.auctionID)
-                cancelCost = costOk and tonumber(cost) or nil
+            local suppressed = auctionKey ~= nil and optimistic and optimistic[auctionKey] == true
+            if not suppressed then
+                local name, quality, link, icon = itemDetails(info.itemKey.itemID, info.itemLink)
+                local status
+                if info.status == 1 then
+                    status = "sold"
+                elseif info.timeLeftSeconds ~= nil and (tonumber(info.timeLeftSeconds) or 0) <= 0 and not info.bidder then
+                    status = "expired"
+                elseif info.bidder and info.bidder ~= "" then
+                    status = "bid"
+                else
+                    status = "active"
+                end
+                rows[#rows + 1] = {
+                    view = "owned",
+                    auctionID = info.auctionID,
+                    index = index,
+                    itemKey = info.itemKey,
+                    itemID = info.itemKey.itemID,
+                    itemLink = link or info.itemLink,
+                    name = name,
+                    quality = quality or 1,
+                    icon = icon,
+                    qty = tonumber(info.quantity) or 1,
+                    kind = itemKind(info.itemKey),
+                    price = tonumber(info.bidAmount) or 0,
+                    bidAmount = tonumber(info.bidAmount) or 0,
+                    buyout = tonumber(info.buyoutAmount) or 0,
+                    time = timeText(info),
+                    timeValue = tonumber(info.timeLeftSeconds) or tonumber(info.timeLeft) or 0,
+                    status = status,
+                    bidder = info.bidder,
+                }
             end
-            local status
-            if info.status == 1 then
-                status = "sold"
-            elseif info.timeLeftSeconds ~= nil and (tonumber(info.timeLeftSeconds) or 0) <= 0 and not info.bidder then
-                status = "expired"
-            elseif info.bidder and info.bidder ~= "" then
-                status = "bid"
-            else
-                status = "active"
+        end
+    end
+    if optimistic then
+        for auctionKey in pairs(optimistic) do
+            if not seen[auctionKey] then
+                optimistic[auctionKey] = nil
             end
-            rows[#rows + 1] = {
-                view = "owned",
-                auctionID = info.auctionID,
-                index = index,
-                itemKey = info.itemKey,
-                itemID = info.itemKey.itemID,
-                itemLink = link or info.itemLink,
-                name = name,
-                quality = quality or 1,
-                icon = icon,
-                qty = tonumber(info.quantity) or 1,
-                kind = itemKind(info.itemKey),
-                price = tonumber(info.bidAmount) or 0,
-                bidAmount = tonumber(info.bidAmount) or 0,
-                buyout = tonumber(info.buyoutAmount) or 0,
-                time = timeText(info),
-                timeValue = tonumber(info.timeLeftSeconds) or tonumber(info.timeLeft) or 0,
-                status = status,
-                bidder = info.bidder,
-                canCancel = canCancel,
-                cancelCost = cancelCost,
-            }
         end
     end
     self.ownedRows = rows
+end
+
+function Manage:EnsureCancelInfo(row)
+    if not row or row.view ~= "owned" or not row.auctionID then
+        return false
+    end
+    if row.cancelInfoLoaded then
+        return row.canCancel == true
+    end
+    row.cancelInfoLoaded = true
+    local canCancel = false
+    if row.status ~= "sold" and row.status ~= "expired" then
+        local cancelOk, cancel = call("CanCancelAuction", row.auctionID)
+        canCancel = cancelOk and cancel and true or false
+        if canCancel then
+            local costOk, cost = call("GetCancelCost", row.auctionID)
+            row.cancelCost = costOk and tonumber(cost) or nil
+        end
+    end
+    row.canCancel = canCancel
+    return canCancel
 end
 
 local function quantityForAuction(auctionID)
@@ -577,6 +839,423 @@ function Manage:BuildBidRows()
     self.bidRows = rows
 end
 
+function Manage:IsCancelJobActive()
+    return self.cancelJob ~= nil and true or false
+end
+
+function Manage:RemoveOwnedRowLocally(auctionID)
+    local key = idKey(auctionID)
+    if key == nil then
+        return false
+    end
+    local rows = self.ownedRows or {}
+    local filtered = {}
+    local changed = false
+    for _, row in ipairs(rows) do
+        if idKey(row.auctionID) == key then
+            changed = true
+        else
+            filtered[#filtered + 1] = row
+        end
+    end
+    if not changed then
+        return false
+    end
+    self.ownedRows = filtered
+    local tab = ns.UI and ns.UI.state and ns.UI.state.tab
+    if self.active and tab == "owned" then
+        self:ApplyOwnedRows(false, tab)
+    else
+        self:Touch()
+    end
+    return true
+end
+
+function Manage:FinishCancelJob(silent)
+    local job = self.cancelJob
+    if job then
+        job.token = (job.token or 0) + 1
+        job.pending = {}
+        job.awaitingConfirm = false
+    end
+    self.cancelJob = nil
+    self.cancelPending = nil
+    self.cancelWaitingForSent = nil
+    self.cancelPin = nil
+    self.cancelTimerToken = (self.cancelTimerToken or 0) + 1
+    if job then
+        if not silent and job.total > 1 then
+            local text
+            if (job.failed or 0) > 0 or (job.skipped or 0) > 0 then
+                text = string.format(
+                    "Cancelled %d of %d auctions (%d failed, %d skipped).",
+                    job.completed or 0,
+                    job.total,
+                    job.failed or 0,
+                    job.skipped or 0
+                )
+            else
+                text = string.format("Cancelled %d of %d auctions.", job.completed or 0, job.total)
+            end
+            self:Notify(text, (job.completed or 0) == 0 and (job.failed or 0) > 0)
+        end
+        if self.active and not silent then
+            self:RequestOwnedResync(1)
+        end
+    end
+    self:Touch()
+end
+
+function Manage:AbortCancelJob(message, isError)
+    local job = self.cancelJob
+    if job then
+        job.token = (job.token or 0) + 1
+        job.pending = {}
+        job.awaitingConfirm = false
+    end
+    self.cancelJob = nil
+    self.cancelPending = nil
+    self.cancelWaitingForSent = nil
+    self.cancelPin = nil
+    self.cancelTimerToken = (self.cancelTimerToken or 0) + 1
+    if message then
+        self:Notify(message, isError)
+    end
+    if self.active then
+        self:RequestOwnedResync(0)
+    end
+    self:Touch()
+    return job ~= nil
+end
+
+function Manage:NextCancelJobRow(job)
+    while (job.index or 1) <= job.total do
+        local row = job.rows[job.index]
+        if
+            row
+            and row.view == "owned"
+            and row.auctionID ~= nil
+            and row.status ~= "sold"
+            and row.status ~= "expired"
+            and self:EnsureCancelInfo(row)
+        then
+            return row
+        end
+        job.skipped = (job.skipped or 0) + 1
+        job.index = (job.index or 1) + 1
+    end
+    return nil
+end
+
+function Manage:PromptNextCancelJob(job)
+    job = job or self.cancelJob
+    if not job or self.cancelJob ~= job then
+        return false
+    end
+    if job.awaitingConfirm then
+        return false
+    end
+    if not self.active or scanLocked() then
+        self:AbortCancelJob(
+            string.format(
+                "Bulk cancel stopped after %d of %d; refreshing owned auctions.",
+                job.completed or 0,
+                job.total
+            ),
+            true
+        )
+        return false
+    end
+    local row = self:NextCancelJobRow(job)
+    if not row then
+        job.awaitingConfirm = false
+        if self:PendingCancelCount(job) > 0 then
+            self:ArmCancelJobTimeout(job)
+            self:Touch()
+        else
+            self:FinishCancelJob()
+        end
+        return false
+    end
+    local ui = ns.UI
+    if
+        not ui
+        or not ui.IsShown
+        or not ui:IsShown()
+        or not ui.state
+        or ui.state.tab ~= "owned"
+        or not ui.ShowNextBulkCancelPrompt
+    then
+        self:AbortCancelJob(
+            string.format(
+                "Bulk cancel stopped after %d of %d; refreshing owned auctions.",
+                job.completed or 0,
+                job.total
+            ),
+            true
+        )
+        return false
+    end
+    job.awaitingConfirm = true
+    job.promptToken = (job.promptToken or 0) + 1
+    local token = job.promptToken
+    local rowID = row.auctionID
+    C_Timer.After(0, function()
+        if self.cancelJob ~= job or job.promptToken ~= token or not job.awaitingConfirm then
+            return
+        end
+        if not self.active or scanLocked() then
+            job.awaitingConfirm = false
+            self:AbortCancelJob(
+                string.format(
+                    "Bulk cancel stopped after %d of %d; refreshing owned auctions.",
+                    job.completed or 0,
+                    job.total
+                ),
+                true
+            )
+            return
+        end
+        if not (ui:IsShown() and ui.state and ui.state.tab == "owned") then
+            job.awaitingConfirm = false
+            self:AbortCancelJob(
+                string.format(
+                    "Bulk cancel stopped after %d of %d; refreshing owned auctions.",
+                    job.completed or 0,
+                    job.total
+                ),
+                true
+            )
+            return
+        end
+        local currentRow = job.rows and job.rows[job.index]
+        if not currentRow or idKey(currentRow.auctionID) ~= idKey(rowID) then
+            return
+        end
+        local ready = self:IsCancelPromptReady(job)
+        local shown = ui:ShowNextBulkCancelPrompt(job, currentRow, token, not ready)
+        if not shown then
+            job.awaitingConfirm = false
+            self:AbortCancelJob(
+                string.format(
+                    "Bulk cancel stopped after %d of %d; refreshing owned auctions.",
+                    job.completed or 0,
+                    job.total
+                ),
+                true
+            )
+        end
+    end)
+    return true
+end
+
+function Manage:SendCurrentCancelJobRow(job)
+    if not job or self.cancelJob ~= job then
+        return false
+    end
+    local row = self:NextCancelJobRow(job)
+    if not row then
+        job.awaitingConfirm = false
+        if self:PendingCancelCount(job) > 0 then
+            self:ArmCancelJobTimeout(job)
+            self:Touch()
+        else
+            self:FinishCancelJob()
+        end
+        return false
+    end
+    local sent, err = call("CancelAuction", row.auctionID)
+    if not sent then
+        job.failed = (job.failed or 0) + 1
+        self.lastError = "Cancel failed: " .. tostring(err)
+        job.index = (job.index or 1) + 1
+        if job.total == 1 then
+            self.cancelJob = nil
+            self.cancelPending = nil
+            self.cancelWaitingForSent = nil
+            self.cancelPin = nil
+            self.cancelTimerToken = (self.cancelTimerToken or 0) + 1
+            self:Notify(self.lastError, true)
+            self:Touch()
+            return false
+        end
+        self:Notify(self.lastError, true)
+        if job.index <= job.total then
+            self:PromptNextCancelJob(job)
+        elseif self:PendingCancelCount(job) > 0 then
+            self:ArmCancelJobTimeout(job)
+            self:Touch()
+        else
+            self:FinishCancelJob()
+        end
+        return false
+    end
+    local key = idKey(row.auctionID)
+    if job.pending[key] == nil then
+        job.pending[key] = row
+        job.pendingOrder[#job.pendingOrder + 1] = key
+        job.sentCount = (job.sentCount or 0) + 1
+    end
+    job.index = (job.index or 1) + 1
+    job.awaitingConfirm = false
+    self.cancelPending = key
+    self.lastError = nil
+    if job.total > 1 then
+        self:Notify(string.format("Cancelling %d of %d...", job.index - 1, job.total))
+    else
+        self:Notify("Cancelling auction...")
+    end
+    if job.index <= job.total then
+        -- Prompt for the next listing immediately; do not wait for the server
+        -- confirmation event to drive the UI forward.
+        self:PromptNextCancelJob(job)
+    end
+    self:ArmCancelJobTimeout(job)
+    self:Touch()
+    return true
+end
+
+function Manage:ContinueCancelJob(job, token, auctionID)
+    job = job or self.cancelJob
+    if not job or self.cancelJob ~= job or not job.awaitingConfirm then
+        return false
+    end
+    if token ~= nil and token ~= job.promptToken then
+        return false
+    end
+    local row = job.rows and job.rows[job.index]
+    if not row then
+        return false
+    end
+    if auctionID ~= nil and idKey(row.auctionID) ~= idKey(auctionID) then
+        return false
+    end
+    if not self:IsCancelPromptReady(job) then
+        self:Notify("Waiting for previous cancel; try again in a moment.")
+        self:RefreshCancelPromptIfWaiting(job)
+        return false
+    end
+    if not self.active or scanLocked() then
+        self:AbortCancelJob(
+            string.format(
+                "Bulk cancel stopped after %d of %d; refreshing owned auctions.",
+                job.completed or 0,
+                job.total
+            ),
+            true
+        )
+        return false
+    end
+    local tab = ns.UI and ns.UI.state and ns.UI.state.tab
+    if tab ~= "owned" then
+        self:AbortCancelJob(
+            string.format(
+                "Bulk cancel stopped after %d of %d; refreshing owned auctions.",
+                job.completed or 0,
+                job.total
+            ),
+            true
+        )
+        return false
+    end
+    job.awaitingConfirm = false
+    job.promptToken = (job.promptToken or 0) + 1
+    return self:SendCurrentCancelJobRow(job)
+end
+
+function Manage:StopCancelJob(job, token)
+    job = job or self.cancelJob
+    if not job or self.cancelJob ~= job then
+        return false
+    end
+    if token ~= nil and token ~= job.promptToken then
+        return false
+    end
+    job.promptToken = (job.promptToken or 0) + 1
+    local unsent = 0
+    for index = job.index or 1, job.total or 0 do
+        if job.rows[index] then
+            unsent = unsent + 1
+        end
+    end
+    job.skipped = (job.skipped or 0) + unsent
+    job.index = (job.total or 0) + 1
+    job.awaitingConfirm = false
+    if self:PendingCancelCount(job) > 0 then
+        self:Notify(
+            string.format("Stopped sending; waiting for %d in-flight cancel(s)...", self:PendingCancelCount(job))
+        )
+        self:ArmCancelJobTimeout(job)
+        self:Touch()
+        return true
+    end
+    local text
+    if job.total > 1 then
+        text = string.format("Cancelled %d of %d auctions; stopped.", job.completed or 0, job.total)
+    else
+        text = "Cancel cancelled."
+    end
+    return self:AbortCancelJob(text, false)
+end
+
+function Manage:StartCancelJob(rows)
+    if scanLocked() then
+        return false
+    end
+    if not self.active then
+        self:Notify("Open the auction house first.", true)
+        return false
+    end
+    if self.cancelJob or self.cancelPending then
+        self:Notify("A cancellation is already pending.", true)
+        return false
+    end
+    local queue = {}
+    local skipped = 0
+    for _, row in ipairs(rows or {}) do
+        if row and row.view == "owned" and row.auctionID ~= nil and row.status ~= "sold" and row.status ~= "expired" then
+            queue[#queue + 1] = row
+        else
+            skipped = skipped + 1
+        end
+    end
+    if #queue == 0 then
+        self:Notify("No selected auctions can be cancelled right now.", true)
+        return false
+    end
+    local first = queue[1]
+    local pinTime
+    if type(GetTime) == "function" then
+        pinTime = GetTime()
+    end
+    local pinCursor
+    if ns.UI and ns.UI.state then
+        pinCursor = ns.UI.state.cursor
+    end
+    self.cancelPin = {
+        auctionID = first.auctionID,
+        cursor = pinCursor,
+        time = pinTime,
+    }
+    local job = {
+        rows = queue,
+        total = #queue,
+        index = 1,
+        completed = 0,
+        failed = 0,
+        skipped = skipped,
+        pending = {},
+        pendingOrder = {},
+        sentCount = 0,
+        awaitingConfirm = false,
+        promptToken = 0,
+        token = 0,
+    }
+    self.cancelJob = job
+    self.lastError = nil
+    return self:SendCurrentCancelJobRow(job)
+end
+
 function Manage:CancelOwned(row)
     if scanLocked() then
         return false
@@ -585,7 +1264,7 @@ function Manage:CancelOwned(row)
         self:Notify("Open the auction house first.", true)
         return false
     end
-    if self.cancelPending then
+    if self.cancelJob or self.cancelPending then
         self:Notify("A cancellation is already pending.", true)
         return false
     end
@@ -601,41 +1280,11 @@ function Manage:CancelOwned(row)
         self:Notify("That auction expired; collect it at the mailbox.", true)
         return false
     end
-    if not row.canCancel then
+    if not self:EnsureCancelInfo(row) then
         self:Notify("That auction cannot be cancelled right now.", true)
         return false
     end
-
-    local sent, err = call("CancelAuction", row.auctionID)
-    if not sent then
-        self:Notify("Cancel failed: " .. tostring(err), true)
-        return false
-    end
-
-    self.cancelPending = row.auctionID
-    local pinTime
-    if type(GetTime) == "function" then
-        pinTime = GetTime()
-    end
-    local pinCursor
-    if ns.UI and ns.UI.state then
-        pinCursor = ns.UI.state.cursor
-    end
-    self.cancelPin = {
-        auctionID = row.auctionID,
-        cursor = pinCursor,
-        time = pinTime,
-    }
-    self.lastError = nil
-    self:Notify("Cancelling auction...")
-    if ns.Throttle and ns.Throttle:IsQueued() then
-        self.cancelWaitingForSent = row
-    else
-        self.cancelWaitingForSent = nil
-        self:ArmCancelFallback(row)
-    end
-    self:Touch()
-    return true
+    return self:StartCancelJob({ row })
 end
 
 function Manage:RaiseBid(row, amount)
@@ -701,55 +1350,81 @@ function Manage:ScheduleCurrentRefresh()
     end)
 end
 
+function Manage:ApplyOwnedRows(wasPending, tab)
+    self.lastError = nil
+    if wasPending then
+        self:Notify(string.format("%d owned auctions.", #self.ownedRows))
+    end
+    if wasPending or tab == "owned" then
+        local clearPin = false
+        local pin = self.cancelPin
+        if pin then
+            local pinnedID = tonumber(pin.auctionID)
+            local stillOwned = false
+            if pinnedID then
+                for _, ownedRow in ipairs(self.ownedRows) do
+                    if tonumber(ownedRow.auctionID) == pinnedID then
+                        stillOwned = true
+                        break
+                    end
+                end
+            end
+            if not stillOwned then
+                clearPin = true
+            end
+        end
+        -- Owned updates happen autonomously (server pushes and cancel
+        -- reconciliation); never jump the cursor back to the first row.
+        self:Changed("owned", false)
+        if clearPin then
+            self.cancelPin = nil
+        end
+    end
+    self:Touch()
+end
+
+function Manage:ScheduleOwnedRebuild()
+    if not self.active then
+        return
+    end
+    local tab = ns.UI and ns.UI.state and ns.UI.state.tab
+    if self.pendingKind ~= "owned" and tab ~= "owned" then
+        return
+    end
+    if self.ownedRebuildPending then
+        return
+    end
+    self.ownedRebuildPending = true
+    self.ownedRebuildToken = (self.ownedRebuildToken or 0) + 1
+    local token = self.ownedRebuildToken
+    C_Timer.After(0, function()
+        if self.ownedRebuildToken ~= token then
+            return
+        end
+        self.ownedRebuildPending = nil
+        if not self.active then
+            return
+        end
+        local currentTab = ns.UI and ns.UI.state and ns.UI.state.tab
+        local wasPending = self.pendingKind == "owned"
+        if wasPending then
+            self:ClearPending()
+        end
+        if currentTab ~= "owned" then
+            self:Touch()
+            return
+        end
+        self:BuildOwnedRows()
+        self:ApplyOwnedRows(wasPending, currentTab)
+    end)
+end
+
 function Manage:OnEvent(event, ...)
     if event == "OWNED_AUCTIONS_UPDATED" then
         if not self.active then
             return
         end
-        local wasPending = self.pendingKind == "owned"
-        if wasPending then
-            self:ClearPending()
-        end
-        self:BuildOwnedRows()
-        self.lastError = nil
-        if wasPending then
-            self:Notify(string.format("%d owned auctions.", #self.ownedRows))
-        end
-        if wasPending or (ns.UI and ns.UI.state and ns.UI.state.tab == "owned") then
-            local reset = true
-            local clearPin = false
-            local pin = self.cancelPin
-            if pin then
-                local now
-                if type(GetTime) == "function" then
-                    now = GetTime()
-                end
-                if pin.time ~= nil and now ~= nil and (now - pin.time) > 20 then
-                    self.cancelPin = nil
-                    pin = nil
-                else
-                    reset = false
-                    local pinnedID = tonumber(pin.auctionID)
-                    local stillOwned = false
-                    if pinnedID then
-                        for _, ownedRow in ipairs(self.ownedRows) do
-                            if tonumber(ownedRow.auctionID) == pinnedID then
-                                stillOwned = true
-                                break
-                            end
-                        end
-                    end
-                    if not stillOwned then
-                        clearPin = true
-                    end
-                end
-            end
-            self:Changed("owned", reset)
-            if clearPin then
-                self.cancelPin = nil
-            end
-        end
-        self:Touch()
+        self:ScheduleOwnedRebuild()
         return
     end
 
@@ -778,15 +1453,49 @@ function Manage:OnEvent(event, ...)
 
     if event == "AUCTION_CANCELED" then
         local auctionID = ...
-        if self.cancelPending and tonumber(auctionID) == self.cancelPending then
+        local key = idKey(auctionID)
+        local job = self.cancelJob
+        if job and job.pending and next(job.pending) ~= nil then
+            local confirmedKey, confirmedRow = self:TakePendingCancel(job, key)
+            if confirmedKey ~= nil then
+                self.cancelTimerToken = (self.cancelTimerToken or 0) + 1
+                job.completed = (job.completed or 0) + 1
+                local optimisticID = (confirmedRow and confirmedRow.auctionID) or confirmedKey
+                if self.active then
+                    self:MarkOptimisticallyCancelled(optimisticID)
+                    self:RemoveOwnedRowLocally(optimisticID)
+                end
+                local pendingCount = self:PendingCancelCount(job)
+                if pendingCount == 0 and not job.awaitingConfirm and job.index > job.total then
+                    if job.total == 1 then
+                        self:Notify("Auction cancelled.")
+                    end
+                    self:FinishCancelJob()
+                else
+                    if job.total > 1 then
+                        self:Notify(string.format("Cancelled %d of %d...", job.completed, job.total))
+                    end
+                    if job.awaitingConfirm then
+                        self:RefreshCancelPromptIfWaiting(job)
+                    elseif job.index <= job.total then
+                        self:PromptNextCancelJob(job)
+                    else
+                        self:ArmCancelJobTimeout(job)
+                    end
+                    self:Touch()
+                end
+                return
+            end
+        end
+
+        if self.cancelPending and idKey(self.cancelPending) == key then
             self.cancelPending = nil
             self:Notify("Auction cancelled.")
         end
         if self.active then
-            self:BuildOwnedRows()
-            if ns.UI and ns.UI.state and ns.UI.state.tab == "owned" then
-                self:Changed("owned", false)
-            end
+            self:MarkOptimisticallyCancelled(auctionID)
+            self:ScheduleOwnedRebuild()
+            self:RequestOwnedResync(1)
         end
         self:Touch()
         return
@@ -798,23 +1507,48 @@ function Manage:OnEvent(event, ...)
     end
 
     if event == "GET_ITEM_INFO_RECEIVED" then
-        if not self.active or self.metaRefresh then
+        if not self.active then
+            return
+        end
+        local itemID = ...
+        if type(itemID) == "number" then
+            self.metaRefreshIDs = self.metaRefreshIDs or {}
+            self.metaRefreshIDs[itemID] = true
+        end
+        if self.metaRefresh then
             return
         end
         self.metaRefresh = true
         C_Timer.After(0, function()
             self.metaRefresh = nil
+            local ids = self.metaRefreshIDs
+            self.metaRefreshIDs = nil
             if not self.active then
                 return
             end
             local tab = ns.UI and ns.UI.state and ns.UI.state.tab
-            if #self.ownedRows > 0 then
+            local function matches(rows)
+                if not ids or next(ids) == nil then
+                    return true
+                end
+                for _, row in ipairs(rows) do
+                    if row.itemID and ids[tonumber(row.itemID)] then
+                        return true
+                    end
+                end
+                return false
+            end
+            if
+                #self.ownedRows > 0
+                and (self.pendingKind == "owned" or tab == "owned")
+                and matches(self.ownedRows)
+            then
                 self:BuildOwnedRows()
                 if tab == "owned" then
                     self:Changed("owned", false)
                 end
             end
-            if #self.bidRows > 0 then
+            if #self.bidRows > 0 and (self.pendingKind == "bids" or tab == "bids") and matches(self.bidRows) then
                 self:BuildBidRows()
                 if tab == "bids" then
                     self:Changed("bids", false)
@@ -829,11 +1563,35 @@ function Manage:OnEvent(event, ...)
         if not message or message == "" then
             return
         end
+        if self.cancelJob then
+            local job = self.cancelJob
+            local failedKey = self:TakePendingCancel(job, nil)
+            if failedKey ~= nil then
+                job.failed = (job.failed or 0) + 1
+            end
+            self.lastError = message
+            self:Notify(message, true)
+            if job.awaitingConfirm then
+                self:RefreshCancelPromptIfWaiting(job)
+                self:Touch()
+                return
+            end
+            if self:PendingCancelCount(job) > 0 then
+                self:ArmCancelJobTimeout(job)
+            elseif job.index <= job.total then
+                self:PromptNextCancelJob(job)
+            else
+                self:FinishCancelJob()
+            end
+            self:Touch()
+            return
+        end
         if self.cancelPending or self.bidPending or self.pendingKind then
             self.lastError = message
             self:Notify(message, true)
             if self.cancelPending then
                 self.cancelPending = nil
+                self.cancelPin = nil
             end
             if self.bidPending then
                 self.bidPending = nil
@@ -848,12 +1606,23 @@ function Manage:OnEvent(event, ...)
 end
 
 function Manage:GetStatusLines()
+    local cancelJob = "none"
+    if self.cancelJob then
+        cancelJob = string.format(
+            "%d/%d pending=%d%s",
+            self.cancelJob.completed or 0,
+            self.cancelJob.total or 0,
+            self:PendingCancelCount(self.cancelJob),
+            self.cancelJob.awaitingConfirm and " prompt" or ""
+        )
+    end
     return {
         "active=" .. tostring(self.active),
         "owned=" .. tostring(#self.ownedRows),
         "bids=" .. tostring(#self.bidRows),
         "pending=" .. tostring(self.pendingKind or "none"),
         "cancelPending=" .. tostring(self.cancelPending or "none"),
+        "cancelJob=" .. cancelJob,
         "bidPending=" .. tostring(self.bidPending or "none"),
         "lastError=" .. tostring(self.lastError or "none"),
     }

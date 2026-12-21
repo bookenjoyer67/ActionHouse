@@ -6,6 +6,7 @@ ns.UI = ns.UI or {}
 ns.UI.Confirm = Confirm
 
 local COLORS = ns.Theme:Current()
+local DEFAULT_HINT = "|cff7cfc00y|r confirm    |cffff6060n / Esc|r cancel"
 
 function Confirm:New(parent)
     local self = setmetatable({}, Confirm)
@@ -42,7 +43,7 @@ function Confirm:New(parent)
 
     self.hint = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.hint:SetPoint("BOTTOMLEFT", 16, 14)
-    self.hint:SetText("|cff7cfc00y|r confirm    |cffff6060n / Esc|r cancel")
+    self.hint:SetText(DEFAULT_HINT)
     self.hint:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
     self:Layout()
     return self
@@ -87,12 +88,24 @@ function Confirm:IsShown()
     return self.frame and self.frame:IsShown()
 end
 
+function Confirm:SetHint(text)
+    if self.hint then
+        self.hint:SetText(text or DEFAULT_HINT)
+    end
+end
+
+function Confirm:ResetHint()
+    self:SetHint(DEFAULT_HINT)
+end
+
 function Confirm:Open(text, onYes, onNo, returnMode, meta)
     self.onYes = onYes
     self.onNo = onNo
     self.returnMode = returnMode or "NORMAL"
     self.meta = type(meta) == "table" and meta or nil
+    self.openedAt = type(GetTime) == "function" and GetTime() or 0
     self:Layout()
+    self:ResetHint()
     self.text:SetText(text or "")
     self.frame:Show()
     if ns.UI then
@@ -119,9 +132,25 @@ function Confirm:Close()
 end
 
 function Confirm:Resolve(accepted)
+    if self.resolving then
+        return
+    end
+    if not self.frame or not self.frame:IsShown() then
+        return
+    end
+    local meta = self.meta or {}
+    if accepted and type(meta.canResolve) == "function" then
+        local ok, allowed = pcall(meta.canResolve)
+        if not ok or not allowed then
+            if type(meta.onBlocked) == "function" then
+                pcall(meta.onBlocked)
+            end
+            return
+        end
+    end
+    self.resolving = true
     local callback = accepted and self.onYes or self.onNo
     local returnMode = self.returnMode or "NORMAL"
-    local meta = self.meta or {}
     self.frame:Hide()
     self.onYes = nil
     self.onNo = nil
@@ -146,10 +175,21 @@ function Confirm:Resolve(accepted)
     if ns.UI then
         ns.UI:FocusKeys()
     end
+    self.resolving = false
 end
 
-function Confirm:Key(token)
+function Confirm:Key(token, isRepeat)
+    if isRepeat then
+        return true
+    end
     if token == "y" or token == "Y" then
+        local meta = self.meta
+        if meta and meta.cooldown and type(GetTime) == "function" then
+            local now = GetTime()
+            if self.openedAt and (now - self.openedAt) < meta.cooldown then
+                return true
+            end
+        end
         self:Resolve(true)
     elseif token == "n" or token == "N" or token == "Esc" then
         self:Resolve(false)

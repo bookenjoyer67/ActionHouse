@@ -237,20 +237,29 @@ end
 _G.GameTooltip = gameTooltip
 
 local pendingTimers = {}
-local function flushTimers()
+local function flushTimers(maxDelay)
+    maxDelay = maxDelay or math.huge
     local timers = pendingTimers
     pendingTimers = {}
-    for _, callback in ipairs(timers) do
-        callback()
+    local keep = {}
+    for _, timer in ipairs(timers) do
+        if timer.delay <= maxDelay then
+            timer.callback()
+        else
+            keep[#keep + 1] = timer
+        end
+    end
+    for _, timer in ipairs(keep) do
+        pendingTimers[#pendingTimers + 1] = timer
     end
 end
 
 C_Timer = {
-    After = function(_, callback)
-        pendingTimers[#pendingTimers + 1] = callback
+    After = function(delay, callback)
+        pendingTimers[#pendingTimers + 1] = { delay = tonumber(delay) or 0, callback = callback }
     end,
-    NewTimer = function(_, callback)
-        pendingTimers[#pendingTimers + 1] = callback
+    NewTimer = function(delay, callback)
+        pendingTimers[#pendingTimers + 1] = { delay = tonumber(delay) or 0, callback = callback }
         return { Cancel = function() end }
     end,
 }
@@ -633,12 +642,15 @@ C_AuctionHouse = {
         return #ownedResults
     end,
     GetOwnedAuctionInfo = function(index)
+        calls.ownedInfoCalls = (calls.ownedInfoCalls or 0) + 1
         return ownedResults[index]
     end,
     CanCancelAuction = function()
+        calls.canCancelCalls = (calls.canCancelCalls or 0) + 1
         return true
     end,
     GetCancelCost = function()
+        calls.cancelCostCalls = (calls.cancelCostCalls or 0) + 1
         return 500
     end,
     CancelAuction = function(auctionID)
@@ -1513,15 +1525,42 @@ check(
     ns.UI.confirm.text and ns.UI.confirm.text:GetText()
 )
 ns.UI.confirm:Resolve(true)
+flushTimers(0)
 check(
-    "own-only selection starts first cancellation",
-    calls.cancelAuctions ~= nil and #calls.cancelAuctions == 1 and calls.cancelAuctions[1] == 101,
+    "own-only selection sends first cancellation",
+    calls.cancelAuctions ~= nil
+        and #calls.cancelAuctions == 1
+        and calls.cancelAuctions[1] == 101
+        and ns.Auction.ownCancel ~= nil,
     calls.cancelAuctions and #calls.cancelAuctions
+)
+ns.UI.confirm:Resolve(true)
+check(
+    "own-lot fast confirm is blocked while cancel pending",
+    calls.cancelAuctions ~= nil
+        and #calls.cancelAuctions == 1
+        and ns.UI.confirm:IsShown()
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("Waiting for previous cancel", 1, true) ~= nil,
+    ns.UI.messageText
 )
 ns.Auction:OnEvent("AUCTION_CANCELED", 101)
 check(
-    "own-only selection queues next cancellation",
-    calls.cancelAuctions ~= nil and #calls.cancelAuctions == 2 and calls.cancelAuctions[2] == 102,
+    "own-only selection prompts before next cancellation",
+    calls.cancelAuctions ~= nil
+        and #calls.cancelAuctions == 1
+        and ns.UI.confirm:IsShown()
+        and ns.Auction.ownCancel ~= nil
+        and calls.startPurchase == nil,
+    calls.cancelAuctions and #calls.cancelAuctions
+)
+ns.UI.confirm:Resolve(true)
+check(
+    "own-only selection sends second cancellation from prompt",
+    calls.cancelAuctions ~= nil
+        and #calls.cancelAuctions == 2
+        and calls.cancelAuctions[2] == 102
+        and ns.Auction.ownCancel ~= nil,
     calls.cancelAuctions and #calls.cancelAuctions
 )
 ns.Auction:OnEvent("AUCTION_CANCELED", 102)
@@ -1664,7 +1703,7 @@ check("enter posts without confirmation", not ns.UI.confirm:IsShown() and calls.
 check("commodity post sent", calls.postCommodity ~= nil)
 check(
     "commodity post duration",
-    calls.postCommodity and calls.postCommodity.duration == 2,
+    calls.postCommodity and calls.postCommodity.duration == 3,
     calls.postCommodity and calls.postCommodity.duration
 )
 check(
@@ -1729,7 +1768,7 @@ check(
     calls.cachePendingPost and calls.postItem and calls.cachePendingPost.buyout == calls.postItem.buyout,
     calls.cachePendingPost and calls.cachePendingPost.buyout
 )
-check("item post duration", calls.postItem and calls.postItem.duration == 2, calls.postItem and calls.postItem.duration)
+check("item post duration", calls.postItem and calls.postItem.duration == 3, calls.postItem and calls.postItem.duration)
 check("item post buyout", calls.postItem and calls.postItem.buyout == 300000, calls.postItem and calls.postItem.buyout)
 check("item sell form waiting on client", ns.UI.sellForm:IsShown())
 check(
@@ -1928,7 +1967,7 @@ check(
     "batch post passes total quantity",
     calls.postCommodities
         and calls.postCommodities[1].quantity == 47
-        and calls.postCommodities[1].duration == 2
+        and calls.postCommodities[1].duration == 3
         and calls.postCommodities[1].unitPrice == 1200
         and calls.postCommodities[1].location.slot == 1,
     calls.postCommodities and calls.postCommodities[1].quantity
@@ -2211,6 +2250,7 @@ ns.UI.state:SetSearch("")
 ns.UI:SetTab("owned")
 check("owned query sent", calls.queryOwned ~= nil)
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+flushTimers()
 check("owned rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 local activeOwned
 for index, row in ipairs(ns.UI.state.rows) do
@@ -2242,6 +2282,7 @@ check(
     tostring(ns.UI.messageText)
 )
 ns.Manage:OnEvent("BIDS_UPDATED")
+flushTimers()
 check("bid rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 local outbidIndex
 for index, row in ipairs(ns.UI.state.rows) do
@@ -2289,6 +2330,24 @@ ns.Auction:OnEvent(
     "ITEM_SEARCH_RESULTS_UPDATED",
     { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
 )
+local detailTimeRow = ns.Auction:GetRows()[1]
+itemResults[1].timeLeftSeconds = 9000
+ns.Auction:BuildRows()
+check(
+    "item result prefers exact remaining seconds",
+    detailTimeRow and ns.Auction:GetRows()[1] and ns.Auction:GetRows()[1].time == "2h",
+    ns.Auction:GetRows()[1] and ns.Auction:GetRows()[1].time
+)
+itemResults[1].timeLeftSeconds = nil
+_G.AUCTION_TIME_LEFT3 = "Long"
+ns.Auction:BuildRows()
+check(
+    "item result band maps to 1-based global string",
+    ns.Auction:GetRows()[1] and ns.Auction:GetRows()[1].time == "Long",
+    ns.Auction:GetRows()[1] and ns.Auction:GetRows()[1].time
+)
+_G.AUCTION_TIME_LEFT3 = nil
+ns.Auction:BuildRows()
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 local buyShiftRow = ns.UI.state:GetSelected()
@@ -2318,6 +2377,7 @@ ns.UI:UpdateShiftComparison()
 check("shift buy unlinked no tooltip", gameTooltip.__shown == false and ns.UI.shiftTooltipRow == nil)
 shiftDown = false
 
+ns.Manage.optimisticCancelled = {}
 ownedResults[3] = {
     auctionID = 303,
     itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
@@ -2329,6 +2389,7 @@ ownedResults[3] = {
 }
 ns.UI:SetTab("owned")
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+flushTimers()
 check("shift owned rows", ns.UI.state:GetRowCount() == 3, ns.UI.state:GetRowCount())
 
 ns.UI.state:SetCursor(1)
@@ -2378,10 +2439,26 @@ for index, info in ipairs(ownedResults) do
     end
 end
 ns.Manage:OnEvent("AUCTION_CANCELED", cancelRow.auctionID)
+flushTimers()
 check("cancel drops row", ns.UI.state:GetRowCount() == rowsBeforeCancel - 1, ns.UI.state:GetRowCount())
 check("cancel keeps cursor", ns.UI.state.cursor == cursorBeforeCancel, ns.UI.state.cursor)
 
+calls.ownedInfoCalls = 0
+calls.canCancelCalls = 0
+calls.cancelCostCalls = 0
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+ns.Manage:OnEvent("AUCTION_CANCELED", 302)
+flushTimers()
+check(
+    "cancel events coalesce into one owned rebuild",
+    calls.ownedInfoCalls == #ownedResults,
+    tostring(calls.ownedInfoCalls) .. "/" .. tostring(#ownedResults)
+)
+check(
+    "cancel eligibility is lazy per selected row",
+    calls.canCancelCalls <= 1 and calls.cancelCostCalls <= 1,
+    tostring(calls.canCancelCalls) .. "/" .. tostring(calls.cancelCostCalls)
+)
 check("previous cancel pin cleared", ns.Manage.cancelPin == nil, ns.Manage.cancelPin and ns.Manage.cancelPin.auctionID)
 
 ownedResults = {
@@ -2421,6 +2498,7 @@ ownedResults = {
 }
 ns.UI:SetTab("owned")
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+flushTimers()
 check("pin fixture rows", ns.UI.state:GetRowCount() == 3, ns.UI.state:GetRowCount())
 ns.UI.state:SetCursor(2)
 ns.UI:Refresh()
@@ -2435,6 +2513,7 @@ check(
 )
 
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+flushTimers(0)
 check("pin keeps cursor while auction present", ns.UI.state.cursor == pinCursor, ns.UI.state.cursor)
 check(
     "pin survives refresh while auction present",
@@ -2449,6 +2528,7 @@ for index, info in ipairs(ownedResults) do
     end
 end
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+flushTimers(0)
 check("pin keeps cursor on settling refresh", ns.UI.state.cursor == pinCursor, ns.UI.state.cursor)
 check(
     "pin cleared once auction gone",
@@ -2457,9 +2537,11 @@ check(
 )
 
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
-check("ordinary refresh resets after pin cleared", ns.UI.state.cursor == 1, ns.UI.state.cursor)
+flushTimers(0)
+check("ordinary refresh preserves cursor after pin cleared", ns.UI.state.cursor == pinCursor, ns.UI.state.cursor)
 
 ns.Manage:OnEvent("AUCTION_CANCELED", 502)
+flushTimers()
 ns.UI.state:SetCursor(2)
 ns.UI:Refresh()
 local expiryCancelRow = ns.UI.state:GetSelected()
@@ -2470,11 +2552,19 @@ check(
 )
 check("expiry cancel accepted", ns.Manage:CancelOwned(expiryCancelRow) == true)
 advanceTime(21)
+for index, info in ipairs(ownedResults) do
+    if info.auctionID == 501 then
+        table.remove(ownedResults, index)
+        break
+    end
+end
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
-check("expired pin resets cursor", ns.UI.state.cursor == 1, ns.UI.state.cursor)
-check("expired pin cleared", ns.Manage.cancelPin == nil, ns.Manage.cancelPin and ns.Manage.cancelPin.auctionID)
+flushTimers()
+check("long delayed cancel keeps cursor after row removed", ns.UI.state.cursor == 1, ns.UI.state.cursor)
+check("long delayed pin clears once auction gone", ns.Manage.cancelPin == nil, ns.Manage.cancelPin and ns.Manage.cancelPin.auctionID)
 
 ns.Manage:OnEvent("AUCTION_CANCELED", 501)
+flushTimers()
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 local tabCancelRow = ns.UI.state:GetSelected()
@@ -2487,6 +2577,23 @@ check(
 )
 ns.UI:SetTab("buy")
 check("tab switch clears pin", ns.Manage.cancelPin == nil, ns.Manage.cancelPin and ns.Manage.cancelPin.auctionID)
+
+calls.ownedInfoCalls = 0
+ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+ns.Manage:OnEvent("AUCTION_CANCELED", 503)
+flushTimers()
+check("owned events do not rebuild while on buy tab", calls.ownedInfoCalls == 0, calls.ownedInfoCalls)
+
+local originalSetColumns = ns.UI.List.SetColumns
+local setColumnsCalls = 0
+ns.UI.List.SetColumns = function(list, spec)
+    setColumnsCalls = setColumnsCalls + 1
+    return originalSetColumns(list, spec)
+end
+ns.UI:Refresh()
+ns.UI:Refresh()
+ns.UI.List.SetColumns = originalSetColumns
+check("refresh reuses unchanged list columns", setColumnsCalls == 0, setColumnsCalls)
 
 local themeNames = table.concat(ns.Theme:GetNames(), ",")
 check(
@@ -3269,23 +3376,23 @@ check(
 check("update ignores wrong prefix", ns.UpdateCheck:ReceiveAddonMessage("OTHER", "AHV1|9.9.9", "GUILD", "Bad") == false)
 check(
     "update shows newer version notice",
-    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.5", "GUILD", "Helper-Realm") == true
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.6", "GUILD", "Helper-Realm") == true
 )
 check(
     "update notice mentions CurseForge and sender",
     #updateMessages == updatesBefore + 1
-        and updateMessages[#updateMessages]:find("0.9.5", 1, true) ~= nil
+        and updateMessages[#updateMessages]:find("0.9.6", 1, true) ~= nil
         and updateMessages[#updateMessages]:find("CurseForge", 1, true) ~= nil
         and updateMessages[#updateMessages]:find("Helper-Realm", 1, true) ~= nil,
     updateMessages[#updateMessages]
 )
 check(
     "update notice not repeated for same version",
-    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.5", "GUILD", "Helper") == false
+    ns.UpdateCheck:ReceiveAddonMessage("AHVERSION", "AHV1|0.9.6", "GUILD", "Helper") == false
 )
 check(
     "update status shows seen version",
-    ns.UpdateCheck:Status():find("0.9.5", 1, true) ~= nil,
+    ns.UpdateCheck:Status():find("0.9.6", 1, true) ~= nil,
     ns.UpdateCheck:Status()
 )
 
@@ -3928,6 +4035,7 @@ do
         bidItem and (bidItem.texts[4]:GetText() .. "/" .. bidItem.texts[5]:GetText())
     )
 
+    ns.Manage.optimisticCancelled = {}
     ns.Manage:BuildOwnedRows()
     local ownedRows = ns.Manage:GetOwnedRows()
     local ownedCommodityKind = false
@@ -4458,7 +4566,12 @@ do
         form and ns.Sell:GetField(form, "quantity").value == 5,
         form and ns.Sell:GetField(form, "quantity").value
     )
-    check("post command duration", form and ns.Sell:GetField(form, "duration").value == 2)
+    check("post command duration", form and ns.Sell:GetField(form, "duration").value == 3)
+    check(
+        "forever duration label 24h",
+        form and ns.Sell:FieldDisplay(ns.Sell:GetField(form, "duration")) == "24h",
+        form and ns.Sell:FieldDisplay(ns.Sell:GetField(form, "duration"))
+    )
     check("post command did not submit", calls.postItem == nil)
     ns.Sell:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
     check(
@@ -4478,6 +4591,66 @@ do
     check("successful ruled post remembered", ns.Actions:GetLast() and ns.Actions:GetLast().kind == "post")
     ns.UI:HideSellForm()
     check("post form closed after test", ns.Sell:GetForm() == nil)
+
+    -- A ruled post without an explicit duration remembers the duration actually used.
+    ns.Actions:ClearRules()
+    ns.charDB.sellDuration = 3
+    ns.Commands:Run('post 5 "Copper Ore" under 1c')
+    form = ns.Sell:GetForm()
+    check(
+        "post command uses saved 24h default",
+        form and ns.Sell:GetField(form, "duration").value == 3,
+        form and ns.Sell:GetField(form, "duration").value
+    )
+    ns.Sell:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    check("ruled post without duration submits", ns.Sell:PostForm(form, true) == true)
+    ns.Sell:HandlePostSuccess()
+    rule = ns.Actions:GetRule(2770)
+    check("rule remembers actual form duration", rule and rule.duration == 3, rule and rule.duration)
+    ns.UI:HideSellForm()
+    ns.charDB.sellDuration = nil
+
+    check(
+        "forever duration labels and indices",
+        ns.Sell:DurationLabel(1) == "2h"
+            and ns.Sell:DurationLabel(2) == "8h"
+            and ns.Sell:DurationLabel(3) == "24h"
+            and ns.Sell:DurationIndexFromHours(2) == 1
+            and ns.Sell:DurationIndexFromHours(8) == 2
+            and ns.Sell:DurationIndexFromHours(24) == 3
+            and ns.Sell:DurationIndexFromHours(12) == nil
+            and ns.Sell:DurationIndexFromHours(48) == nil
+    )
+    check(
+        "forever duration normalization",
+        ns.Sell:NormalizeDuration(2) == 2
+            and ns.Sell:NormalizeDuration(8) == 2
+            and ns.Sell:NormalizeDuration(24) == 3
+            and ns.Sell:NormalizeDuration(7) == 3
+    )
+    check("invalid duration displays normalized label", ns.Sell:DurationLabel(7) == "24h", ns.Sell:DurationLabel(7))
+    ns.Commands:Run('post 5 "Copper Ore" under 1c 2h')
+    form = ns.Sell:GetForm()
+    check(
+        "post command maps 2h to index 1",
+        form and ns.Sell:GetField(form, "duration").value == 1,
+        form and ns.Sell:GetField(form, "duration").value
+    )
+    check("duration text parser maps forever hours", form and ns.Sell:SetFieldFromText(form, "duration", "8h") == true)
+    check(
+        "sell field parser maps 8h to index 2",
+        form and ns.Sell:GetField(form, "duration").value == 2,
+        form and ns.Sell:GetField(form, "duration").value
+    )
+    ns.UI:HideSellForm()
+    ns.Commands:Run('post 5 "Copper Ore" under 1c 8h')
+    form = ns.Sell:GetForm()
+    check(
+        "post command maps 8h to index 2",
+        form and ns.Sell:GetField(form, "duration").value == 2,
+        form and ns.Sell:GetField(form, "duration").value
+    )
+    ns.UI:HideSellForm()
 
     -- Dot repeats the relative posting rule on the current Sell row.
     ns.UI:SetTab("sell")
@@ -4505,6 +4678,367 @@ do
     ns.Actions:ClearRules()
     browseResults = oldBrowse
     commodityResults = oldCommodity
+    ns.UI:Hide()
+end
+
+-- Owned cancel reconciliation, optimistic suppression, cursor stability -------
+do
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    ns.UI:SetTab("owned")
+    ownedResults = {
+        {
+            auctionID = 701,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = 3000,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 702,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 2000,
+            buyoutAmount = 4000,
+            timeLeftSeconds = 2000,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 703,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 3000,
+            buyoutAmount = 6000,
+            timeLeftSeconds = 1000,
+            status = 0,
+            bidder = nil,
+        },
+    }
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check("reconciliation fixture rows", ns.UI.state:GetRowCount() == 3, ns.UI.state:GetRowCount())
+    ns.UI.state:SetCursor(2)
+    ns.UI:Refresh()
+    local recRow = ns.UI.state:GetSelected()
+    check("reconciliation selected row", recRow and recRow.auctionID == 702, recRow and recRow.auctionID)
+    local recCursor = ns.UI.state.cursor
+    check("reconciliation cancel accepted", ns.Manage:CancelOwned(recRow) == true)
+    calls.queryOwned = nil
+    calls.ownedInfoCalls = 0
+    ns.Manage:OnEvent("AUCTION_CANCELED", 702)
+    flushTimers()
+    check(
+        "canceled row hidden optimistically despite stale api data",
+        ns.UI.state:GetRowCount() == 2 and ns.Manage:IsOptimisticallyCancelled(702) == true,
+        ns.UI.state:GetRowCount()
+    )
+    check("optimistic cancel keeps cursor", ns.UI.state.cursor == recCursor, ns.UI.state.cursor)
+    check("optimistic cancel avoids owned rescan", calls.ownedInfoCalls == 0, calls.ownedInfoCalls)
+    check("cancel schedules owned auction resync", calls.queryOwned ~= nil)
+
+    calls.ownedInfoCalls = 0
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "stale owned update does not restore canceled row",
+        ns.UI.state:GetRowCount() == 2 and ns.Manage:IsOptimisticallyCancelled(702) == true,
+        ns.UI.state:GetRowCount()
+    )
+    check("stale owned update keeps cursor", ns.UI.state.cursor == recCursor, ns.UI.state.cursor)
+
+    for index, info in ipairs(ownedResults) do
+        if info.auctionID == 702 then
+            table.remove(ownedResults, index)
+            break
+        end
+    end
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "fresh owned response clears optimistic cancellation",
+        ns.Manage:IsOptimisticallyCancelled(702) == false and ns.UI.state:GetRowCount() == 2,
+        ns.UI.state:GetRowCount()
+    )
+    check("fresh owned response keeps cursor", ns.UI.state.cursor == recCursor, ns.UI.state.cursor)
+    ns.UI:Hide()
+end
+
+-- Bulk cancel selection, sequential queue, and skipped rows -------------------
+do
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage.cancelJob = nil
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    ns.UI:SetTab("owned")
+    ownedResults = {
+        {
+            auctionID = 811,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = 4000,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 812,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 2000,
+            buyoutAmount = 4000,
+            timeLeftSeconds = 3000,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 813,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 3000,
+            buyoutAmount = 6000,
+            timeLeftSeconds = 0,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 814,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 4000,
+            buyoutAmount = 8000,
+            timeLeftSeconds = 2000,
+            status = 0,
+            bidder = nil,
+        },
+    }
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check("bulk fixture rows", ns.UI.state:GetRowCount() == 4, ns.UI.state:GetRowCount())
+    calls.cancelAuctions = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI.state:StartVisual()
+    ns.UI.state:SetCursor(4)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("cancel")
+    check(
+        "bulk cancel confirmation shows eligible and skipped",
+        ns.UI.confirm:IsShown()
+            and type(ns.UI.confirm.text:GetText()) == "string"
+            and ns.UI.confirm.text:GetText():find("Cancel 3 auctions", 1, true) ~= nil
+            and ns.UI.confirm.text:GetText():find("1 skipped", 1, true) ~= nil,
+        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    )
+    check("bulk cancel waits for confirmation", #(calls.cancelAuctions or {}) == 0)
+    ns.UI.confirm:Resolve(true)
+    flushTimers(0)
+    check(
+        "bulk cancel sends first cancellation only",
+        #(calls.cancelAuctions or {}) == 1 and calls.cancelAuctions[1] == 814,
+        calls.cancelAuctions and #calls.cancelAuctions
+    )
+    check("bulk cancel job active", ns.Manage:IsCancelJobActive() == true)
+    check(
+        "bulk cancel prompts for next listing immediately",
+        ns.UI.confirm:IsShown()
+            and type(ns.UI.confirm.text:GetText()) == "string"
+            and ns.UI.confirm.text:GetText():find("(2 of 3)", 1, true) ~= nil,
+        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    )
+    check(
+        "bulk progress message",
+        type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Cancelling 1 of 3", 1, true) ~= nil,
+        ns.UI.messageText
+    )
+    ns.UI.confirm:Resolve(true)
+    check(
+        "confirming while previous cancel is pending is ignored",
+        #(calls.cancelAuctions or {}) == 1
+            and ns.UI.confirm:IsShown()
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("Waiting for previous cancel", 1, true) ~= nil,
+        ns.UI.messageText
+    )
+    local bulkCursor = ns.UI.state.cursor
+    ns.Manage:OnEvent("AUCTION_CANCELED", 814)
+    ns.UI.confirm:Key("y", true)
+    check(
+        "held y repeat does not resolve bulk prompt",
+        #(calls.cancelAuctions or {}) == 1 and ns.UI.confirm:IsShown()
+    )
+    check(
+        "stale bulk prompt token cannot advance job",
+        ns.Manage:ContinueCancelJob(ns.Manage.cancelJob, 9999, 812) == false
+            and #(calls.cancelAuctions or {}) == 1
+            and ns.UI.confirm:IsShown()
+    )
+    local seen814 = false
+    for _, row in ipairs(ns.UI.state.rows) do
+        if row.auctionID == 814 then
+            seen814 = true
+        end
+    end
+    check("bulk cancel removes first row optimistically", not seen814 and ns.UI.state:GetRowCount() == 3)
+    check(
+        "bulk cancel prompts for next cancellation instead of sending",
+        #(calls.cancelAuctions or {}) == 1
+            and ns.UI.confirm:IsShown()
+            and type(ns.UI.confirm.text:GetText()) == "string"
+            and ns.UI.confirm.text:GetText():find("(2 of 3)", 1, true) ~= nil,
+        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    )
+    check(
+        "bulk cancel preserves cursor within new length",
+        ns.UI.state.cursor == math.min(bulkCursor, ns.UI.state:GetRowCount()),
+        ns.UI.state.cursor
+    )
+    ns.UI.confirm:Resolve(true)
+    flushTimers(0)
+    check(
+        "second bulk confirmation sends next cancellation",
+        #(calls.cancelAuctions or {}) == 2 and calls.cancelAuctions[2] == 812,
+        calls.cancelAuctions and #calls.cancelAuctions
+    )
+    check(
+        "bulk cancel prompts for third listing immediately",
+        ns.UI.confirm:IsShown()
+            and type(ns.UI.confirm.text:GetText()) == "string"
+            and ns.UI.confirm.text:GetText():find("(3 of 3)", 1, true) ~= nil,
+        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    )
+    ns.Manage:OnEvent("AUCTION_CANCELED", 812)
+    check(
+        "bulk cancel prompts for third cancellation",
+        #(calls.cancelAuctions or {}) == 2
+            and ns.UI.confirm:IsShown()
+            and type(ns.UI.confirm.text:GetText()) == "string"
+            and ns.UI.confirm.text:GetText():find("(3 of 3)", 1, true) ~= nil,
+        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    )
+    ns.UI.confirm:Resolve(true)
+    check(
+        "third bulk confirmation sends final cancellation",
+        #(calls.cancelAuctions or {}) == 3 and calls.cancelAuctions[3] == 811,
+        calls.cancelAuctions and #calls.cancelAuctions
+    )
+    check("bulk cancel closes prompt after last listing", not ns.UI.confirm:IsShown())
+    calls.queryOwned = nil
+    ns.Manage:OnEvent("AUCTION_CANCELED", 811)
+    flushTimers()
+    check("bulk cancel job completes", ns.Manage:IsCancelJobActive() == false)
+    check(
+        "bulk cancel summary message",
+        type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Cancelled 3 of 3 auctions", 1, true) ~= nil,
+        ns.UI.messageText
+    )
+    check("bulk cancel leaves skipped expired row", ns.UI.state:GetRowCount() == 1 and ns.UI.state.rows[1].auctionID == 813)
+    check("bulk cancel requests one final owned resync", calls.queryOwned ~= nil)
+
+    -- Count prefix selects rows from the cursor.
+    ns.Manage.optimisticCancelled = {}
+    ownedResults = {
+        {
+            auctionID = 821,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = 3000,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 822,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 2000,
+            buyoutAmount = 4000,
+            timeLeftSeconds = 2000,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 823,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 3000,
+            buyoutAmount = 6000,
+            timeLeftSeconds = 1000,
+            status = 0,
+            bidder = nil,
+        },
+    }
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("cancel", 2)
+    check(
+        "count prefix opens bulk cancel confirmation",
+        ns.UI.confirm:IsShown()
+            and type(ns.UI.confirm.text:GetText()) == "string"
+            and ns.UI.confirm.text:GetText():find("Cancel 2 auctions", 1, true) ~= nil,
+        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    )
+    ns.UI.confirm:Resolve(false)
+    check(
+        "declining bulk cancel makes no calls",
+        ns.UI.state:GetRowCount() == 3 and #(calls.cancelAuctions or {}) == 3
+    )
+
+    -- Declining the follow-up prompt stops the remaining queue.
+    ns.UI:PrimaryAction("cancel", 2)
+    ns.UI.confirm:Resolve(true)
+    flushTimers(0)
+    check(
+        "count prefix bulk starts first cancel",
+        #(calls.cancelAuctions or {}) == 4 and calls.cancelAuctions[4] == 823,
+        calls.cancelAuctions and #calls.cancelAuctions
+    )
+    ns.Manage:OnEvent("AUCTION_CANCELED", 823)
+    check(
+        "follow-up prompt opens before final cancel",
+        #(calls.cancelAuctions or {}) == 4 and ns.UI.confirm:IsShown()
+    )
+    ns.UI.confirm:Resolve(false)
+    check(
+        "declining follow-up stops bulk cancel",
+        ns.Manage:IsCancelJobActive() == false
+            and #(calls.cancelAuctions or {}) == 4
+            and ns.UI.state:GetRowCount() == 2
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("Cancelled 1 of 2 auctions; stopped.", 1, true) ~= nil,
+        ns.UI.messageText
+    )
     ns.UI:Hide()
 end
 
