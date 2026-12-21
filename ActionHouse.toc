@@ -29,6 +29,8 @@ Targets.lua
 Kits.lua
 Demo.lua
 Tutorial.lua
+Categories.lua
+Filters.lua
 Auction.lua
 Sell.lua
 Manage.lua
@@ -43,6 +45,7 @@ UI/SellForm.lua
 UI/ThemePicker.lua
 UI/History.lua
 UI/Board.lua
+UI/Filters.lua
 UI/Tutorial.lua
 UI/Frame.lua
 Keymap.lua

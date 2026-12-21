@@ -110,6 +110,13 @@ function Keymap:OnKey(token, raw, isRepeat)
         return true
     end
 
+    if state.mode == "FILTERS" then
+        if ui.filtersPanel then
+            return ui.filtersPanel:Key(token, isRepeat)
+        end
+        return true
+    end
+
     if ns.Actions and ns.Actions.CapturesKeys and ns.Actions:CapturesKeys() and not state.demo then
         return ns.Actions:HandleCapturedKey(token)
     end
@@ -322,6 +329,9 @@ function Keymap:OnKey(token, raw, isRepeat)
         else
             ui:PrimaryAction("buyout", explicitCount)
         end
+        return true
+    elseif token == "F" then
+        ui:OpenFilters()
         return true
     elseif token == "f" then
         if state.demo then

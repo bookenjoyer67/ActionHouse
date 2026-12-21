@@ -31,6 +31,8 @@ loadModule("Kits.lua")
 loadModule("Actions.lua")
 loadModule("Demo.lua")
 loadModule("Tutorial.lua")
+loadModule("Categories.lua")
+loadModule("Filters.lua")
 loadModule("Scan.lua")
 
 local Money = ns.Money
@@ -962,6 +964,141 @@ do
     Actions:ClearLast()
     ns.db = oldDB
     History.clock = oldClock
+end
+
+do
+    local Categories = ns.Categories
+    check("categories module loaded", Categories ~= nil)
+
+    local weapon = Categories.Resolve("@weapon")
+    check("category class resolves", weapon ~= nil and weapon.classID == 2 and weapon.subClassID == nil)
+    eq("category class canonical label", weapon and weapon.label, "@weapon")
+
+    local sword = Categories.Resolve("@Weapons/One_Handed_Sword")
+    check(
+        "category subclass alias resolves",
+        sword ~= nil and sword.classID == 2 and sword.subClassID == 7,
+        sword and sword.subClassID
+    )
+    eq("category subclass canonical label", sword and sword.label, "@weapon/sword")
+
+    local plate = Categories.Resolve("@armour/plate")
+    check("category armor alias resolves", plate ~= nil and plate.classID == 4 and plate.subClassID == 4)
+    local herb = Categories.Resolve("@tradegoods/herb")
+    check("category trade goods resolves", herb ~= nil and herb.classID == 7 and herb.subClassID == 9)
+
+    local weaponFilter = Categories.ToFilter(weapon)
+    check(
+        "category class filter shape",
+        weaponFilter ~= nil and weaponFilter.classID == 2 and weaponFilter.subClassID == nil
+    )
+    local swordFilter = Categories.ToFilter(sword)
+    check(
+        "category subclass filter shape",
+        swordFilter ~= nil and swordFilter.classID == 2 and swordFilter.subClassID == 7
+    )
+
+    local parsed = Categories.ParseInput("@weapon/sword copper ore")
+    check(
+        "category qualifier splits text",
+        parsed ~= nil and parsed.action == "category" and parsed.category.label == "@weapon/sword"
+            and parsed.remainder == "copper ore",
+        parsed and parsed.remainder
+    )
+    local cleared = Categories.ParseInput("@clear copper")
+    check(
+        "category clear qualifier",
+        cleared ~= nil and cleared.action == "clear" and cleared.remainder == "copper"
+    )
+    local noQualifier = Categories.ParseInput("copper")
+    eq("category parser ignores plain text", noQualifier, nil)
+    local badClass, badClassErr = Categories.ParseInput("@nonsense")
+    check("category unknown class rejected", badClass == nil and type(badClassErr) == "string", badClassErr)
+    local badSub, badSubErr = Categories.ParseInput("@weapon/nonsense")
+    check("category unknown subclass rejected", badSub == nil and type(badSubErr) == "string", badSubErr)
+    local deep = Categories.ParseInput("@weapon/sword/extra")
+    check("category extra depth rejected", deep == nil)
+    local keySub = Categories.ParseInput("@key/extra")
+    check("category subclass on class without subclasses rejected", keySub == nil)
+    check("category qualifier detection", Categories.IsQualifier("  /@weapon") == true)
+    check("category qualifier ignores plain search", Categories.IsQualifier("copper") == false)
+
+    local classMatches = Categories.Complete("@weap")
+    eq("category completion class", classMatches[1], "@weapon")
+    local subMatches = Categories.Complete("@weapon/sw")
+    eq("category completion subclass", subMatches[1], "@weapon/sword")
+    local clearMatches = Categories.Complete("@cl")
+    eq("category completion clear", clearMatches[1], "@clear")
+    eq("category completion ignores plain text", #Categories.Complete("copper"), 0)
+end
+
+do
+    local F = ns.Filters
+    check("filters module loaded", F ~= nil)
+    local defaults = F.Default()
+    check("filter defaults all rarities", defaults.rarities.poor == true and defaults.rarities.artifact == true)
+    check("filter defaults no levels or flags", defaults.minLevel == nil and defaults.maxLevel == nil and not defaults.uncollected)
+    check("filter defaults valid", F.Validate(defaults) == true)
+    check("filter defaults summary empty", F.Summary(defaults) == nil)
+    check("filter defaults build no normal filters", #F.BuildFilterList(defaults, false) == 0)
+
+    local exactDefault = F.BuildFilterList(defaults, true)
+    eq("filter exact default count", #exactDefault, 8)
+    eq("filter exact default starts with exact", exactDefault[1], 5)
+    eq("filter exact default ends with artifact", exactDefault[8], 12)
+
+    local min, minErr = F.ParseLevel(" 12 ")
+    eq("filter parse min level", min, 12)
+    eq("filter parse min level no error", minErr, nil)
+    local blank, blankErr = F.ParseLevel("")
+    check("filter parse blank level", blank == nil and blankErr == nil)
+    local bad, badErr = F.ParseLevel("abc")
+    check("filter parse invalid level", bad == nil and type(badErr) == "string")
+    local zero = F.ParseLevel("0")
+    check("filter parse zero level rejected", zero == nil)
+
+    local invalidRange = F.Copy(defaults)
+    invalidRange.minLevel = 20
+    invalidRange.maxLevel = 10
+    local rangeOk, rangeErr = F.Validate(invalidRange)
+    check("filter min greater than max rejected", not rangeOk and type(rangeErr) == "string", rangeErr)
+
+    local noRarity = F.Copy(defaults)
+    for key in pairs(noRarity.rarities) do
+        noRarity.rarities[key] = false
+    end
+    local rarityOk, rarityErr = F.Validate(noRarity)
+    check("filter all rarities off rejected", not rarityOk and type(rarityErr) == "string", rarityErr)
+
+    local custom = F.Copy(defaults)
+    custom.minLevel = 10
+    custom.maxLevel = 20
+    custom.uncollected = true
+    custom.usable = true
+    custom.rarities.poor = false
+    custom.rarities.artifact = false
+    local customFilters = F.BuildFilterList(custom, false)
+    eq("filter custom rarity count", #customFilters, 7)
+    eq("filter custom starts at common", customFilters[1], 7)
+    eq("filter custom ends with flags", customFilters[7], 2)
+    check(
+        "filter custom includes usable and uncollected",
+        customFilters[4] == 10 and customFilters[5] == 11 and customFilters[6] == 1 and customFilters[7] == 2
+    )
+    local customExact = F.BuildFilterList(custom, true)
+    eq("filter custom exact starts with exact", customExact[1], 5)
+    eq("filter custom exact count", #customExact, 8)
+    local minLevel, maxLevel = F.LevelFields(custom)
+    check("filter level fields", minLevel == 10 and maxLevel == 20)
+    local summary = F.Summary(custom)
+    check(
+        "filter summary includes active controls",
+        type(summary) == "string"
+            and summary:find("lvl 10-20", 1, true) ~= nil
+            and summary:find("uncollected", 1, true) ~= nil
+            and summary:find("usable", 1, true) ~= nil,
+        summary
+    )
 end
 
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))

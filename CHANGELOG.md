@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.9
+
+- Add a Filters subview for live Buy with native level range, Uncollected Only, Usable Only, and rarity filters. Changes are staged and applied with one query; active filters are summarized in the search bar.
+- Add categorical buy searches: use `@class` or `@class/subclass` in `/`, such as `@weapon` or `@weapon/sword copper`, to filter live auction results natively. Text and category remain independent; `@clear` removes the category.
+- Fix confirming a buyout for the last item lot leaving an empty, queryless detail screen. The window now returns to refreshed search results while keeping the original query visible.
+
 ## 0.9.8
 
 - Remove continuous UI updates while idle: the main window only runs frame updates while animations, scan progress, or Shift comparison are active.

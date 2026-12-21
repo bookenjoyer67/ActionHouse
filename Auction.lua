@@ -128,6 +128,7 @@ function Auction:Init()
     self.detail = nil
     self.pending = nil
     self.pendingToken = nil
+    self.pendingDetailReason = nil
     self.lastError = nil
     self.quote = nil
     self.purchase = nil
@@ -149,6 +150,8 @@ function Auction:Init()
     self.favoritesQuery = false
     self.exactSearch = false
     self.queryRaw = ""
+    self.category = nil
+    self.filters = ns.Filters and ns.Filters.Default() or nil
     self.favoriteCache = {}
     self.rowKeyCache = {}
     self.cacheSizes = {
@@ -263,6 +266,7 @@ end
 function Auction:ClearPending()
     self.pending = nil
     self.pendingToken = nil
+    self.pendingDetailReason = nil
     self.timeoutWaitingForSent = nil
 end
 
@@ -271,12 +275,21 @@ function Auction:StartTimeout(token)
         if self.pendingToken ~= token or not self.pending then
             return
         end
+        local pending = self.pending
+        local detailReason = self.pendingDetailReason
         self:ClearPending()
         self:ResetBrowseRequests()
         self.lastError = "Auction house did not respond."
+        if pending == "detail" and self.mode == "detail" and self.detail then
+            self:RestoreBrowseFromDetail(self.lastError, true, detailReason == "action")
+            if ns.Actions and ns.Actions.OnAuctionFailed then
+                ns.Actions:OnAuctionFailed(pending, self.lastError)
+            end
+            return
+        end
         self:Notify(self.lastError, true)
         if ns.Actions and ns.Actions.OnAuctionFailed then
-            ns.Actions:OnAuctionFailed(self.pending, self.lastError)
+            ns.Actions:OnAuctionFailed(pending, self.lastError)
         end
         self:Touch()
     end)
@@ -297,7 +310,7 @@ function Auction:ArmActionFallback()
     C_Timer.After(1.5, function()
         if self.actionPending and self.actionTimerToken == token and self.active then
             self.actionPending = false
-            self:Refresh()
+            self:Refresh("action")
         end
     end)
 end
@@ -562,16 +575,97 @@ function Auction:GetQueryText()
 end
 
 function Auction:GetQueryLabel()
-    if self.mode == "detail" and self.detail then
-        return self.detail.name or "item"
-    elseif self.favoritesQuery then
-        return "favorites"
-    elseif self.exactSearch then
-        return '"' .. tostring(self.queryText or "") .. '"'
-    elseif self.queryText ~= "" then
-        return "/" .. self.queryText
+    local label
+    if self.favoritesQuery then
+        label = "favorites"
+    else
+        local categoryLabel = self.category and self.category.label or nil
+        local textLabel
+        if self.exactSearch then
+            textLabel = '"' .. tostring(self.queryText or "") .. '"'
+        elseif self.queryText and self.queryText ~= "" then
+            textLabel = "/" .. self.queryText
+        elseif self.queryRaw and self.queryRaw ~= "" then
+            textLabel = self.queryRaw
+        end
+        if categoryLabel and textLabel then
+            label = categoryLabel .. " " .. textLabel
+        elseif categoryLabel then
+            label = categoryLabel
+        else
+            label = textLabel
+        end
     end
-    return "no search"
+    if self.mode == "detail" and self.detail then
+        local name = self.detail.name or "item"
+        if label then
+            return label .. " > " .. name
+        end
+        return name
+    end
+    return label or "no search"
+end
+
+function Auction:GetFilterSummary()
+    if not ns.Filters then
+        return nil
+    end
+    return ns.Filters.Summary(self.filters)
+end
+
+function Auction:GetFilters()
+    if not ns.Filters then
+        return nil
+    end
+    return ns.Filters.Copy(self.filters)
+end
+
+function Auction:SetFilters(filters)
+    if scanLocked() then
+        return false, "locked"
+    end
+    self:Init()
+    if not self.active then
+        self:Notify("Open the auction house first.", true)
+        return false, "inactive"
+    end
+    if not ns.Filters then
+        self:Notify("Auction filters are unavailable.", true)
+        return false, "unavailable"
+    end
+    if type(filters) ~= "table" then
+        self:Notify("Invalid filters.", true)
+        return false, "invalid"
+    end
+    local ok, err = ns.Filters.Validate(filters)
+    if not ok then
+        self:Notify(err or "Invalid filters.", true)
+        return false, err
+    end
+    self.filters = ns.Filters.Copy(filters)
+    self.favoritesQuery = false
+    self.hasQueried = true
+    self.mode = "browse"
+    self.detail = nil
+    self.rows = {}
+    self.rawBrowse = {}
+    self.browseSnapshot = {}
+    self.browseResultCount = 0
+    self.browseNeedsInfoRebuild = false
+    self.lastError = nil
+    self.maxQuantity = nil
+    self:ResetBrowseRequests()
+    self:ClearPending()
+    self:Changed(true)
+    self:SendBrowseSearch()
+    return true
+end
+
+function Auction:ClearFilters()
+    if not ns.Filters then
+        return false, "unavailable"
+    end
+    return self:SetFilters(ns.Filters.Default())
 end
 
 function Auction:GetResultLabel()
@@ -603,6 +697,8 @@ function Auction:GetStatusLines()
         "active=" .. tostring(self.active),
         "mode=" .. tostring(self.mode),
         "query=" .. tostring(self.queryText or ""),
+        "category=" .. tostring(self.category and self.category.label or "none"),
+        "filters=" .. tostring(self:GetFilterSummary() or "default"),
         "rows=" .. tostring(#self.rows),
         "pending=" .. tostring(self.pending or "none"),
         "throttle=" .. tostring(self:GetThrottleState()),
@@ -640,6 +736,8 @@ function Auction:OnShow()
     self.favoritesQuery = false
     self.exactSearch = false
     self.queryRaw = ""
+    self.category = nil
+    self.filters = ns.Filters and ns.Filters.Default() or nil
     self:ClearCache("favoriteCache")
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
@@ -665,6 +763,8 @@ function Auction:OnClose()
     self.favoritesQuery = false
     self.exactSearch = false
     self.queryRaw = ""
+    self.category = nil
+    self.filters = ns.Filters and ns.Filters.Default() or nil
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
     self:ResetBrowseRequests()
@@ -711,10 +811,43 @@ function Auction:Search(text)
         self:Notify("Open the auction house first.", true)
         return
     end
-    local parsed, parseErr = self:ParseSearchInput(text)
-    if not parsed then
-        self:Notify(parseErr or "Invalid search.", true)
-        return
+    local qualifier, qualifierErr
+    if ns.Categories then
+        qualifier, qualifierErr = ns.Categories.ParseInput(text)
+        if qualifierErr then
+            self:Notify(qualifierErr, true)
+            return
+        end
+    end
+
+    local preserveText = qualifier ~= nil and qualifier.remainder == ""
+    local parsed, parseErr
+    if not preserveText then
+        local searchText = qualifier and qualifier.remainder or text
+        parsed, parseErr = self:ParseSearchInput(searchText)
+        if not parsed then
+            self:Notify(parseErr or "Invalid search.", true)
+            return
+        end
+    end
+
+    local nextCategory = self.category
+    if qualifier then
+        if qualifier.action == "clear" then
+            nextCategory = nil
+        else
+            nextCategory = qualifier.category
+        end
+    end
+
+    local madeKey
+    if parsed and parsed.exact and parsed.itemID then
+        local madeOk, key = call("MakeItemKey", parsed.itemID, 0, 0, 0)
+        if not madeOk or type(key) ~= "table" then
+            self:Notify("Enter a valid item ID or item link.", true)
+            return
+        end
+        madeKey = key
     end
 
     local previousRows
@@ -724,9 +857,12 @@ function Auction:Search(text)
         previousRows = self.browseSnapshot or {}
     end
 
-    self.queryText = parsed.text
-    self.queryRaw = parsed.raw
-    self.exactSearch = parsed.exact
+    if parsed then
+        self.queryText = parsed.text
+        self.queryRaw = parsed.raw
+        self.exactSearch = parsed.exact
+    end
+    self.category = nextCategory
     self.hasQueried = true
     self.favoritesQuery = false
     self.mode = "browse"
@@ -739,17 +875,12 @@ function Auction:Search(text)
     self.lastError = nil
     self.maxQuantity = nil
 
-    if parsed.exact and parsed.itemID then
-        local madeOk, key = call("MakeItemKey", parsed.itemID, 0, 0, 0)
-        if not madeOk or type(key) ~= "table" then
-            self:Notify("Enter a valid item ID or item link.", true)
-            return
-        end
+    if parsed and parsed.exact and parsed.itemID then
         self.rows = previousRows or {}
         local meta = self:GetItemMeta(parsed.itemID)
         self:OpenItem({
             view = "browse",
-            itemKey = key,
+            itemKey = madeKey,
             itemID = parsed.itemID,
             name = (meta and meta.name) or ("Item " .. tostring(parsed.itemID)),
             itemLink = meta and meta.link,
@@ -764,43 +895,6 @@ function Auction:Search(text)
     self:SendBrowseSearch()
 end
 
-local function defaultQualityFilters()
-    local enum = rawget(_G, "Enum")
-    local values = enum and enum.AuctionHouseFilter
-    local names = {
-        "PoorQuality",
-        "CommonQuality",
-        "UncommonQuality",
-        "RareQuality",
-        "EpicQuality",
-        "LegendaryQuality",
-        "ArtifactQuality",
-    }
-    local result = {}
-    if values then
-        for _, name in ipairs(names) do
-            if values[name] ~= nil then
-                result[#result + 1] = values[name]
-            end
-        end
-    end
-    if #result == 0 then
-        for value = 6, 12 do
-            result[#result + 1] = value
-        end
-    end
-    return result
-end
-
-local function exactMatchFilter()
-    local enum = rawget(_G, "Enum")
-    local filters = enum and enum.AuctionHouseFilter
-    if filters and filters.ExactMatch ~= nil then
-        return filters.ExactMatch
-    end
-    return 5
-end
-
 function Auction:SendBrowseSearch()
     if scanLocked() then
         return false
@@ -812,17 +906,25 @@ function Auction:SendBrowseSearch()
     end
 
     local filters = {}
-    if self.exactSearch then
-        filters[#filters + 1] = exactMatchFilter()
-        for _, quality in ipairs(defaultQualityFilters()) do
-            filters[#filters + 1] = quality
+    local minLevel, maxLevel
+    if ns.Filters then
+        filters = ns.Filters.BuildFilterList(self.filters, self.exactSearch)
+        minLevel, maxLevel = ns.Filters.LevelFields(self.filters)
+    end
+    local itemClassFilters = {}
+    if self.category and ns.Categories then
+        local classFilter = ns.Categories.ToFilter(self.category)
+        if classFilter then
+            itemClassFilters[1] = classFilter
         end
     end
     local query = {
         searchString = self.queryText or "",
+        minLevel = minLevel,
+        maxLevel = maxLevel,
         sorts = self:GetBrowseSorts(),
         filters = filters,
-        itemClassFilters = {},
+        itemClassFilters = itemClassFilters,
     }
 
     local sent, sendErr = call("SendBrowseQuery", query)
@@ -978,6 +1080,8 @@ function Auction:SearchFavorites()
     self.queryText = ""
     self.queryRaw = ""
     self.exactSearch = false
+    self.category = nil
+    self.filters = ns.Filters and ns.Filters.Default() or nil
     self.hasQueried = true
     self.favoritesQuery = true
     self.mode = "browse"
@@ -1050,7 +1154,7 @@ function Auction:OpenItem(row)
     end)
 end
 
-function Auction:SendDetailSearch()
+function Auction:SendDetailSearch(reason)
     if scanLocked() then
         return
     end
@@ -1066,11 +1170,15 @@ function Auction:SendDetailSearch()
     local sent, sendErr = call("SendSearchQuery", self.detail.itemKey, sorts, splitOwned)
     if not sent then
         self.lastError = "Item search failed: " .. tostring(sendErr)
-        self:Notify(self.lastError, true)
+        self:RestoreBrowseFromDetail(self.lastError, true, reason == "action")
+        if ns.Actions and ns.Actions.OnAuctionFailed then
+            ns.Actions:OnAuctionFailed("detail", self.lastError)
+        end
         return
     end
     self.requestSeq = (self.requestSeq or 0) + 1
     self.pending = "detail"
+    self.pendingDetailReason = reason
     self.pendingToken = self.requestSeq
     self:ArmPendingTimeout(self.pendingToken)
     self:Notify("Loading lots for " .. tostring(self.detail.name or "item") .. "...")
@@ -1091,12 +1199,35 @@ function Auction:Back()
     self:Notify("Back to search results.")
 end
 
-function Auction:Refresh()
+function Auction:RestoreBrowseFromDetail(message, isError, refreshResults)
+    self:ClearPending()
+    self.mode = "browse"
+    self.detail = nil
+    self.rows = self.browseSnapshot or {}
+    self.maxQuantity = nil
+    if isError then
+        self.lastError = message
+    end
+    self:Changed(true)
+    if refreshResults then
+        if self.favoritesQuery then
+            self:SendFavoritesSearch()
+        elseif self.hasQueried then
+            self:SendBrowseSearch()
+        end
+    end
+    if message and message ~= "" then
+        self:Notify(message, isError)
+    end
+    self:Touch()
+end
+
+function Auction:Refresh(reason)
     if scanLocked() then
         return
     end
     if self.mode == "detail" and self.detail then
-        self:SendDetailSearch()
+        self:SendDetailSearch(reason)
     elseif self.favoritesQuery then
         self:SendFavoritesSearch()
     elseif self.hasQueried then
@@ -2200,11 +2331,25 @@ function Auction:OnEvent(event, ...)
             return
         end
         self.detail.isCommodity = true
+        local detailReason = self.pendingDetailReason
         self:ClearPending()
         self.lastError = nil
         self:BuildRows()
         if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
             self:RecordHistoryView()
+        end
+        if
+            event == "COMMODITY_SEARCH_RESULTS_UPDATED"
+            and #self.rows == 0
+            and detailReason == "action"
+        then
+            local name = self.detail and self.detail.name or "that item"
+            self:RestoreBrowseFromDetail(
+                "No lots remaining for " .. tostring(name) .. ". Returning to search results.",
+                false,
+                true
+            )
+            return
         end
         if ns.Actions and ns.Actions.OnDetailRows then
             ns.Actions:OnDetailRows(self.detail, self.rows)
@@ -2230,11 +2375,25 @@ function Auction:OnEvent(event, ...)
             return
         end
         self.detail.isCommodity = false
+        local detailReason = self.pendingDetailReason
         self:ClearPending()
         self.lastError = nil
         self:BuildRows()
         if event == "ITEM_SEARCH_RESULTS_UPDATED" then
             self:RecordHistoryView()
+        end
+        if
+            event == "ITEM_SEARCH_RESULTS_UPDATED"
+            and #self.rows == 0
+            and detailReason == "action"
+        then
+            local name = self.detail and self.detail.name or "that item"
+            self:RestoreBrowseFromDetail(
+                "No lots remaining for " .. tostring(name) .. ". Returning to search results.",
+                false,
+                true
+            )
+            return
         end
         self:Changed(event == "ITEM_SEARCH_RESULTS_UPDATED")
         if ns.Actions and ns.Actions.OnAuctionResults then
@@ -2312,7 +2471,7 @@ function Auction:OnEvent(event, ...)
         self:Touch()
         C_Timer.After(0.6, function()
             if self.active then
-                self:Refresh()
+                self:Refresh("action")
             end
         end)
         return
@@ -2381,7 +2540,7 @@ function Auction:OnEvent(event, ...)
         if self.actionPending then
             self.actionPending = false
             self:Notify("Auction action completed.")
-            self:Refresh()
+            self:Refresh("action")
         end
         return
     end

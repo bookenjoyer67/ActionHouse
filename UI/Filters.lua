@@ -1,0 +1,465 @@
+local ADDON_NAME, ns = ...
+local Filters = {}
+Filters.__index = Filters
+
+ns.UI = ns.UI or {}
+ns.UI.Filters = Filters
+
+local ROW_COUNT = 11
+
+local function S(value)
+    return ns.Fonts:Scale(value)
+end
+
+local function colors()
+    return ns.Theme and ns.Theme:Current() or {}
+end
+
+local function setColor(text, color)
+    if color then
+        text:SetTextColor(color[1], color[2], color[3])
+    end
+end
+
+function Filters:New(parent)
+    local self = setmetatable({}, Filters)
+    self.frame = CreateFrame("Frame", nil, parent)
+    self.frame:SetAllPoints(parent)
+    self.frame:SetFrameLevel(parent:GetFrameLevel() + 8)
+    self.frame:EnableMouse(true)
+    self.frame:Hide()
+
+    self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
+    self.bg:SetAllPoints()
+    self.bg:SetColorTexture(0.04, 0.04, 0.04, 0.94)
+
+    self.borderTop = self.frame:CreateTexture(nil, "BORDER")
+    self.borderTop:SetPoint("TOPLEFT")
+    self.borderTop:SetPoint("TOPRIGHT")
+    self.borderTop:SetHeight(1)
+
+    self.title = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormalLarge")
+    self.title:SetPoint("TOPLEFT", S(12), -S(8))
+    self.title:SetText("Buy Filters")
+
+    self.note = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.note:SetPoint("TOPLEFT", S(12), -S(31))
+    self.note:SetPoint("TOPRIGHT", -S(12), -S(31))
+    self.note:SetJustifyH("LEFT")
+    self.note:SetWordWrap(false)
+
+    self.rows = {}
+    for index = 1, ROW_COUNT do
+        local row = CreateFrame("Frame", nil, self.frame)
+        row:SetHeight(S(23))
+        row:EnableMouse(true)
+        row.bg = row:CreateTexture(nil, "BACKGROUND")
+        row.bg:SetAllPoints()
+        row.bar = row:CreateTexture(nil, "BORDER")
+        row.bar:SetPoint("TOPLEFT")
+        row.bar:SetPoint("BOTTOMLEFT")
+        row.bar:SetWidth(3)
+        row.label = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
+        row.label:SetPoint("LEFT", S(12), 0)
+        row.label:SetPoint("RIGHT", row, "RIGHT", -S(110), 0)
+        row.label:SetJustifyH("LEFT")
+        row.label:SetJustifyV("MIDDLE")
+        row.label:SetWordWrap(false)
+        row.value = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
+        row.value:SetPoint("RIGHT", -S(10), 0)
+        row.value:SetWidth(S(96))
+        row.value:SetJustifyH("RIGHT")
+        row.value:SetJustifyV("MIDDLE")
+        row.value:SetWordWrap(false)
+        row:SetScript("OnMouseDown", function()
+            self.cursor = index
+            self:Render()
+        end)
+        row:Hide()
+        self.rows[index] = row
+    end
+
+    self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.footer:SetPoint("BOTTOMLEFT", S(12), S(12))
+    self.footer:SetPoint("BOTTOMRIGHT", -S(12), S(12))
+    self.footer:SetJustifyH("LEFT")
+    self.footer:SetWordWrap(false)
+    self.footer:SetText("j/k move  Enter edit/toggle  a apply  c clear  Esc cancel")
+
+    self.cursor = 1
+    self.top = 1
+    self.visibleRows = ROW_COUNT
+    self.items = {}
+    self.draft = nil
+    self.previousMode = nil
+    self.pendingG = false
+
+    self:ApplyTheme()
+    return self
+end
+
+function Filters:IsShown()
+    return self.frame and self.frame:IsShown()
+end
+
+function Filters:Layout()
+    if not self.frame then
+        return
+    end
+    self.title:ClearAllPoints()
+    self.title:SetPoint("TOPLEFT", S(12), -S(8))
+    self.note:ClearAllPoints()
+    self.note:SetPoint("TOPLEFT", S(12), -S(31))
+    self.note:SetPoint("TOPRIGHT", -S(12), -S(31))
+
+    local rowHeight = S(23)
+    local firstTop = S(54)
+    local bottomReserve = S(40)
+    local height = self.frame:GetHeight() or 0
+    local available = ROW_COUNT
+    if height and height > 0 then
+        available = math.floor((height - firstTop - bottomReserve) / rowHeight)
+    end
+    self.visibleRows = math.max(1, math.min(ROW_COUNT, available))
+
+    for index, row in ipairs(self.rows) do
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", S(8), -(firstTop + (index - 1) * rowHeight))
+        row:SetPoint("TOPRIGHT", -S(8), -(firstTop + (index - 1) * rowHeight))
+        row:SetHeight(rowHeight)
+        row.label:ClearAllPoints()
+        row.label:SetPoint("LEFT", S(12), 0)
+        row.label:SetPoint("RIGHT", row, "RIGHT", -S(110), 0)
+        row.value:ClearAllPoints()
+        row.value:SetPoint("RIGHT", -S(10), 0)
+        row.value:SetWidth(S(96))
+    end
+    self.footer:ClearAllPoints()
+    self.footer:SetPoint("BOTTOMLEFT", S(12), S(12))
+    self.footer:SetPoint("BOTTOMRIGHT", -S(12), S(12))
+end
+
+function Filters:ApplyTheme()
+    local theme = colors()
+    if not theme.panelBg then
+        return
+    end
+    self.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], 0.98)
+    self.borderTop:SetColorTexture(theme.border[1], theme.border[2], theme.border[3], theme.border[4])
+    setColor(self.title, theme.gold)
+    setColor(self.note, theme.dim)
+    setColor(self.footer, theme.dim)
+    if self:IsShown() then
+        self:Render()
+    end
+end
+
+function Filters:BuildItems()
+    local draft = self.draft
+    local items = {
+        {
+            kind = "level",
+            which = "min",
+            label = "Level Range  ·  Minimum",
+            value = draft.minLevel and tostring(draft.minLevel) or "any",
+        },
+        {
+            kind = "level",
+            which = "max",
+            label = "Level Range  ·  Maximum",
+            value = draft.maxLevel and tostring(draft.maxLevel) or "any",
+        },
+        {
+            kind = "toggle",
+            key = "uncollected",
+            label = "Uncollected Only",
+            checked = draft.uncollected == true,
+        },
+        {
+            kind = "toggle",
+            key = "usable",
+            label = "Usable Only",
+            checked = draft.usable == true,
+        },
+    }
+    for _, def in ipairs(ns.Filters.Qualities()) do
+        items[#items + 1] = {
+            kind = "rarity",
+            key = def.key,
+            label = "Rarity  ·  " .. def.label,
+            checked = draft.rarities[def.key] ~= false,
+        }
+    end
+    return items
+end
+
+function Filters:Clamp()
+    local total = #self.items
+    if total == 0 then
+        self.cursor = 1
+        self.top = 1
+        return
+    end
+    self.cursor = math.max(1, math.min(total, self.cursor or 1))
+    local visible = self.visibleRows or ROW_COUNT
+    self.top = math.max(1, math.min(self.top or 1, math.max(1, total - visible + 1)))
+    if self.cursor < self.top then
+        self.top = self.cursor
+    elseif self.cursor > self.top + visible - 1 then
+        self.top = self.cursor - visible + 1
+    end
+end
+
+function Filters:Render()
+    if not self:IsShown() then
+        return
+    end
+    local theme = colors()
+    self:Layout()
+    self.items = self:BuildItems()
+    self:Clamp()
+    local visible = self.visibleRows or ROW_COUNT
+    self.note:SetText(
+        "Changes are staged until applied.  Active: " .. tostring(ns.Auction:GetFilterSummary() or "defaults")
+    )
+    for index = 1, ROW_COUNT do
+        local frame = self.rows[index]
+        local itemIndex = self.top + index - 1
+        local item = self.items[itemIndex]
+        if index <= visible and item then
+            local highlighted = itemIndex == self.cursor
+            frame:Show()
+            if highlighted then
+                frame.bg:SetColorTexture(theme.tabActiveBg[1], theme.tabActiveBg[2], theme.tabActiveBg[3], 0.9)
+                frame.bar:SetColorTexture(theme.cursorBar[1], theme.cursorBar[2], theme.cursorBar[3], 1)
+                frame.bar:Show()
+            else
+                frame.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], 0.35)
+                frame.bar:Hide()
+            end
+            local label = item.label
+            if item.kind == "toggle" or item.kind == "rarity" then
+                label = (item.checked and "[x] " or "[ ] ") .. label
+            end
+            frame.label:SetText(label)
+            frame.value:SetText(tostring(item.value or ""))
+            setColor(frame.label, highlighted and (theme.selectedText or theme.text) or theme.text)
+            setColor(frame.value, item.kind == "level" and theme.gold or theme.dim)
+        else
+            frame:Hide()
+        end
+    end
+end
+
+function Filters:Selected()
+    return self.items[self.cursor]
+end
+
+function Filters:Move(delta)
+    local total = #self.items
+    if total == 0 then
+        return
+    end
+    self.cursor = math.max(1, math.min(total, self.cursor + (delta or 1)))
+    self.pendingG = false
+    self:Render()
+end
+
+function Filters:EditLevel(which)
+    local field = which == "min" and "minLevel" or "maxLevel"
+    local prefix = which == "min" and "min " or "max "
+    local initial = self.draft[field] and tostring(self.draft[field]) or ""
+    ns.UI.prompt:Open(prefix, initial, "edit", function(text)
+        local value, err = ns.Filters.ParseLevel(text)
+        if err then
+            ns.UI:SetMessage(err, true)
+            return
+        end
+        local previous = self.draft[field]
+        self.draft[field] = value
+        local ok, validateErr = ns.Filters.Validate(self.draft)
+        if not ok then
+            self.draft[field] = previous
+            ns.UI:SetMessage(validateErr or "Invalid level range.", true)
+            return
+        end
+        local label = which == "min" and "Minimum level" or "Maximum level"
+        ns.UI:SetMessage(label .. ": " .. (value and tostring(value) or "any"))
+        self:Render()
+    end, nil, true, false)
+end
+
+function Filters:ToggleSelected()
+    local item = self:Selected()
+    if not item then
+        return
+    end
+    if item.kind == "level" then
+        self:EditLevel(item.which)
+        return
+    end
+    if item.kind == "toggle" then
+        self.draft[item.key] = not self.draft[item.key]
+        self:Render()
+        return
+    end
+    if item.kind == "rarity" then
+        local selected = 0
+        for _, def in ipairs(ns.Filters.Qualities()) do
+            if self.draft.rarities[def.key] ~= false then
+                selected = selected + 1
+            end
+        end
+        local current = self.draft.rarities[item.key] ~= false
+        if current and selected <= 1 then
+            ns.UI:SetMessage("Keep at least one rarity selected.", true)
+            return
+        end
+        self.draft.rarities[item.key] = not current
+        ns.UI:SetMessage("")
+        self:Render()
+    end
+end
+
+function Filters:Apply()
+    local ok, err = ns.Filters.Validate(self.draft)
+    if not ok then
+        ns.UI:SetMessage(err or "Invalid filters.", true)
+        return
+    end
+    local applied, applyErr = ns.Auction:SetFilters(self.draft)
+    if not applied then
+        ns.UI:SetMessage(applyErr or "Could not apply filters.", true)
+        return
+    end
+    self:Hide()
+    ns.UI:SetMessage("Buy filters applied.")
+    ns.UI:UpdateStatus()
+end
+
+function Filters:Clear()
+    local applied, err = ns.Auction:ClearFilters()
+    if not applied then
+        ns.UI:SetMessage(err or "Could not clear filters.", true)
+        return
+    end
+    self:Hide()
+    ns.UI:SetMessage("Buy filters cleared.")
+    ns.UI:UpdateStatus()
+end
+
+function Filters:Show()
+    if not self.frame then
+        return false
+    end
+    if not ns.Filters or not ns.Auction or not ns.Auction.GetFilters then
+        return false
+    end
+    local applied = ns.Auction:GetFilters()
+    if not applied then
+        return false
+    end
+    if not self:IsShown() then
+        self.previousMode = ns.UI and ns.UI.state and ns.UI.state.mode or nil
+        if self.previousMode == "FILTERS" then
+            self.previousMode = nil
+        end
+    end
+    self.draft = ns.Filters.Copy(applied)
+    self.cursor = 1
+    self.top = 1
+    self.pendingG = false
+    if ns.UI and ns.UI.listHeader then
+        ns.UI.listHeader:Hide()
+    end
+    if ns.UI and ns.UI.listArea then
+        ns.UI.listArea:Hide()
+    end
+    self.frame:Show()
+    if ns.UI then
+        ns.UI.state.mode = "FILTERS"
+        ns.UI:Refresh()
+        ns.UI:FocusKeys()
+    end
+    return true
+end
+
+function Filters:Hide(skipRefresh)
+    if not self.frame or not self:IsShown() then
+        return
+    end
+    self.frame:Hide()
+    if ns.UI then
+        if ns.UI.listHeader then
+            ns.UI.listHeader:Show()
+        end
+        if ns.UI.listArea then
+            ns.UI.listArea:Show()
+        end
+        if ns.UI.state and ns.UI.state.mode == "FILTERS" then
+            local returnMode = self.previousMode
+            if not returnMode or returnMode == "FILTERS" then
+                returnMode = "NORMAL"
+            end
+            ns.UI.state.mode = returnMode
+        end
+        self.previousMode = nil
+        if not skipRefresh then
+            ns.UI:Refresh()
+            ns.UI:FocusKeys()
+        end
+        ns.UI:UpdateStatus()
+    end
+end
+
+function Filters:Key(token, isRepeat)
+    if self.pendingG then
+        self.pendingG = false
+        if token == "g" then
+            self.cursor = 1
+            self.top = 1
+            self:Render()
+        end
+        return true
+    end
+    if token == "Esc" or token == "q" or token == "Q" then
+        self:Hide()
+    elseif token == "j" or token == "Down" then
+        self:Move(1)
+    elseif token == "k" or token == "Up" then
+        self:Move(-1)
+    elseif token == "g" then
+        self.pendingG = true
+    elseif token == "G" then
+        self.cursor = #self.items
+        self:Render()
+    elseif token == "Home" then
+        self.cursor = 1
+        self:Render()
+    elseif token == "End" then
+        self.cursor = #self.items
+        self:Render()
+    elseif token == "C-d" or token == "PageDown" then
+        self:Move(self.visibleRows or 5)
+    elseif token == "C-u" or token == "PageUp" then
+        self:Move(-(self.visibleRows or 5))
+    elseif token == "Enter" or token == "o" or token == "Space" then
+        if not isRepeat then
+            self:ToggleSelected()
+        end
+    elseif token == "a" then
+        if not isRepeat then
+            self:Apply()
+        end
+    elseif token == "c" then
+        if not isRepeat then
+            self:Clear()
+        end
+    elseif token == "Tab" or token == "S-Tab" then
+        local delta = token == "Tab" and 1 or -1
+        self:Hide(true)
+        ns.UI:NextTab(delta)
+        ns.UI:FocusKeys()
+    end
+    return true
+end
