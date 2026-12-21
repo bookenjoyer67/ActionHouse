@@ -1,0 +1,109 @@
+# AGENTS.md
+
+ActionHouse is a Lua 5.1 addon for **WoW Forever only**. It uses the modern
+`C_AuctionHouse` API and targets the Forever client described by
+`ActionHouse.toc`. Do not add retail, Classic, or other flavor support unless
+explicitly requested.
+
+This file applies to the entire repository.
+
+## Working in this repository
+
+- Start with `git status --short`. The checkout may contain unrelated or
+  concurrent work; preserve it and never revert files outside your task.
+- Keep changes focused. Do not reformat whole files or perform unrelated cleanup.
+- Do not commit, push, create tags, or publish releases unless explicitly asked.
+- Never commit secrets or print token values. The CurseForge token exists only
+  as the GitHub `release` environment secret `CF_API_TOKEN`.
+- Update `CHANGELOG.md` for user-visible changes when appropriate.
+- Keep documentation accurate when behavior, commands, or workflows change.
+
+## Required checks
+
+Run both suites before handing off behavior changes:
+
+```bash
+lua5.1 tests/run.lua
+lua5.1 tests/smoke_ui.lua
+```
+
+CI also checks every Lua file with `luac5.1 -p`, builds the addon without
+uploading it, and verifies the packaged zip.
+
+Behavior changes need matching coverage. Put parsing, planning, state, and
+non-UI logic tests in `tests/run.lua`; put UI, keymap, prompt, and workflow
+tests in `tests/smoke_ui.lua`. Do not weaken existing tests to make a change
+pass.
+
+Formatting uses `stylua.toml`; linting uses `selene.toml`. Do not introduce
+unrelated formatting churn.
+
+## Repository layout
+
+- `Core.lua`: addon namespace, runtime version, initialization.
+- `Actions.lua`: buy/post/observe action flows, quote guards, posting rules.
+- `Sell.lua`, `Manage.lua`, `Scan.lua`, `Auction.lua`: auction-house flows.
+- `State.lua`, `History.lua`, `Memory.lua`: state and persistence.
+- `Targets.lua`, `Kits.lua`, `Value.lua`: target board, shopping kits, value lens.
+- `Tutorial.lua`, `Demo.lua`, `Theme.lua`, `Fonts.lua`: tutorial, demo, appearance.
+- `Compat.lua`, `Throttle.lua`: client/API compatibility and throttle handling.
+- `Commands.lua`, `Keymap.lua`, `UI/`: command handling, keyboard input, frames.
+- `Util/`: shared helpers.
+- `Bindings.xml`: key-binding declarations.
+- `tests/run.lua`, `tests/smoke_ui.lua`: headless Lua 5.1 test suites with WoW
+  API stubs. They must not require a running game client.
+- `.github/workflows/`, `.github/scripts/`: CI and release automation.
+- `release.sh`: one-command local release helper (preflight, metadata commit,
+  CI wait, tag, Release watch). It is development tooling and must not ship.
+- `ActionHouse.toc`: shipped files and load order.
+- `.pkgmeta`: files excluded from release packages.
+
+Read the nearby code before changing a module. Follow its existing patterns
+rather than introducing a parallel abstraction.
+
+## Lua and addon conventions
+
+- Use Lua 5.1 syntax only. Do not use Lua 5.2+ features or external libraries.
+- Use four-space indentation and local declarations. Do not add globals; keep
+  addon code under the existing namespace pattern.
+- Route client-version differences through existing compatibility helpers rather
+  than scattering version checks.
+- Keep WoW API access working in the headless test environment; use the existing
+  mocks and guards.
+- Do not broaden `AllowLoadGameType`, `Interface`, or `X-Compatible-With` beyond
+  WoW Forever without explicit instruction.
+- Preserve user-safety behavior:
+  - Commands stage forms or quotes; they do not bypass confirmation.
+  - Purchases, posts, bids, and cancellations remain confirmation-gated.
+  - Do not bypass Blizzard's auction-house throttle or protected-call rules.
+  - Do not add unrequested network communication, telemetry, or data sharing.
+- New runtime Lua files must be listed in `ActionHouse.toc` in the correct load
+  order. CI rejects packages where packaged Lua files and TOC entries differ.
+- Development-only files must be excluded through `.pkgmeta`; `install.sh` reads
+  the same ignore list so local installs match release zips.
+
+## Packaging and releases
+
+- Never commit build output. `.release/`, `dist/`, `.release-notes.md`, and
+  `.release-pkgmeta.yaml` are generated and ignored.
+- CI runs on pull requests and `main`. It never receives repository secrets.
+- Releases are cut only from annotated tags named `X.Y.Z` with no `v` prefix,
+  reachable from `main`, with a matching `## X.Y.Z` section in `CHANGELOG.md`.
+- The tag is the version source of truth. Use `./release.sh X.Y.Z` for normal
+  releases; it updates release metadata in `CHANGELOG.md`, `ActionHouse.toc`,
+  and `Core.lua` as part of the release commit. Do not bump those files by hand
+  for a release; the workflow also stamps the tagged version into the build
+  workspace.
+- The release workflow verifies the commit, preflights and checks the package,
+  then uses one packager run so CurseForge and the GitHub Release receive the
+  same zip. The changelog section is used as release notes.
+- `CF_API_TOKEN` is required. A missing or rejected token must fail the release,
+  never silently produce a GitHub-only release.
+- `workflow_dispatch` with `skip_curseforge` is recovery-only, for when
+  CurseForge already accepted the file but the GitHub upload failed. Never rerun
+  a normal release after both uploads succeeded; it creates a duplicate
+  CurseForge file.
+- Keep workflow actions pinned to immutable revisions and keep secrets scoped to
+  the publish job/environment.
+
+See `README.md` for local install and release instructions.

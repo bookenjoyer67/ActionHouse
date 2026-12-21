@@ -7,6 +7,8 @@ ignore:
   - .selene.toml
   - stylua.toml
   - install.sh
+  - release.sh
+  - AGENTS.md
   - dist
   - tests
   - .release-notes.md
