@@ -148,10 +148,14 @@ function UI:CreateFrame()
     frame:Hide()
 
     self.updateEvents = CreateFrame("Frame")
-    self.updateEvents:SetScript("OnEvent", function(_, _, key)
+    self.updateEvents:SetScript("OnEvent", function(_, _, key, down)
         if key == "LSHIFT" or key == "RSHIFT" then
+            local shift = down == 1 or down == true
             if self.frame and self.frame:IsShown() and self.state and not self.state.demo then
-                self:UpdateShiftComparison()
+                self:UpdateShiftComparison(shift)
+            elseif not shift and self.shiftCompareState then
+                self:ClearShiftComparison()
+                self.shiftCompareState = false
             end
             self:RefreshUpdateDriver()
         end
@@ -1625,6 +1629,9 @@ function UI:Refresh()
 end
 
 function UI:RefreshDetails()
+    if self.shiftCompareState then
+        self:UpdateShiftComparison()
+    end
     if not self.detail then
         return
     end
@@ -3380,10 +3387,13 @@ local function setItemComparison(tooltip, compare)
     end
 end
 
-function UI:ShowUpgradeTooltip(row, owner)
+function UI:ShowUpgradeTooltip(row, owner, compare)
     local tooltip = rawget(_G, "GameTooltip")
     if not tooltip or not row or not row.itemLink then
         return
+    end
+    if compare == nil then
+        compare = shiftDown()
     end
     tooltip:SetOwner(owner, "ANCHOR_RIGHT")
     local linked = pcall(tooltip.SetHyperlink, tooltip, row.itemLink)
@@ -3391,68 +3401,87 @@ function UI:ShowUpgradeTooltip(row, owner)
         tooltip:AddLine(tostring(row.name or "?"))
     end
     tooltip:Show()
-    setItemComparison(tooltip, shiftDown())
+    setItemComparison(tooltip, compare == true)
+end
+
+function UI:IsShiftComparisonActive()
+    return self.shiftCompareState == true
 end
 
 function UI:ClearShiftComparison()
-    if self.shiftTooltipRow then
-        self.shiftTooltipRow = nil
-        local tooltip = rawget(_G, "GameTooltip")
-        if tooltip then
-            local hide = rawget(_G, "GameTooltip_HideShoppingTooltips")
-            if type(hide) == "function" then
-                pcall(hide, tooltip)
-            end
-            tooltip:Hide()
+    self.shiftTooltipRow = nil
+    self.shiftTooltipOwner = nil
+    local tooltip = rawget(_G, "GameTooltip")
+    if tooltip then
+        local hide = rawget(_G, "GameTooltip_HideShoppingTooltips")
+        if type(hide) == "function" then
+            pcall(hide, tooltip)
         end
+        tooltip:Hide()
     end
 end
 
-function UI:UpdateShiftComparison()
+function UI:UpdateShiftComparison(shiftOverride)
+    local shift
+    if type(shiftOverride) == "boolean" then
+        shift = shiftOverride
+    else
+        shift = shiftDown()
+    end
+    local wasComparing = self.shiftCompareState == true
+    self.shiftCompareState = shift
+
     if not self.frame or not self.frame:IsShown() or not self.state or self.state.demo then
         self:ClearShiftComparison()
         return
     end
 
-    local shift = shiftDown()
-    local hover = self.hoverUpgrade
-    local stateChanged = shift ~= self.shiftCompareState
-    self.shiftCompareState = shift
+    local blocked = (self.prompt and self.prompt:IsShown())
+        or (self.confirm and self.confirm:IsShown())
+        or (self.help and self.help:IsShown())
+        or (self.sellForm and self.sellForm:IsShown())
 
-    if hover then
-        self.shiftTooltipRow = nil
-        if stateChanged and self.hoverUpgradeRow then
-            self:ShowUpgradeTooltip(hover, self.hoverUpgradeRow)
+    if not shift then
+        if wasComparing or self.shiftTooltipRow or self.shiftTooltipOwner then
+            self:ClearShiftComparison()
+        end
+        local hover = self.hoverUpgrade
+        if
+            wasComparing
+            and not blocked
+            and hover
+            and hover.view == "upgrade"
+            and hover.itemLink
+            and self.hoverUpgradeRow
+        then
+            self:ShowUpgradeTooltip(hover, self.hoverUpgradeRow, false)
         end
         return
     end
 
-    if
-        not shift
-        or (self.prompt and self.prompt:IsShown())
-        or (self.confirm and self.confirm:IsShown())
-        or (self.help and self.help:IsShown())
-        or (self.sellForm and self.sellForm:IsShown())
-    then
+    if blocked then
         self:ClearShiftComparison()
         return
     end
+
     local row = self.state:GetSelected()
     if not row or not row.itemLink then
         self:ClearShiftComparison()
         return
     end
-    if self.shiftTooltipRow == row then
-        return
-    end
-    self:ClearShiftComparison()
     local rowFrame
     if self.list and self.list.rowFrames and self.list.state then
         local index = self.state.cursor - self.state.top + 1
         rowFrame = self.list.rowFrames[index]
     end
+    local owner = rowFrame or self.frame
+    if self.shiftTooltipRow == row and self.shiftTooltipOwner == owner then
+        return
+    end
+    self:ClearShiftComparison()
     self.shiftTooltipRow = row
-    self:ShowUpgradeTooltip(row, rowFrame or self.frame)
+    self.shiftTooltipOwner = owner
+    self:ShowUpgradeTooltip(row, owner, true)
 end
 
 function UI:SearchUpgrade(row)

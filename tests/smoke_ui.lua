@@ -263,6 +263,14 @@ function gameTooltip:AddLine()
 end
 _G.GameTooltip = gameTooltip
 
+gameTooltip.__compare = false
+function GameTooltip_ShowCompareItem()
+    gameTooltip.__compare = true
+end
+function GameTooltip_HideShoppingTooltips()
+    gameTooltip.__compare = false
+end
+
 local pendingTimers = {}
 local function flushTimers(maxDelay)
     maxDelay = maxDelay or math.huge
@@ -4175,6 +4183,101 @@ ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
 flushTimers()
 check("shift owned rows", ns.UI.state:GetRowCount() == 3, ns.UI.state:GetRowCount())
 
+;(function()
+    local function fireEvent(frame, event, ...)
+        local handler = frame and frame.__scripts and frame.__scripts.OnEvent
+        if handler then
+            handler(frame, event, ...)
+        end
+    end
+
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    shiftDown = false
+    ns.UI.shiftCompareState = false
+    ns.UI:ClearShiftComparison()
+    gameTooltip.__shown = false
+    gameTooltip.__owner = nil
+    gameTooltip.__link = nil
+    gameTooltip.__compare = false
+    local shiftOwnedRow1 = ns.UI.state.rows[1]
+    local shiftOwnedRow2 = ns.UI.state.rows[2]
+    local shiftFrame1 = rowFrameFor(1)
+    local shiftFrame2 = rowFrameFor(2)
+    shiftDown = false
+    fireEvent(ns.UI.updateEvents, "MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    check(
+        "shift modifier event inspects cursor row without update",
+        gameTooltip.__shown == true
+            and gameTooltip.__link == shiftOwnedRow1.itemLink
+            and gameTooltip.__owner == shiftFrame1
+            and gameTooltip.__compare == true
+            and ns.UI.state.cursor == 1,
+        tostring(gameTooltip.__link) .. "/" .. tostring(gameTooltip.__compare)
+    )
+    shiftDown = true
+    rowMouseEnter(2)
+    check(
+        "shift hover does not replace cursor tooltip",
+        gameTooltip.__shown == true
+            and gameTooltip.__link == shiftOwnedRow1.itemLink
+            and gameTooltip.__owner == shiftFrame1,
+        tostring(gameTooltip.__link)
+    )
+    ns.Keymap:OnKey("j", "J")
+    check(
+        "shift keyboard move updates cursor tooltip",
+        ns.UI.state.cursor == 2
+            and gameTooltip.__shown == true
+            and gameTooltip.__link == shiftOwnedRow2.itemLink
+            and gameTooltip.__owner == shiftFrame2,
+        tostring(ns.UI.state.cursor) .. "/" .. tostring(gameTooltip.__link)
+    )
+    rowMouseEnter(1)
+    local shiftFrameLeave = rowFrameFor(1)
+    if shiftFrameLeave and shiftFrameLeave.__scripts.OnLeave then
+        shiftFrameLeave.__scripts.OnLeave(shiftFrameLeave)
+    end
+    check(
+        "shift row leave preserves cursor tooltip",
+        gameTooltip.__shown == true
+            and gameTooltip.__link == shiftOwnedRow2.itemLink
+            and gameTooltip.__owner == shiftFrame2,
+        tostring(gameTooltip.__link)
+    )
+    ns.UI.list.frame.__scripts.OnMouseWheel(ns.UI.list.frame, 1)
+    check(
+        "shift wheel move updates cursor tooltip",
+        ns.UI.state.cursor == 1
+            and gameTooltip.__shown == true
+            and gameTooltip.__link == shiftOwnedRow1.itemLink
+            and gameTooltip.__owner == shiftFrame1,
+        tostring(ns.UI.state.cursor) .. "/" .. tostring(gameTooltip.__link)
+    )
+    mouseLeftDown = true
+    rowMouseDown(2, "LeftButton")
+    rowMouseUp(2, "LeftButton")
+    mouseLeftDown = false
+    check(
+        "shift click updates cursor tooltip",
+        ns.UI.state.cursor == 2
+            and gameTooltip.__shown == true
+            and gameTooltip.__link == shiftOwnedRow2.itemLink
+            and gameTooltip.__owner == shiftFrame2,
+        tostring(ns.UI.state.cursor) .. "/" .. tostring(gameTooltip.__link)
+    )
+    shiftDown = false
+    fireEvent(ns.UI.updateEvents, "MODIFIER_STATE_CHANGED", "LSHIFT", 0)
+    check(
+        "shift release hides cursor tooltip",
+        gameTooltip.__shown == false
+            and gameTooltip.__compare == false
+            and ns.UI.shiftCompareState == false
+            and ns.UI.frame:GetScript("OnUpdate") == nil,
+        tostring(gameTooltip.__shown) .. "/" .. tostring(ns.UI.shiftCompareState)
+    )
+end)()
+
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 local ownedShiftRow = ns.UI.state:GetSelected()
@@ -4204,8 +4307,16 @@ end
 check("shift owned unlinked row", ownedUnlinkedIndex ~= nil)
 ns.UI.state:SetCursor(ownedUnlinkedIndex)
 ns.UI:Refresh()
+rowMouseEnter(1)
 ns.UI:UpdateShiftComparison()
-check("shift owned unlinked no tooltip", gameTooltip.__shown == false and ns.UI.shiftTooltipRow == nil)
+check(
+    "shift owned unlinked cursor ignores linked hover",
+    gameTooltip.__shown == false and ns.UI.shiftTooltipRow == nil,
+    tostring(gameTooltip.__shown) .. "/" .. tostring(ns.UI.shiftTooltipRow)
+)
+if rowFrameFor(1).__scripts.OnLeave then
+    rowFrameFor(1).__scripts.OnLeave(rowFrameFor(1))
+end
 shiftDown = false
 
 ns.UI.state:SetCursor(2)

@@ -92,7 +92,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 - When the Cheap Upgrades addon is installed, an **Upgrades** tab shows its suggested gear upgrades.
 - Results are read from Cheap Upgrades; ActionHouse does not start scans or send extra auction house queries.
-- Each row shows the watched spec(s) it upgrades and the equipped item it replaces. Hold `Shift` to show the normal Blizzard item comparison for the selected or hovered upgrade.
+- Each row shows the watched spec(s) it upgrades and the equipped item it replaces. Hold `Shift` to show the normal Blizzard item comparison for the list cursor row on any tab; moving the cursor with keys, the wheel, or a click updates it, and hovering another row does not override it.
 - Filter or sort by spec, and press `Enter` on an upgrade to search for that item in Buy. Scan from `/cu` first if the list is empty.
 
 ### Price history

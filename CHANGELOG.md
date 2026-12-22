@@ -2,6 +2,7 @@
 
 ## 0.9.11
 
+- Make the list cursor row the single source for Shift item inspection. Pressing Shift now shows the Blizzard comparison for the cursor row immediately, keyboard/wheel/click cursor changes refresh it, and hovering another row neither overrides nor hides it. Releasing Shift clears the comparison and restores normal hover tooltips.
 - Refactor cancellation into a shared `CancelService` job/pending/prompt/cleanup state machine and a single `ProtectedActions` layer. Owned single/bulk cancels and own-lot cancels share that cancellation state and use Blizzard's native `CANCEL_AUCTION` popup as the confirmation dialog, while keeping their own skip and stop behavior.
 - Use Blizzard's `CANCEL_AUCTION` dialog for every cancel with visible ActionHouse keybindings: `y`/`Y` confirms and `n`/`N`/`Esc` cancels (key repeat is ignored). The popup is raised above the ActionHouse window and its original frame strata/level are restored when it closes. Mouse accept lets Blizzard's own button perform the protected cancel; keyboard confirm uses the hardware-key path. Bulk and own-lot cancels show one popup per listing and wait for `AUCTION_CANCELED` before showing the next; declining, externally closing, or blocking the popup aborts and clears the cancel job so retries are never stuck.
 - Add Confirm and Cancel buttons to non-cancel confirmation dialogs. Confirm and Cancel are clickable and use the same safety and blocked-prompt checks as `y` and `n`/`Esc`; keyboard `y` continues to honor dialog cooldown.
