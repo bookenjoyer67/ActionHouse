@@ -84,7 +84,7 @@ local LESSONS = {
             {
                 id = "mouse",
                 title = "Mouse and back",
-                text = "Left-click selects a row, dragging across rows enters visual mode, and right-click runs the row's main action. Middle-click goes back like Backspace. Buttons and Sell form fields are clickable too.",
+                text = "Left-click selects a row and right-click runs the row's main action. Press v (or V) for visual mode, or drag across rows with the mouse. Middle-click goes back like Backspace. Buttons and Sell form fields are clickable too.",
                 info = true,
                 target = "list",
             },
