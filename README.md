@@ -25,6 +25,7 @@ This build is for Forever only. It does not target retail or other Classic clien
 - `/ahv` — show or hide ActionHouse.
 - Open the auction house — ActionHouse opens automatically to your favorites by default.
 - `/` — search; a grey suffix previews a recent search, `Tab` accepts it, `Shift-Tab` restores the previous prefix. A zero-result search from Sell, Owned, Bids, or Upgrades switches to Buy and searches there.
+- `A` — search the selected item in Auctionator (when installed) and switch to Auctionator's auction house UI.
 - `:blizzard` — hide ActionHouse and return to Blizzard's auction house.
 - `/ahv demo` — try every screen with fixture data. Demo mode never sends real auction house actions.
 - `/ahv status` — show load, query, throttle, and UI diagnostics.
@@ -103,6 +104,17 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - `:history` opens a panel for the selected item with a chart, current/previous change, low/high/average/median, trend direction, volatility, and recent samples.
 - `:history <itemID|name>` opens a tracked item; `:history clear [itemID|name]` removes recorded history.
 
+### Auctionator integration
+
+Auctionator remains a full companion addon; ActionHouse never edits Auctionator's saved variables directly and only writes shopping lists through Auctionator's API after an explicit command.
+
+- **Fallback prices:** targets, kit estimates, the value lens, item details, and the sell form can use Auctionator's last low with its age when live data or local history is missing. Live quotes always win. A sell form only falls back when Blizzard's price query has no listing or fails, and never overwrites a manual/touched price. Toggle with `:set ator=on|off` (default on).
+- **History import:** Auctionator's daily price history can be imported into ActionHouse history as `auctionator` samples. `:auctionator history [itemID|name]` imports the selected or named item and opens the panel; completed scans also enrich tracked items; `:auctionator sync [tracked|all]` batch-imports known items or the whole Auctionator database.
+- **Shopping lists:** `:auctionator lists` lists Auctionator lists; `:auctionator import <list> [as <kit>] [markup <pct>]` imports one as a kit (resolving item names through normal auction searches); `:auctionator export <kit> [as <name>]` writes a kit to an Auctionator list. Replacing an existing kit or Auctionator list asks for confirmation.
+- **Navigation and search:** press `A` on a selected Buy, Sell, Owned, Bids, Upgrades, target, kit, or kit-component row to hide ActionHouse and send that item to Auctionator's search UI. On a kit list, `A` sends all kit components. `:auctionator` switches to Auctionator's UI; `:auctionator search <terms>` / `:auctionator exact <terms>` hand searches off to Auctionator. `:auctionator status` reports API availability, price fallback, shopping lists, and scan state.
+- **Scan automation:** `:set autoscan=on` starts one incremental Auctionator scan after the auction house opens when no scan or modal action is already running (default off). Database updates from completed scans refresh ActionHouse rows, boards, and fallback prices.
+- **Diagnostics:** `:probe` reports the Auctionator API functions and integration status.
+
 ### Market actions and repeat
 
 - Capped commodity orders from the command line: `:buy 20 "Copper Ore" <= 45s` resolves the exact commodity, loads its lots, and proposes the cheapest quantity within the ceiling.
@@ -175,6 +187,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 | `B` | buyout |
 | `p` | post (Sell) |
 | `f` | toggle favorite (Buy/Upgrades) |
+| `A` | search the selected item (or kit components) in Auctionator |
 | `b` / `B` / `Enter` in visual | buy selected commodity lots or non-commodity item auctions together |
 | `x` / `Delete` | cancel selected owned auction(s); visual selection cancels all selected, `Nx` cancels `N` from cursor |
 | `v` / `V` | visual mode on the current row (in Sell, select stacks before `p`/`Enter` to batch post) |
@@ -236,6 +249,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:refresh` | refresh the current view |
 | `:more` | load more buy results |
 | `:scan [incremental\|replicate\|status]` | start an Auctionator scan (when installed) |
+| `:auctionator [status\|lists\|import ...\|export ...\|history ...\|sync ...\|search ...]` | open Auctionator, share lists, import history, or search items (alias `:ator`) |
 | `:history [itemID\|name\|clear]` | show recorded price history and trend for the selected or named item |
 | `:upgrades` | Cheap Upgrades suggestions (when installed) |
 | `:tab <name>` | switch tab |
@@ -254,6 +268,8 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 :set gags=on|off          one-shot Flash Bang, Sap, and Murloc effects (default on)
 :set lens=on|off          relative value annotations in Buy (default on)
 :set postrules=on|off     remember relative posting rules after success (default on)
+:set ator=on|off          use Auctionator fallback prices (default on)
+:set autoscan=on|off      start one incremental Auctionator scan when the AH opens (default off)
 :set theme=<name>         switch theme, including WoW, joke, Gosling, and custom themes
 :theme                    open the theme picker
 :theme <name>             switch theme directly; aliases such as gosling and drive work
@@ -287,7 +303,7 @@ These diagnostics are safe to leave enabled; `:probe` does not make mutating auc
 
 ## Compatibility
 
-ActionHouse uses the modern `C_AuctionHouse` API and Blizzard's auction house frames. Other auction house addons (Auctionator, TSM, Auctioneer, etc.) may also hook the same APIs. If you see duplicate windows or missing results, try ActionHouse with the other auction house addon disabled. Please report compatibility problems on the CurseForge project page.
+ActionHouse uses the modern `C_AuctionHouse` API and Blizzard's auction house frames. Auctionator is supported as an optional companion: ActionHouse can use its prices as labelled fallbacks, import its daily history, share shopping lists as kits, hand searches off to Auctionator, and start scans without replacing Auctionator's UI or settings. Other auction house addons (TSM, Auctioneer, etc.) may also hook the same APIs. If you see duplicate windows or missing results, try ActionHouse with the other auction house addon disabled. Please report compatibility problems on the CurseForge project page.
 
 ## Development
 

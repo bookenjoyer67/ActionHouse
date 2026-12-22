@@ -16,6 +16,8 @@ local DEFAULTS = {
     themeGags = true,
     updateNotices = true,
     valueLens = true,
+    auctionatorPrices = true,
+    auctionatorAutoScan = false,
     postRulesEnabled = true,
     targets = {
         version = 1,
@@ -159,7 +161,8 @@ local function showUsage()
     ns:Print("  :sell  :owned  :bids  :post  :cancel  :raise [money]  :price")
     ns:Print("  :search <text>  :filter <expr>  :sort <field> [asc|desc]  :set <key>=<value>")
     ns:Print("  :buy [qty]  :bid [money]  :messages  :version  :refresh  :more")
-    ns:Print("  :scan [incremental|replicate|status]  :history [itemID|name|clear]")
+    ns:Print("  :scan [incremental|replicate|status]  :auctionator [lists|import|export|history|sync|status]")
+    ns:Print("  :history [itemID|name|clear]  :set ator=on|off  :set autoscan=on|off")
     ns:Print("  :back  :tab <name>  :b / :blizzard  :q  :reload")
 end
 
@@ -200,6 +203,9 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
         if ns.Throttle then
             ns.Throttle:Init()
+        end
+        if ns.Auctionator then
+            ns.Auctionator:Init()
         end
         if ns.Auction then
             ns.Auction:Init()

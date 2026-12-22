@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Integrate ActionHouse with Auctionator as a companion: a shared bridge uses Auctionator's public API with the `ActionHouse` caller ID, fixes the previous price API call signature, and keeps all Auctionator reads guarded and non-destructive.
+- Use Auctionator's last low and age as labelled fallback prices for target/kit estimates, the value lens, item details, and sell-form auto-pricing when live data is unavailable; live quotes and touched manual prices always take precedence. Import Auctionator daily price history (`:auctionator history`, `:auctionator sync`) into ActionHouse history with deduplication, and enrich scan tracking with it.
+- Add Auctionator navigation and list sharing: `A` opens the selected item or kit components in Auctionator, `:auctionator` switches to Auctionator's UI, and `:auctionator lists|import|export` shares shopping lists with kits (with confirmation before replacing existing kits/lists). Add `:set ator=on|off` and opt-in `:set autoscan=on|off` incremental scan on auction-house open. Update help, tutorial, README, and probe diagnostics.
+
 ## 0.10.4
 
 - Desloping the owned tab.<!-- release.sh: Edit these release notes, save, and close the editor. -->

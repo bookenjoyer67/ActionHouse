@@ -347,6 +347,72 @@ function Sell:GetItemKey(location, itemID)
     return copy, nil
 end
 
+function Sell:GetAuctionatorPrice(form)
+    if not form or (ns.db and ns.db.auctionatorPrices == false) then
+        return nil
+    end
+    local Auctionator = ns.Auctionator
+    if not Auctionator or type(Auctionator.Price) ~= "function" then
+        return nil
+    end
+    return Auctionator:Price(form.itemID, {
+        itemLink = form.itemLink,
+        itemKey = form.itemKey,
+        name = form.name,
+    })
+end
+
+function Sell:ApplyAuctionatorFallback(form)
+    if not form or self.form ~= form or self.posting or form.priceTouched or not form.autoPrice then
+        return false
+    end
+    local info = self:GetAuctionatorPrice(form)
+    if not info or not tonumber(info.price) or tonumber(info.price) <= 0 then
+        return false
+    end
+    local base = math.max(1, math.floor(tonumber(info.price)))
+    local rule = form.pricingRule
+    local price = base
+    if rule and rule.mode == "under" then
+        price = math.max(1, base - (tonumber(rule.amount) or 1))
+    elseif not rule then
+        price = undercutPrice(base, false)
+    end
+    if price < 1 then
+        price = 1
+    end
+    form.priceFallback = info
+    local applied
+    if form.commodity then
+        applied = self:ApplyMarketPrice(form, price, nil, nil, false)
+    else
+        applied = self:ApplyMarketPrice(form, nil, nil, price, false)
+    end
+    if not applied then
+        return false
+    end
+    if form.pricingRule then
+        form.priceSource = "rule"
+    else
+        form.priceSource = "auctionator"
+    end
+    self:RenderForm()
+    return true
+end
+
+function Sell:OnAuctionatorUpdate()
+    local form = self.form
+    if not form or form.priceTouched or self.posting or not form.autoPrice then
+        return
+    end
+    if form.priceSource == "auctionator" or (form.priceSource == "rule" and form.priceFallback) then
+        if not self:ApplyAuctionatorFallback(form) and form.priceSource == "auctionator" then
+            self:ApplyDefaultPrice(form)
+            self:RenderForm()
+        end
+    end
+end
+
 function Sell:GetPriceLabel(form)
     if not form then
         return "none"
@@ -354,11 +420,26 @@ function Sell:GetPriceLabel(form)
     if form.priceTouched then
         return "manual"
     end
+    local fallback = form.priceFallback
+    local fallbackAge
+    if fallback and ns.Auctionator and type(ns.Auctionator.FormatAge) == "function" then
+        fallbackAge = ns.Auctionator:FormatAge(fallback.age)
+    end
     if form.priceSource == "rule" and form.pricingRule then
-        return ns.Actions and ns.Actions.FormatPricing and ns.Actions:FormatPricing(form.pricingRule) or "rule"
+        local label = ns.Actions and ns.Actions.FormatPricing and ns.Actions:FormatPricing(form.pricingRule) or "rule"
+        if fallback then
+            label = label .. " (Auctionator " .. tostring(fallbackAge or "cached") .. ")"
+        end
+        return label
     end
     if form.priceQueryToken then
         return "searching AH"
+    end
+    if form.priceSource == "auctionator" then
+        if fallback then
+            return "Auctionator " .. tostring(fallbackAge or "cached") .. " - 1c"
+        end
+        return "Auctionator - 1c"
     end
     if form.priceSource == "market" then
         return form.priceOwn and "own listing" or "lowest -1c"
@@ -385,6 +466,7 @@ function Sell:ApplyDefaultPrice(form)
     form.priceTouched = false
     form.priceOwn = false
     form.priceLookup = nil
+    form.priceFallback = nil
     form.priceSource = defaultPrice > 0 and "vendor" or "off"
 
     if form.commodity then
@@ -470,6 +552,7 @@ function Sell:ApplyPostingRule(form, pricing)
         mode = pricing.mode,
         amount = pricing.mode == "under" and math.max(1, math.floor(tonumber(pricing.amount) or 1)) or nil,
     }
+    form.priceFallback = nil
     form.priceTouched = false
     form.priceOwn = false
     form.priceSource = "rule"
@@ -526,7 +609,7 @@ function Sell:RequestPrice(form, isRetry)
         if infoOk and type(info) == "table" then
             form.itemKeyInfo = info
         else
-            if not isRetry then
+            if not self:ApplyAuctionatorFallback(form) and not isRetry then
                 self:SchedulePriceRetry(form)
             end
             return false
@@ -550,6 +633,7 @@ function Sell:RequestPrice(form, isRetry)
     local sent = call(sendName, form.itemKey, sorts, splitOwned)
     if not sent then
         form.priceLookup = "failed"
+        self:ApplyAuctionatorFallback(form)
         if not isRetry then
             self:SchedulePriceRetry(form)
         end
@@ -576,6 +660,9 @@ function Sell:ArmPriceTimeout(form, token)
         form.priceQueryToken = nil
         form.priceQueryWaitingForSent = nil
         form.priceLookup = "timeout"
+        if self:ApplyAuctionatorFallback(form) then
+            return
+        end
         self:RenderForm()
     end)
 end
@@ -613,7 +700,9 @@ function Sell:OnThrottleEvent(kind)
             form.priceQueryWaitingForSent = nil
             form.priceQueryToken = nil
             form.priceLookup = "failed"
-            self:RenderForm()
+            if not self:ApplyAuctionatorFallback(form) then
+                self:RenderForm()
+            end
         end
     end
 end
@@ -663,6 +752,7 @@ function Sell:HandleCommodityPrice(itemID)
 
     form.priceQueryToken = nil
     form.priceQueryWaitingForSent = nil
+    form.priceFallback = nil
     if form.priceTouched then
         form.priceLookup = "done"
         return
@@ -694,6 +784,10 @@ function Sell:HandleCommodityPrice(itemID)
 
     if form.pricingRule then
         if not bestOther then
+            if self:ApplyAuctionatorFallback(form) then
+                self:Notify("No live listing; priced from " .. ns.Auctionator:Label(form.priceFallback) .. ".")
+                return
+            end
             form.priceLookup = "none"
             form.priceSource = "off"
             self:Notify("No competing listing to price against; enter a price.", true)
@@ -713,6 +807,10 @@ function Sell:HandleCommodityPrice(itemID)
 
     if not best then
         form.priceLookup = "none"
+        if self:ApplyAuctionatorFallback(form) then
+            self:Notify("No live listing; priced from " .. ns.Auctionator:Label(form.priceFallback) .. ".")
+            return
+        end
         self:RenderForm()
         return
     end
@@ -756,6 +854,7 @@ function Sell:HandleItemPrice(itemKey)
 
     form.priceQueryToken = nil
     form.priceQueryWaitingForSent = nil
+    form.priceFallback = nil
     if form.priceTouched then
         form.priceLookup = "done"
         return
@@ -794,6 +893,10 @@ function Sell:HandleItemPrice(itemKey)
 
     if not best then
         form.priceLookup = "none"
+        if self:ApplyAuctionatorFallback(form) then
+            self:Notify("No live listing; priced from " .. ns.Auctionator:Label(form.priceFallback) .. ".")
+            return
+        end
         self:RenderForm()
         return
     end

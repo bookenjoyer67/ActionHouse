@@ -224,7 +224,7 @@ local LESSONS = {
             {
                 id = "history",
                 title = "Inspect price history",
-                text = "ActionHouse records prices when you view lots and after Auctionator scans. :history opens the selected item's chart and trend summary.",
+                text = "ActionHouse records prices when you view lots and after Auctionator scans, and can import Auctionator's daily history. :history opens the selected item's chart and trend summary; :auctionator history imports one item.",
                 action = "Press : and run history. Close the panel with Esc or q.",
                 hint = "Press :, run history, then press Esc.",
                 target = "list",
@@ -252,7 +252,7 @@ local LESSONS = {
             {
                 id = "more",
                 title = "More commands",
-                text = ":set changes preferences such as auto, confirm, scrolloff, buyqty, lens, postrules, gags, text, and theme. :want <item> <= <price> and :wants track targets; :kit plans a shopping list and :kit run guides checkout; :rules lists posting rules and . repeats the last buy or post. :upgrades opens Cheap Upgrades suggestions when that addon is installed. :scan controls Auctionator scans when available.",
+                text = ":set changes preferences such as auto, confirm, scrolloff, buyqty, lens, postrules, gags, text, ator, autoscan, and theme. :want <item> <= <price> and :wants track targets; :kit plans a shopping list and :kit run guides checkout; :rules lists posting rules and . repeats the last buy or post. :upgrades opens Cheap Upgrades suggestions when that addon is installed. :scan controls Auctionator scans, and :auctionator opens Auctionator, shares shopping lists, and imports price history.",
                 info = true,
                 target = "status",
             },
