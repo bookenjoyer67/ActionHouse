@@ -2,7 +2,7 @@
 ## Title: ActionHouse
 ## Notes: Vim-style keyboard control for the WoW Forever auction house. Type /ahv.
 ## Author: Argus
-## Version: 0.9.10
+## Version: 0.9.11
 ## X-License: MIT
 ## X-Curse-Project-ID: 1827802
 ## X-Website: https://www.curseforge.com/wow/addons/actionhouse
@@ -16,6 +16,8 @@
 ## X-Compatible-With: forever
 
 Compat.lua
+CancelService.lua
+ProtectedActions.lua
 Throttle.lua
 Theme.lua
 Util/Money.lua

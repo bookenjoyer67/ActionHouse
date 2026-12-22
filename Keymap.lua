@@ -76,6 +76,12 @@ function Keymap:OnKey(token, raw, isRepeat)
         return true
     end
 
+    if ns.ProtectedActions and ns.ProtectedActions:HasCancelPrompt() then
+        if ns.ProtectedActions:HandleCancelKey(token, isRepeat) then
+            return true
+        end
+    end
+
     if state.mode == "CONFIRM" then
         return ui.confirm:Key(token, isRepeat)
     end

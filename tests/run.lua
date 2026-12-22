@@ -23,6 +23,8 @@ end
 
 loadModule("Util/Money.lua")
 loadModule("Util/Keys.lua")
+loadModule("CancelService.lua")
+loadModule("ProtectedActions.lua")
 loadModule("State.lua")
 loadModule("History.lua")
 loadModule("Value.lua")
@@ -124,6 +126,75 @@ local from, to = state:GetVisualRange()
 eq("visual from", from, 1)
 eq("visual to", to, 7)
 eq("visual selection", #state:GetSelection(), 7)
+state:StopVisual()
+state:StartVisualAt(4, 2)
+from, to = state:GetVisualRange()
+eq("visual start at anchor", from, 2)
+eq("visual start at cursor", to, 4)
+eq("visual start at selection", #state:GetSelection(), 3)
+state:StopVisual()
+
+local CancelService = ns.CancelService
+local cancelRows = { { id = 1 }, { id = 2 }, { id = 3 } }
+local cancelJob = CancelService.NewJob(cancelRows, 1)
+eq("cancel job total", cancelJob.total, 3)
+eq("cancel job skipped", cancelJob.skipped, 1)
+eq("cancel job state", cancelJob.state, "ready")
+local nextCancelRow = CancelService.NextRow(cancelJob, function(row)
+    return row.id ~= 2
+end)
+eq("cancel next row", nextCancelRow and nextCancelRow.id, 1)
+local key = CancelService.RecordPending(cancelJob, 1, nextCancelRow)
+eq("cancel pending key", key, 1)
+eq("cancel pending count", CancelService.PendingCount(cancelJob), 1)
+eq("cancel pending index", cancelJob.index, 2)
+eq("cancel pending state", cancelJob.state, "awaiting-server")
+local token = CancelService.BeginPrompt(cancelJob, 42)
+eq("cancel prompt token", token, 1)
+eq("cancel prompt auction", cancelJob.promptAuctionID, 42)
+check("cancel prompt awaits", cancelJob.awaitingConfirm == true and cancelJob.state == "awaiting-confirm")
+CancelService.ClearPrompt(cancelJob)
+check(
+    "cancel prompt cleared",
+    cancelJob.awaitingConfirm == false
+        and cancelJob.promptToken == 2
+        and cancelJob.promptAuctionID == nil
+)
+local thirdRow = CancelService.NextRow(cancelJob, function(row)
+    return row.id ~= 2
+end)
+eq("cancel skips ineligible row", thirdRow and thirdRow.id, 3)
+eq("cancel skipped count", cancelJob.skipped, 2)
+CancelService.RecordPending(cancelJob, 3, thirdRow)
+eq("cancel two pending", CancelService.PendingCount(cancelJob), 2)
+local takenKey, takenRow = CancelService.TakePending(cancelJob, 1)
+eq("cancel take pending key", takenKey, 1)
+eq("cancel take pending row", takenRow and takenRow.id, 1)
+eq("cancel pending after take", CancelService.PendingCount(cancelJob), 1)
+eq("cancel drop pending", CancelService.DropPending(cancelJob), 1)
+check("cancel drop marks failed", cancelJob.failed == 1 and CancelService.PendingCount(cancelJob) == 0)
+CancelService.Clear(cancelJob, "aborted")
+eq("cancel clear state", cancelJob.state, "aborted")
+check("cancel clear resets queue", cancelJob.awaitingConfirm == false and next(cancelJob.pending) == nil)
+
+local stoppedJob = CancelService.NewJob(cancelRows, 0)
+CancelService.RecordPending(stoppedJob, 1, cancelRows[1])
+CancelService.ClearPrompt(stoppedJob)
+eq("cancel stop remaining count", CancelService.StopRemaining(stoppedJob), 2)
+eq("cancel stopped skipped", stoppedJob.skipped, 2)
+eq("cancel stopped index", stoppedJob.index, 4)
+eq("cancel stopping state", stoppedJob.state, "stopping")
+check("cancel stopped complete", CancelService.IsComplete(stoppedJob) == false)
+CancelService.TakePending(stoppedJob, 1)
+check("cancel stopped complete after settle", CancelService.IsComplete(stoppedJob) == true)
+
+local protected = ns.ProtectedActions
+check(
+    "blocked action matcher recognizes AuctionHouse and calls",
+    protected:IsBlockedAuctionAction("ActionHouse", "CancelAuction")
+        and protected:IsBlockedAuctionAction("Other", "PlaceBid")
+        and not protected:IsBlockedAuctionAction("Other", "SomeUnrelatedCall")
+)
 
 local early = State.New()
 eq("default scrolloff gives bottom lookahead", early.scrolloff, 10)

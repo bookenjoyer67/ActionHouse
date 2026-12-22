@@ -30,6 +30,24 @@ lua5.1 tests/smoke_ui.lua
 CI also checks every Lua file with `luac5.1 -p`, builds the addon without
 uploading it, and verifies the packaged zip.
 
+After the checks pass, import the changed addon into the active WoW Forever
+client so it can be tested in game:
+
+```bash
+./install.sh
+```
+
+If the active client uses a different AddOns path, set `WOW_FOREVER_ADDONS` to
+its `Interface/AddOns` directory before running `./install.sh`. Use `/reload`
+in the client after importing.
+
+Before bumping the addon version, compare the existing working tree with
+upstream (`git fetch origin`, then inspect `git status --short`,
+`git rev-parse HEAD origin/main`, and `git diff origin/main`). If the working
+tree matches upstream, bump the version in `CHANGELOG.md`, update all version
+references in `ActionHouse.toc` and `Core.lua`, rerun the checks, and import the
+updated addon into the active client.
+
 Behavior changes need matching coverage. Put parsing, planning, state, and
 non-UI logic tests in `tests/run.lua`; put UI, keymap, prompt, and workflow
 tests in `tests/smoke_ui.lua`. Do not weaken existing tests to make a change
@@ -43,6 +61,10 @@ unrelated formatting churn.
 - `Core.lua`: addon namespace, runtime version, initialization.
 - `Actions.lua`: buy/post/observe action flows, quote guards, posting rules.
 - `Sell.lua`, `Manage.lua`, `Scan.lua`, `Auction.lua`: auction-house flows.
+- `CancelService.lua`: shared cancellation queue state machine (pending rows,
+  prompts, skipping, stopping, cleanup).
+- `ProtectedActions.lua`: keyboard/protected-call dispatch and Blizzard
+  `CANCEL_AUCTION` popup lifecycle/key handling.
 - `State.lua`, `History.lua`, `Memory.lua`: state and persistence.
 - `Targets.lua`, `Kits.lua`, `Value.lua`: target board, shopping kits, value lens.
 - `Tutorial.lua`, `Demo.lua`, `Theme.lua`, `Fonts.lua`: tutorial, demo, appearance.
@@ -66,6 +88,14 @@ rather than introducing a parallel abstraction.
 - Use Lua 5.1 syntax only. Do not use Lua 5.2+ features or external libraries.
 - Use four-space indentation and local declarations. Do not add globals; keep
   addon code under the existing namespace pattern.
+- Prefer direct, local code over new abstractions. Do not add a shared module,
+  wrapper, generic helper, base class, event bus, or configuration/manager layer
+  for a single caller or one-off case; keep one-off helpers local and accept
+  small duplication across modules. Introduce an abstraction only when multiple
+  real callers share state or invariants (as `CancelService` and
+  `ProtectedActions` do), and avoid pass-through wrappers and re-export layers.
+  Extend the existing `ns` module and panel patterns rather than inventing a new
+  generic framework.
 - Route client-version differences through existing compatibility helpers rather
   than scattering version checks.
 - Keep WoW API access working in the headless test environment; use the existing
@@ -97,10 +127,26 @@ rather than introducing a parallel abstraction.
   the whole row at once or reject a partial quantity as a "whole lot" problem.
 - Normal (non-visual) non-commodity quantity purchases must remain restricted to
   the selected price bucket. Visual mode may spend across selected price rows.
-- `PlaceBid` is protected and must originate from a hardware key event. Bulk
-  non-commodity buying therefore uses one `y` confirmation per auction, issued
-  from the confirmation callback; never call `PlaceBid` from a timer or event
+- `PlaceBid`, `CancelAuction`, and the other mutating auction-house API calls
+  are protected. They work from keyboard events on the key catcher (`y`), but
+  ordinary addon mouse handlers (`Frame:OnMouseDown`, plain `Button:OnClick`)
+  are rejected or silently dropped as addon actions, and `/run` inside a macro
+  is still insecure Lua. Cancellation therefore uses Blizzard's native
+  `CANCEL_AUCTION` static popup (`StaticPopup_Show`) as the confirmation UI:
+  ActionHouse adds `y`/`Y` confirm and `n`/`N`/`Esc` cancel bindings while the
+  popup is open, keyboard confirm uses the hardware-key path, and mouse accept
+  lets Blizzard's own popup button call `C_AuctionHouse.CancelAuction`. Do not
+  reintroduce a hidden proxy/auto-click layer or call `CancelAuction` from
+  plain addon mouse handlers. Owned single/bulk cancels and own-lot cancels
+  share `CancelService`, show one Blizzard popup per listing, and wait for
+  `AUCTION_CANCELED` before showing the next. Bulk non-commodity buying uses
+  one `y` confirmation per auction; never call `PlaceBid` from a timer or event
   callback to advance the queue.
+- If a protected cancel call is refused or fails, abort and clear the cancel
+  job and close its prompt so a later attempt does not report that a bulk
+  cancel is still in progress. Also watch `ADDON_ACTION_BLOCKED` /
+  `ADDON_ACTION_FORBIDDEN` and abort active cancel jobs instead of pretending
+  they are still progressing.
 - Commodity results use a different API/model (`GetCommoditySearchResultInfo`
   and `StartCommoditiesPurchase`); do not apply item-bucket assumptions to
   commodities.
