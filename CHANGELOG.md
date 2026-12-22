@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0
+
+Why not?
+- Use cursor row as the source for Shift item inspection
+- Document commit-per-task and guarded version bump rules for agents
+
+
 ## 0.9.11
 
 - Make the list cursor row the single source for Shift item inspection. Pressing Shift now shows the Blizzard comparison for the cursor row immediately, keyboard/wheel/click cursor changes refresh it, and hovering another row neither overrides nor hides it. Releasing Shift clears the comparison and restores normal hover tooltips.
