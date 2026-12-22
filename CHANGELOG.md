@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1
+
+- Bind Space as an additional confirm and primary-action key
+
+
 ## Unreleased
 
 - Bind `Space` as an additional confirm/primary-action key matching `Enter` across the main list, visual mode, Sell form, target/kit boards, theme picker, filters, tutorial, and confirmation popups. `Space` no longer pages the main list down (`Ctrl-f`/`PageDown` still do), and text prompts keep `Space` as a normal character.
