@@ -12,6 +12,8 @@
 
 ## Unreleased
 
+- Refresh the tutorial's core lesson for current controls and workflows: mouse clicks, drag selection and middle-click Back; `Space`/`o` alongside `Enter`; quantity and one-auction-at-a-time item buying; live filters and category searches; Shift cursor-row comparison and the value lens; current Sell form controls; and Blizzard's cancellation popup with visual bulk cancels. New informational steps cover mouse controls, filters, and inspection without requiring live-only actions in demo mode.
+- Show accounts that have already started the tutorial a one-time in-game message when the tutorial revision changes, pointing them to `:tutorial` to review the updated lesson.
 - Bind `Space` as an additional confirm/primary-action key matching `Enter` across the main list, visual mode, Sell form, target/kit boards, theme picker, filters, tutorial, and confirmation popups. `Space` no longer pages the main list down (`Ctrl-f`/`PageDown` still do), and text prompts keep `Space` as a normal character.
 - Bind middle mouse click within the ActionHouse window to go back like `Backspace`, including item detail, the Sell form, theme picker/editor, and kit boards. Text prompts and confirmation popups remain unchanged, and clicking outside the window does not trigger Back.
 

@@ -640,9 +640,12 @@ do
     local db = Tutorial:GetDB()
     eq("tutorial defaults prompt unseen", db.promptSeen, false)
     eq("tutorial defaults no completions", next(db.completed), nil)
+    check("tutorial fresh account has no update notice", Tutorial:ShowUpdateNotice() == false)
+    eq("tutorial fresh account revision not stamped by notice", db.revision, nil)
     check("tutorial prompt eligible", Tutorial:ShouldPrompt() == true)
     check("tutorial first run auto-starts", Tutorial:PresentWelcome() == true)
     eq("tutorial prompt marked seen when started", db.promptSeen, true)
+    eq("tutorial first run marks current revision", db.revision, 2)
     eq("tutorial first run starts first lesson", fake.coach.lessonId, "core")
     eq("tutorial first run starts at first step", fake.coach.stepId, "move")
     check("tutorial first run has no hub gate", fake.hub == nil)
@@ -654,9 +657,28 @@ do
     eq("tutorial first run exit restores normal state", fake.shown, true)
     eq("tutorial first run exit ends session", Tutorial:IsSessionOpen(), false)
 
-    -- A character change must not reset or duplicate progress.
+    -- A character change must not reset or duplicate progress. Returning accounts
+    -- with an older tutorial receive one update notice, independent of character.
     ns.charDB = { version = 1 }
-    ns.db.tutorial = { version = 1, promptSeen = true, completed = {} }
+    ns.db.tutorial = { version = 1, promptSeen = true, completed = { core = true } }
+    local tutorialMessages = {}
+    local oldPrint = ns.Print
+    ns.Print = function(_, text)
+        tutorialMessages[#tutorialMessages + 1] = text
+    end
+    check("tutorial returning account gets update notice", Tutorial:ShowUpdateNotice() == true)
+    eq("tutorial update notice printed once", #tutorialMessages, 1)
+    check(
+        "tutorial update notice points to tutorial",
+        tutorialMessages[1] and tutorialMessages[1]:find(":tutorial", 1, true) ~= nil,
+        tutorialMessages[1]
+    )
+    eq("tutorial update notice stamps current revision", ns.db.tutorial.revision, 2)
+    check("tutorial update notice does not repeat", Tutorial:ShowUpdateNotice() == false)
+    ns.charDB = { version = 1 }
+    check("tutorial update notice stays account-wide", Tutorial:ShowUpdateNotice() == false)
+    eq("tutorial update notice stays printed once", #tutorialMessages, 1)
+    ns.Print = oldPrint
     fake.shown = true
     local started, startErr = Tutorial:Start("core", { resume = false })
     eq("tutorial core starts", started, true)
@@ -669,11 +691,17 @@ do
     Tutorial:Notify("cursor_moved", { delta = -1 })
     check("tutorial hint after repeated misses", type(fake.coach.feedback) == "string" and fake.coach.feedback ~= "")
     Tutorial:Notify("cursor_moved", { delta = 1 })
-    eq("tutorial movement advances", fake.coach.stepId, "search")
+    eq("tutorial movement advances to mouse info", fake.coach.stepId, "mouse")
+    eq("tutorial mouse step is informational", fake.coach.info, true)
+    eq("tutorial mouse info continues to search", Tutorial:Continue(), true)
+    eq("tutorial mouse step reaches search", fake.coach.stepId, "search")
     Tutorial:Notify("search_submitted", { text = "   ", tab = "buy" })
     eq("tutorial empty search ignored", fake.coach.stepId, "search")
     Tutorial:Notify("search_submitted", { text = "copper", tab = "buy" })
-    eq("tutorial search advances", fake.coach.stepId, "buy")
+    eq("tutorial search advances to filter info", fake.coach.stepId, "filters")
+    eq("tutorial filter step is informational", fake.coach.info, true)
+    eq("tutorial filter info continues to buy", Tutorial:Continue(), true)
+    eq("tutorial filter step reaches buy", fake.coach.stepId, "buy")
     Tutorial:Notify("confirm_resolved", { accepted = false, action = "buy", source = "demo" })
     eq("tutorial declined buy does not advance", fake.coach.stepId, "buy")
     Tutorial:Notify("confirm_resolved", { accepted = true, action = "bid", source = "demo" })
@@ -685,7 +713,10 @@ do
     Tutorial:Notify("confirm_resolved", { accepted = true, action = "buy", visual = true, lots = 1, source = "demo" })
     eq("tutorial core visual requires two lots", fake.coach.stepId, "visual_buy")
     Tutorial:Notify("confirm_resolved", { accepted = true, action = "buy", visual = true, lots = 2, source = "demo" })
-    eq("tutorial core visual advances to sell", fake.coach.stepId, "sell")
+    eq("tutorial core visual advances to inspection info", fake.coach.stepId, "inspect")
+    eq("tutorial inspection step is informational", fake.coach.info, true)
+    eq("tutorial inspection info continues to sell", Tutorial:Continue(), true)
+    eq("tutorial inspection step reaches sell", fake.coach.stepId, "sell")
     Tutorial:Notify("confirm_resolved", { accepted = true, action = "post", source = "demo" })
     eq("tutorial sell advances", fake.coach.stepId, "owned")
     Tutorial:Notify("confirm_resolved", { accepted = true, action = "cancel", source = "demo" })
@@ -739,22 +770,31 @@ do
     local resumeOK = Tutorial:Start("core", { resume = false })
     eq("tutorial replay starts", resumeOK, true)
     Tutorial:Notify("cursor_moved", { delta = 1 })
+    Tutorial:Continue()
     Tutorial:Notify("search_submitted", { text = "copper", tab = "buy" })
-    eq("tutorial replay position", ns.db.tutorial.position.step, "buy")
+    eq("tutorial replay position", ns.db.tutorial.position.step, "filters")
     Tutorial:Stop("test")
     eq("tutorial stop preserves active false", Tutorial:IsActive(), false)
-    eq("tutorial stop preserves position", ns.db.tutorial.position.step, "buy")
+    eq("tutorial stop preserves position", ns.db.tutorial.position.step, "filters")
     eq("tutorial stop hides coach", fake.coach, nil)
     ns.charDB = { version = 1 }
     Tutorial:Start("core", { resume = true })
-    eq("tutorial resume lands on saved step", fake.coach.stepId, "buy")
+    eq("tutorial resume lands on saved step", fake.coach.stepId, "filters")
+    Tutorial:Continue()
+    eq("tutorial resume continues forward", fake.coach.stepId, "buy")
     Tutorial:Back()
-    eq("tutorial back goes to previous step", fake.coach.stepId, "search")
+    eq("tutorial back goes to previous info step", fake.coach.stepId, "filters")
+    Tutorial:Back()
+    eq("tutorial back goes to search", fake.coach.stepId, "search")
+    Tutorial:Back()
+    eq("tutorial back goes to mouse info", fake.coach.stepId, "mouse")
     Tutorial:Back()
     eq("tutorial back reaches move", fake.coach.stepId, "move")
     eq("tutorial back clamps at first step", Tutorial:Back(), false)
     Tutorial:Skip()
-    eq("tutorial skip advances", fake.coach.stepId, "search")
+    eq("tutorial skip advances", fake.coach.stepId, "mouse")
+    Tutorial:Continue()
+    eq("tutorial skip reaches search", fake.coach.stepId, "search")
     Tutorial:Exit()
     eq("tutorial exit restores session false", Tutorial:IsSessionOpen(), false)
     eq("tutorial replay keeps completed mark", ns.db.tutorial.completed.core, true)
@@ -762,7 +802,9 @@ do
     -- Table of contents lists every lesson and returns to the current step when closed.
     Tutorial:Start("core", { resume = false })
     Tutorial:Notify("cursor_moved", { delta = 1 })
+    Tutorial:Continue()
     Tutorial:Notify("search_submitted", { text = "copper", tab = "buy" })
+    Tutorial:Continue()
     Tutorial:OpenContents()
     eq("tutorial contents mode", fake.hub.mode, "toc")
     eq("tutorial contents lists every lesson", #fake.hub.lessons, #Tutorial:Lessons())
@@ -792,7 +834,9 @@ do
     eq("tutorial paused combat blocks progress", fake.coach.stepId, "move")
     Tutorial:SetPaused(false)
     Tutorial:Notify("cursor_moved", { delta = 1 })
-    eq("tutorial resumes after combat", fake.coach.stepId, "search")
+    eq("tutorial resumes after combat", fake.coach.stepId, "mouse")
+    Tutorial:Continue()
+    eq("tutorial combat resume continues to search", fake.coach.stepId, "search")
     Tutorial:Exit()
 
     Tutorial:Start("themes", { resume = false })
@@ -842,6 +886,8 @@ do
     eq("tutorial reset clears completions", next(ns.db.tutorial.completed), nil)
     eq("tutorial reset clears position", ns.db.tutorial.position, nil)
     eq("tutorial reset clears prompt seen", ns.db.tutorial.promptSeen, false)
+    eq("tutorial reset stamps current revision", ns.db.tutorial.revision, 2)
+    check("tutorial reset does not queue update notice", Tutorial:ShowUpdateNotice() == false)
     eq("tutorial reset leaves character data alone", ns.charDB.tutorial, nil)
     check("tutorial reset makes prompt eligible", Tutorial:ShouldPrompt() == true)
 

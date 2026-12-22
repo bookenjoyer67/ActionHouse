@@ -221,6 +221,9 @@ events:SetScript("OnEvent", function(_, event, ...)
         ns:Print(
             "loaded. Open the auction house or use |cffffff00/ahv demo|r; |cffffff00/ahv status|r shows diagnostics."
         )
+        if ns.Tutorial and ns.Tutorial.ShowUpdateNotice then
+            ns.Tutorial:ShowUpdateNotice()
+        end
         if C_Timer and C_Timer.After then
             C_Timer.After(1.5, function()
                 if not ns.disabled and ns.UI and ns.UI.AutoStartTutorialOnLogin then
