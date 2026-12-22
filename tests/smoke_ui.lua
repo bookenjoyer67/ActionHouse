@@ -4440,6 +4440,10 @@ check(
 )
 check("previous cancel pin cleared", ns.Manage.cancelPin == nil, ns.Manage.cancelPin and ns.Manage.cancelPin.auctionID)
 
+ns.Manage.ownedTerminal = {}
+ns.Manage.ownedSnapshots = {}
+ns.Manage.ownedPendingByName = {}
+ns.Manage.ownedNotices = {}
 ownedResults = {
     {
         auctionID = 501,
@@ -6974,6 +6978,10 @@ do
 
     -- Count prefix selects rows from the cursor.
     ns.Manage.optimisticCancelled = {}
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
     ownedResults = {
         {
             auctionID = 821,
@@ -7608,6 +7616,176 @@ do
     ns.UI:Hide()
 end
 
+-- API-reported terminal owned rows survive refreshes that drop them ----------
+do
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage.cancelJob = nil
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    local function ownedInfo(auctionID, status, timeLeftSeconds)
+        return {
+            auctionID = auctionID,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 10,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = timeLeftSeconds,
+            status = status,
+            bidder = nil,
+        }
+    end
+    local function removeOwned(auctionID)
+        for index, info in ipairs(ownedResults) do
+            if info.auctionID == auctionID then
+                table.remove(ownedResults, index)
+                return
+            end
+        end
+    end
+    local function ownedRow(auctionID)
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.auctionID == auctionID then
+                return row
+            end
+        end
+        return nil
+    end
+    ownedResults = {
+        ownedInfo(291, 0, 3000),
+        ownedInfo(292, 0, 2000),
+        ownedInfo(293, 0, 0),
+        ownedInfo(294, 1, 0),
+    }
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "server terminal rows report expired and sold",
+        ns.UI.state:GetRowCount() == 4
+            and ownedRow(293)
+            and ownedRow(293).status == "expired"
+            and ownedRow(294)
+            and ownedRow(294).status == "sold",
+        tostring(ownedRow(293) and ownedRow(293).status) .. "/" .. tostring(ownedRow(294) and ownedRow(294).status)
+    )
+    removeOwned(293)
+    removeOwned(294)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "dropped server terminal rows remain visible after refresh",
+        ns.UI.state:GetRowCount() == 4
+            and ownedRow(293)
+            and ownedRow(293).status == "expired"
+            and ownedRow(294)
+            and ownedRow(294).status == "sold",
+        tostring(ns.UI.state:GetRowCount())
+            .. "/"
+            .. tostring(ownedRow(293) and ownedRow(293).status)
+            .. "/"
+            .. tostring(ownedRow(294) and ownedRow(294).status)
+    )
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.UI:Hide()
+end
+
+-- Pending name-only owned notices expire instead of leaking to new rows ------
+do
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage.cancelJob = nil
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    local function ownedInfo(auctionID)
+        return {
+            auctionID = auctionID,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = 3000,
+            status = 0,
+            bidder = nil,
+        }
+    end
+    local function ownedRow(auctionID)
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.auctionID == auctionID then
+                return row
+            end
+        end
+        return nil
+    end
+    ownedResults = { ownedInfo(971), ownedInfo(972) }
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionExpired,
+        "Test Item",
+        nil
+    )
+    check(
+        "ambiguous name notice queues pending resolution",
+        ns.Manage.ownedPendingByName["test item"] ~= nil
+            and ownedRow(971).status == "active"
+            and ownedRow(972).status == "active",
+        tostring(ns.Manage.ownedPendingByName["test item"])
+    )
+    advanceTime(20)
+    table.remove(ownedResults, 2)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "stale pending name notice expires before marking rows",
+        ns.Manage.ownedPendingByName["test item"] == nil
+            and ns.UI.state:GetRowCount() == 1
+            and ownedRow(971)
+            and ownedRow(971).status == "active",
+        tostring(ns.UI.state:GetRowCount()) .. "/" .. tostring(ownedRow(971) and ownedRow(971).status)
+    )
+    ownedResults[#ownedResults + 1] = ownedInfo(973)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "new listing is not marked by expired pending notice",
+        ownedRow(973) and ownedRow(973).status == "active",
+        ownedRow(973) and ownedRow(973).status
+    )
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.UI:Hide()
+end
+
 -- Owned notices normalize links, capture hidden notices, and use chat fallback -
 do
     local function run()
@@ -7660,6 +7838,14 @@ do
         end
         return nil
     end
+    local function removeOwned(auctionID)
+        for index, info in ipairs(ownedResults) do
+            if info.auctionID == auctionID then
+                table.remove(ownedResults, index)
+                return
+            end
+        end
+    end
     local linkText = "|cff1eff00|Hitem:2771::::::::32:::::::|h[Test Item]|h|r"
 
     openOwned({ 961, 962, 963, 964, 965 })
@@ -7673,15 +7859,20 @@ do
     local linkRow = liveOwnedRow(961)
     local sameNameRow = liveOwnedRow(962)
     check(
-        "formatted link notice matches row by name",
-        linkRow and linkRow.status == "sold" and sameNameRow and sameNameRow.status == "active",
+        "formatted link notice defers ambiguous same-name row",
+        linkRow and linkRow.status == "active" and sameNameRow and sameNameRow.status == "active",
         tostring(linkRow and linkRow.status) .. "/" .. tostring(sameNameRow and sameNameRow.status)
     )
     flushTimers()
     check("link notice sends owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    removeOwned(961)
     ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
     flushTimers()
-    check("stale refresh keeps link-matched row sold", liveOwnedRow(961).status == "sold")
+    check(
+        "link notice resolves against dropped row",
+        liveOwnedRow(961) and liveOwnedRow(961).status == "sold" and liveOwnedRow(962).status == "active",
+        tostring(liveOwnedRow(961) and liveOwnedRow(961).status) .. "/" .. tostring(liveOwnedRow(962).status)
+    )
 
     advanceTime(3)
     ns.Manage:OnEvent(
@@ -7691,13 +7882,19 @@ do
         "0"
     )
     check(
-        "zero auction id falls back to name matching",
-        liveOwnedRow(962).status == "sold" and liveOwnedRow(963).status == "active",
+        "zero auction id defers ambiguous name match",
+        liveOwnedRow(962).status == "active" and liveOwnedRow(963).status == "active",
         tostring(liveOwnedRow(962).status) .. "/" .. tostring(liveOwnedRow(963).status)
     )
     flushTimers()
+    removeOwned(962)
     ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
     flushTimers()
+    check(
+        "zero auction id resolves against dropped row",
+        liveOwnedRow(962).status == "sold" and liveOwnedRow(963).status == "active",
+        tostring(liveOwnedRow(962).status) .. "/" .. tostring(liveOwnedRow(963).status)
+    )
 
     advanceTime(3)
     ns.Manage:OnEvent(
@@ -7720,7 +7917,7 @@ do
     local queriesBeforeHidden = calls.queryOwnedCalls
     ns.UI:Hide()
     flushTimers()
-    table.remove(ownedResults, 5)
+    removeOwned(965)
     ns.Manage:OnEvent(
         "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
         Enum.AuctionHouseNotification.AuctionSold,
@@ -7816,14 +8013,20 @@ do
     check("chat notice waits briefly before applying", liveOwnedRow(967).status == "active")
     flushTimers(0.1)
     check(
-        "chat notice marks row sold",
-        liveOwnedRow(967).status == "sold" and liveOwnedRow(968).status == "active",
+        "chat notice defers ambiguous same-name row",
+        liveOwnedRow(967).status == "active" and liveOwnedRow(968).status == "active",
         tostring(liveOwnedRow(967).status) .. "/" .. tostring(liveOwnedRow(968).status)
     )
     flushTimers()
     check("chat notice sends owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    removeOwned(967)
     ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
     flushTimers()
+    check(
+        "chat notice resolves against dropped row",
+        liveOwnedRow(967).status == "sold" and liveOwnedRow(968).status == "active",
+        tostring(liveOwnedRow(967).status) .. "/" .. tostring(liveOwnedRow(968).status)
+    )
 
     advanceTime(3)
     calls.queryOwnedCalls = 0
