@@ -211,6 +211,8 @@ function Auction:Init()
         "AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED",
         "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT",
         "AUCTION_HOUSE_NEW_BID_RECEIVED",
+        "ADDON_ACTION_BLOCKED",
+        "ADDON_ACTION_FORBIDDEN",
     }
 
     for _, event in ipairs(events) do
@@ -351,7 +353,7 @@ function Auction:OnThrottleEvent(kind)
     if self.itemBuyout then
         local job = self.itemBuyout
         if kind == "dropped" then
-            if self:OwnPendingCount(job) > 0 then
+            if ns.CancelService.PendingCount(job) > 0 then
                 self:AbortItemBuyout("the auction house dropped a request", true)
                 return
             elseif job.awaitingConfirm then
@@ -2170,7 +2172,7 @@ function Auction:SendNextItemBuyout()
         return false
     end
     if job.index > job.total then
-        if self:OwnPendingCount(job) == 0 and not job.awaitingConfirm then
+        if ns.CancelService.PendingCount(job) == 0 and not job.awaitingConfirm then
             self:FinishItemBuyout(job)
         end
         return false
@@ -2203,7 +2205,7 @@ function Auction:SendNextItemBuyout()
     job.token = (job.token or 0) + 1
     local token = job.token
     C_Timer.After(ITEM_BUYOUT_FALLBACK, function()
-        if self.itemBuyout == job and self:OwnPendingCount(job) > 0 and job.token == token then
+        if self.itemBuyout == job and ns.CancelService.PendingCount(job) > 0 and job.token == token then
             self:OnItemBuyoutSettled(nil)
         end
     end)
@@ -2219,7 +2221,7 @@ function Auction:IsItemBuyoutPromptReady(job)
     if not job or self.itemBuyout ~= job or not job.awaitingConfirm then
         return false
     end
-    if not job.currentAuctionID or self:OwnPendingCount(job) > 0 then
+    if not job.currentAuctionID or ns.CancelService.PendingCount(job) > 0 then
         return false
     end
     if not self:IsOwnCancelPromptReady(job) then
@@ -2285,7 +2287,7 @@ function Auction:PromptNextItemBuyout()
     local row = self:ItemBuyoutPromptRow(job)
     if not row then
         job.awaitingConfirm = false
-        if job.index > job.total and self:OwnPendingCount(job) == 0 then
+        if job.index > job.total and ns.CancelService.PendingCount(job) == 0 then
             self:FinishItemBuyout(job)
         end
         return false
@@ -2419,7 +2421,7 @@ function Auction:OnItemBuyoutSettled(auctionID)
     job.succeeded = (job.succeeded or 0) + 1
     job.quantity = (job.quantity or 0) + 1
     job.totalCost = (job.totalCost or 0) + (tonumber(pendingRow.price) or 0)
-    local pendingCount = self:OwnPendingCount(job)
+    local pendingCount = ns.CancelService.PendingCount(job)
     if pendingCount == 0 and not job.awaitingConfirm and job.index > job.total then
         self:FinishItemBuyout(job)
         return true
@@ -2498,39 +2500,8 @@ function Auction:ContinueItemBuyout()
     return self:OnItemBuyoutSettled(nil)
 end
 
-function Auction:OwnPendingCount(job)
-    local count = 0
-    for _ in pairs((job and job.pending) or {}) do
-        count = count + 1
-    end
-    return count
-end
-
-function Auction:TakeOwnPendingCancel(job, key)
-    if not job or not job.pending or next(job.pending) == nil then
-        return nil
-    end
-    local chosen
-    if key ~= nil and job.pending[key] ~= nil then
-        chosen = key
-    else
-        for _, pendingKey in ipairs(job.pendingOrder or {}) do
-            if job.pending[pendingKey] ~= nil then
-                chosen = pendingKey
-                break
-            end
-        end
-    end
-    if chosen == nil then
-        return nil
-    end
-    local row = job.pending[chosen]
-    job.pending[chosen] = nil
-    return chosen, row
-end
-
 function Auction:IsOwnCancelPromptReady(job)
-    if self:OwnPendingCount(job) > 0 then
+    if ns.CancelService.PendingCount(job) > 0 then
         return false
     end
     local api = rawget(_G, "C_AuctionHouse")
@@ -2554,53 +2525,8 @@ function Auction:IsOwnCancelPromptReady(job)
     return true
 end
 
-function Auction:CanContinueOwnCancellation(job, token, auctionID)
-    if not job or self.ownCancel ~= job or not job.awaitingConfirm then
-        return false
-    end
-    if token ~= nil and token ~= job.promptToken then
-        return false
-    end
-    local own = job.ownRows and job.ownRows[job.index]
-    if not own then
-        return false
-    end
-    if auctionID ~= nil and tonumber(own.auctionID) ~= tonumber(auctionID) then
-        return false
-    end
-    if not self:IsOwnCancelPromptReady(job) then
-        return false
-    end
-    return self.active ~= false
-end
-
-function Auction:RefreshOwnCancelPromptIfWaiting(job)
-    job = job or self.ownCancel
-    if not job or self.ownCancel ~= job or not job.awaitingConfirm then
-        return
-    end
-    local own = job.ownRows and job.ownRows[job.index]
-    if not own then
-        return
-    end
-    local ui = ns.UI
-    if ui and ui.RefreshNextOwnCancelPrompt then
-        ui:RefreshNextOwnCancelPrompt(job, own, job.promptToken, not self:IsOwnCancelPromptReady(job))
-    end
-end
-
-function Auction:NotifyBlockedOwnCancelPrompt(job, token)
-    if self.ownCancel ~= job or job.promptToken ~= token or not job.awaitingConfirm then
-        return
-    end
-    if not self:IsOwnCancelPromptReady(job) then
-        self:Notify("Waiting for previous cancel; try again in a moment.")
-        self:RefreshOwnCancelPromptIfWaiting(job)
-    end
-end
-
 function Auction:ArmOwnCancelTimeout(job)
-    if not job or self.ownCancel ~= job or self:OwnPendingCount(job) <= 0 then
+    if not job or self.ownCancel ~= job or ns.CancelService.PendingCount(job) <= 0 then
         return
     end
     job.token = (job.token or 0) + 1
@@ -2609,15 +2535,14 @@ function Auction:ArmOwnCancelTimeout(job)
         if self.ownCancel ~= job or job.token ~= token then
             return
         end
-        local remaining = self:OwnPendingCount(job)
+        local remaining = ns.CancelService.PendingCount(job)
         if remaining <= 0 then
             return
         end
-        job.pending = {}
+        ns.CancelService.DropPending(job)
         if job.awaitingConfirm then
             self.lastError = "Cancel status unknown; press y to continue."
             self:Notify(self.lastError, true)
-            self:RefreshOwnCancelPromptIfWaiting(job)
             return
         end
         self:AbortOwnCancel("Cancel timed out; bulk purchase stopped.", true)
@@ -2626,9 +2551,7 @@ end
 
 function Auction:FinishOwnCancellationJob(job)
     self.ownCancel = nil
-    job.token = (job.token or 0) + 1
-    job.pending = {}
-    job.awaitingConfirm = false
+    ns.CancelService.Clear(job, "done")
     if job.otherQuantity < 1 then
         self:Notify("Your listings were cancelled.")
         self:Refresh()
@@ -2646,9 +2569,12 @@ function Auction:FinishOwnCancellationJob(job)
     )
 end
 
-function Auction:SendNextOwnCancellation()
-    local job = self.ownCancel
-    if not job then
+function Auction:PromptNextOwnCancel(job)
+    job = job or self.ownCancel
+    if not job or self.ownCancel ~= job then
+        return false
+    end
+    if job.awaitingConfirm then
         return false
     end
     if not self.active or not self.detail or tonumber(self.detail.itemID) ~= tonumber(job.itemID) then
@@ -2658,7 +2584,7 @@ function Auction:SendNextOwnCancellation()
     local own = job.ownRows and job.ownRows[job.index]
     if not own or own.auctionID == nil then
         job.awaitingConfirm = false
-        if self:OwnPendingCount(job) > 0 then
+        if ns.CancelService.PendingCount(job) > 0 then
             self:ArmOwnCancelTimeout(job)
             self:Touch()
         else
@@ -2666,108 +2592,38 @@ function Auction:SendNextOwnCancellation()
         end
         return false
     end
-    local sent, err = call("CancelAuction", own.auctionID)
-    if not sent then
-        self:AbortOwnCancel("Cancel failed: " .. tostring(err), true)
-        return false
-    end
-    local key = tonumber(own.auctionID) or own.auctionID
-    if job.pending[key] == nil then
-        job.pending[key] = own
-        job.pendingOrder[#job.pendingOrder + 1] = key
-        job.sentCount = (job.sentCount or 0) + 1
-    end
-    job.awaitingConfirm = false
-    self:Notify(string.format("Cancelling your listing %d of %d...", job.index, #job.ownRows))
-    job.index = (job.index or 1) + 1
-    if job.index <= #job.ownRows then
-        self:PromptNextOwnCancel()
-    end
-    self:ArmOwnCancelTimeout(job)
-    self:Touch()
-    return true
-end
-
-function Auction:PromptNextOwnCancel()
-    local job = self.ownCancel
-    if not job or job.awaitingConfirm then
-        return false
-    end
-    if not self.active or not self.detail or tonumber(self.detail.itemID) ~= tonumber(job.itemID) then
-        self:AbortOwnCancel("Bulk purchase stopped because the item is no longer open.", true)
-        return false
-    end
-    local own = job.ownRows and job.ownRows[job.index]
-    if not own then
-        job.awaitingConfirm = false
-        if self:OwnPendingCount(job) > 0 then
-            self:ArmOwnCancelTimeout(job)
-            self:Touch()
-        else
-            self:FinishOwnCancellationJob(job)
-        end
-        return false
-    end
-    local ui = ns.UI
-    if not ui or not ui.IsShown or not ui:IsShown() or not ui.ShowNextOwnCancelPrompt then
-        self:AbortOwnCancel("Bulk purchase cancelled; remaining own listings were not cancelled.", true)
-        return false
-    end
-    job.awaitingConfirm = true
-    job.promptToken = (job.promptToken or 0) + 1
-    local token = job.promptToken
-    local auctionID = own.auctionID
-    C_Timer.After(0, function()
+    local token = ns.CancelService.BeginPrompt(job, own.auctionID)
+    local function accepted(auctionID)
         if self.ownCancel ~= job or job.promptToken ~= token or not job.awaitingConfirm then
-            return
-        end
-        if not self.active or not self.detail or tonumber(self.detail.itemID) ~= tonumber(job.itemID) then
-            job.awaitingConfirm = false
-            self:AbortOwnCancel("Bulk purchase stopped because the item is no longer open.", true)
-            return
-        end
-        if not (ui:IsShown() and ui.state) or not ui.ShowNextOwnCancelPrompt then
-            job.awaitingConfirm = false
-            self:AbortOwnCancel("Bulk purchase cancelled; remaining own listings were not cancelled.", true)
             return
         end
         local currentOwn = job.ownRows and job.ownRows[job.index]
         if not currentOwn or tonumber(currentOwn.auctionID) ~= tonumber(auctionID) then
             return
         end
-        local ready = self:IsOwnCancelPromptReady(job)
-        local shown = ui:ShowNextOwnCancelPrompt(job, currentOwn, token, not ready)
-        if not shown then
-            job.awaitingConfirm = false
-            self:AbortOwnCancel("Bulk purchase cancelled; remaining own listings were not cancelled.", true)
+        local key = tonumber(currentOwn.auctionID) or currentOwn.auctionID
+        ns.CancelService.RecordPending(job, key, currentOwn)
+        self:Notify(string.format("Cancelling your listing %d of %d...", job.index - 1, #job.ownRows))
+        self:ArmOwnCancelTimeout(job)
+        self:Touch()
+    end
+    local function cancelled()
+        if self.ownCancel ~= job or job.promptToken ~= token then
+            return
         end
-    end)
-    return true
-end
-
-function Auction:ContinueOwnCancellation(job, token, auctionID)
-    job = job or self.ownCancel
-    if not job or self.ownCancel ~= job or not job.awaitingConfirm then
-        return false
+        self:StopOwnCancel(job, token)
     end
-    if token ~= nil and token ~= job.promptToken then
-        return false
+    local function failed(message)
+        if self.ownCancel ~= job or job.promptToken ~= token then
+            return
+        end
+        self:AbortOwnCancel("Cancel failed: " .. tostring(message or "unknown error"), true)
     end
-    local own = job.ownRows and job.ownRows[job.index]
-    if not own then
-        return false
-    end
-    if auctionID ~= nil and tonumber(own.auctionID) ~= tonumber(auctionID) then
-        return false
-    end
-    if not self:IsOwnCancelPromptReady(job) then
-        self:Notify("Waiting for previous cancel; try again in a moment.")
-        self:RefreshOwnCancelPromptIfWaiting(job)
-        return false
-    end
-    job.awaitingConfirm = false
-    job.promptToken = (job.promptToken or 0) + 1
-    return self:SendNextOwnCancellation()
+    return ns.ProtectedActions:ShowCancelPrompt(own.auctionID, {
+        onAccepted = accepted,
+        onCancelled = cancelled,
+        onFailed = failed,
+    })
 end
 
 function Auction:OnOwnAuctionCanceled(auctionID)
@@ -2776,21 +2632,25 @@ function Auction:OnOwnAuctionCanceled(auctionID)
         return false
     end
     local key = tonumber(auctionID) or auctionID
-    local confirmedKey = self:TakeOwnPendingCancel(job, key)
+    local confirmedKey = ns.CancelService.TakePending(job, key)
     if confirmedKey == nil then
         return false
     end
     job.token = (job.token or 0) + 1
-    local pendingCount = self:OwnPendingCount(job)
-    if pendingCount == 0 and not job.awaitingConfirm and job.index > #(job.ownRows or {}) then
-        self:FinishOwnCancellationJob(job)
+    local pendingCount = ns.CancelService.PendingCount(job)
+    if pendingCount == 0 then
+        if job.awaitingConfirm then
+            self:Touch()
+            return true
+        end
+        if job.index <= #(job.ownRows or {}) then
+            self:PromptNextOwnCancel(job)
+        else
+            self:FinishOwnCancellationJob(job)
+        end
         return true
     end
-    if job.awaitingConfirm then
-        self:RefreshOwnCancelPromptIfWaiting(job)
-    else
-        self:ArmOwnCancelTimeout(job)
-    end
+    self:ArmOwnCancelTimeout(job)
     self:Touch()
     return true
 end
@@ -2803,7 +2663,7 @@ function Auction:StopOwnCancel(job, token)
     if token ~= nil and token ~= job.promptToken then
         return false
     end
-    job.promptToken = (job.promptToken or 0) + 1
+    ns.CancelService.ClearPrompt(job)
     return self:AbortOwnCancel("Bulk purchase cancelled; remaining own listings were not cancelled.", true)
 end
 
@@ -2813,9 +2673,10 @@ function Auction:AbortOwnCancel(message, isError)
         return false
     end
     self.ownCancel = nil
-    job.token = (job.token or 0) + 1
-    job.pending = {}
-    job.awaitingConfirm = false
+    ns.CancelService.Clear(job, "aborted")
+    if ns.ProtectedActions and ns.ProtectedActions.ClearCancel then
+        ns.ProtectedActions:ClearCancel()
+    end
     if message then
         self:Notify(message, isError)
     end
@@ -2853,7 +2714,7 @@ function Auction:CancelOwnLotsAndPurchaseSelection(plan)
         self:Notify("Your listing has no auction ID.", true)
         return false
     end
-    self.ownCancel = {
+    self.ownCancel = ns.CancelService.NewJob(ownRows, 0, {
         itemID = plan.itemID,
         name = plan.name,
         ownRows = ownRows,
@@ -2862,15 +2723,8 @@ function Auction:CancelOwnLotsAndPurchaseSelection(plan)
         otherEstimatedTotal = plan.otherEstimatedTotal,
         otherMinPrice = plan.otherMinPrice,
         otherMaxPrice = plan.otherMaxPrice,
-        index = 1,
-        pending = {},
-        pendingOrder = {},
-        sentCount = 0,
-        awaitingConfirm = false,
-        promptToken = 0,
-        token = 0,
-    }
-    return self:SendNextOwnCancellation()
+    })
+    return self:PromptNextOwnCancel()
 end
 
 function Auction:ConfirmCommodityPurchase()
@@ -3253,6 +3107,18 @@ function Auction:OnEvent(event, ...)
             if self.active and (self.mode == "browse" or self.mode == "detail") then
                 self:QueueItemInfoRefresh(itemID)
             end
+        end
+        return
+    end
+
+    if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        local addonName, functionName = ...
+        if
+            self.ownCancel
+            and ns.ProtectedActions
+            and ns.ProtectedActions:IsBlockedAuctionAction(addonName, functionName)
+        then
+            self:AbortOwnCancel("Protected auction action was blocked by the client.", true)
         end
         return
     end

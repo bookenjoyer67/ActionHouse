@@ -97,7 +97,17 @@ function UI:Init()
         ns.Manage:Init()
     end
     self:CreateFrame()
+    if ns.ProtectedActions then
+        ns.ProtectedActions:Init()
+    end
     self:CreateKeyCatcher()
+    if self.blocker then
+        self:BindKeyFocus(self.blocker)
+    end
+    if self.scanShield then
+        self:BindKeyFocus(self.scanShield)
+    end
+    self:BindKeyFocusTree(self.frame)
     self:RefreshTabs()
     self:UpdateStatus()
 end
@@ -119,6 +129,9 @@ function UI:CreateFrame()
 
     local frame = CreateFrame("Frame", "ActionHouseVimFrame", UIParent)
     self.frame = frame
+    frame.ProtectedClick = function(_, kind)
+        self:HandleProtectedClick(kind)
+    end
     frame:SetFrameLevel(500)
     frame:SetSize(
         math.max(760, math.floor(UIParent:GetWidth() * 0.86)),
@@ -390,6 +403,9 @@ function UI:CreateFrame()
         self:FocusKeys()
     end)
     frame:SetScript("OnHide", function()
+        if self.list and self.list.CancelMouseDrag then
+            self.list:CancelMouseDrag()
+        end
         self:StopPeriodicSync()
         if self.blocker then
             self.blocker:Hide()
@@ -989,6 +1005,58 @@ function UI:HasFocus()
     return focus == self.catcher or (self.prompt and self.prompt:HasFocus())
 end
 
+function UI:RestoreInputFocus()
+    if not self.frame or not self.frame:IsShown() then
+        return
+    end
+    if self.prompt and self.prompt:IsShown() then
+        if self.prompt.FocusInput then
+            self.prompt:FocusInput()
+        end
+        return
+    end
+    if self.catcher and not self.state.paused then
+        self.catcher:SetFocus()
+    end
+    self:FocusKeys()
+end
+
+function UI:BindKeyFocus(frame)
+    if not frame or rawget(frame, "__ahKeyFocusBound") then
+        return frame
+    end
+    frame.__ahKeyFocusBound = true
+    local function restore()
+        if ns.UI and ns.UI.RestoreInputFocus then
+            ns.UI:RestoreInputFocus()
+        end
+    end
+    if frame.HookScript then
+        frame:HookScript("OnMouseDown", restore)
+        frame:HookScript("OnMouseUp", restore)
+        local objectType = frame.GetObjectType and frame:GetObjectType() or nil
+        if objectType == "Button" then
+            frame:HookScript("OnClick", restore)
+        end
+    end
+    return frame
+end
+
+function UI:BindKeyFocusTree(frame)
+    if not frame then
+        return
+    end
+    self:BindKeyFocus(frame)
+    if frame.GetChildren then
+        local ok, children = pcall(frame.GetChildren, frame)
+        if ok and type(children) == "table" then
+            for _, child in ipairs(children) do
+                self:BindKeyFocusTree(child)
+            end
+        end
+    end
+end
+
 function UI:FocusKeys()
     if not self.frame or not self.frame:IsShown() or self.state.paused then
         return
@@ -1086,6 +1154,9 @@ function UI:SetTab(tab)
     if self:BlockScanAction() then
         return
     end
+    if self.list and self.list.CancelMouseDrag then
+        self.list:CancelMouseDrag()
+    end
     if self.filtersPanel and self.filtersPanel:IsShown() then
         self.filtersPanel:Hide(true)
     end
@@ -1136,9 +1207,9 @@ function UI:SetTab(tab)
         self.upgradesSig = ns.Upgrades:Signature()
     end
     local hints = {
-        buy = "Buy: / search, Enter drill, b bid, B buyout, f favorite; visual B buys lots.",
-        sell = "Sell: select a bag item, p to post.",
-        owned = "Owned: v select, x cancel (visual/Nx), r refresh.",
+        buy = "Buy: / search, Enter drill, b bid, B buyout, f favorite; right click opens or buys; visual B buys lots.",
+        sell = "Sell: select a bag item, p or right click posts.",
+        owned = "Owned: v select, x or right click cancels (visual/Nx), r refresh.",
         bids = "Bids: Enter/b raise, B buyout, r refresh.",
         upgrades = "Upgrades: Enter searches Buy, r refreshes. Scan from /cu.",
     }
@@ -1660,6 +1731,23 @@ end
 function UI:UpdateStatus()
     if not self.statusBar then
         return
+    end
+
+    if self.titleBar and self.titleBar.hint then
+        local tab = self.state.tab
+        local mouseHint
+        if tab == "buy" then
+            mouseHint = "right click opens/buys"
+        elseif tab == "sell" then
+            mouseHint = "right click posts"
+        elseif tab == "owned" then
+            mouseHint = "right click cancels"
+        end
+        local hint = mouseHint and (mouseHint .. "    ? help    :q quit") or "? help    :q quit"
+        if self.titleHintText ~= hint then
+            self.titleHintText = hint
+            self.titleBar.hint:SetText(hint)
+        end
     end
 
     local mode = self.state.mode
@@ -2451,7 +2539,7 @@ function UI:ShowDemo(tab)
     self.state.mode = "NORMAL"
     self:LoadRows()
     self.frame:Show()
-    self:SetMessage("Demo mode: fixtures only. y/n confirmations work; no AH actions are sent.")
+    self:SetMessage("Demo mode: fixtures only. y/n confirmations work; right click rows for buy/post/cancel; no AH actions are sent.")
     self:Refresh()
     self:RefreshTabs()
     self:FocusKeys()
@@ -2496,9 +2584,9 @@ function UI:ShowReal(options)
     if not options or options.favorites ~= false then
         ns.Auction:SearchFavorites()
     elseif #ns.Auction:GetRows() == 0 then
-        self:SetMessage("Live Buy. Press / to search the auction house. :blizzard for the normal AH.")
+        self:SetMessage("Live Buy. Press / to search; right click a row to open or buy. :blizzard for the normal AH.")
     else
-        self:SetMessage("Live Buy. Press / to search; Enter drills in; b bid; B buyout.")
+        self:SetMessage("Live Buy. Press / to search; Enter drills in; b bid; B buyout; right click opens or buys.")
     end
     self:Refresh()
     self:RefreshTabs()
@@ -2829,17 +2917,7 @@ function UI:ConfirmCancelOwned(row)
         self:SetMessage("That auction cannot be cancelled right now.", true)
         return
     end
-    if not self:ConfirmRequired() then
-        ns.Manage:CancelOwned(row)
-        return
-    end
-    local cost = row.cancelCost and ns.Money.Format(row.cancelCost) or "unknown"
-    local text = string.format("Cancel %s? Fee: %s", tostring(row.name or "auction"), cost)
-    self:OpenConfirm(text, function()
-        ns.Manage:CancelOwned(row)
-    end, function()
-        self:SetMessage("Cancel cancelled.")
-    end)
+    ns.Manage:CancelOwned(row)
 end
 
 function UI:ConfirmCancelOwnedSelection(rows)
@@ -2853,8 +2931,6 @@ function UI:ConfirmCancelOwnedSelection(rows)
     end
     local eligible = {}
     local skipped = 0
-    local totalFee = 0
-    local feeKnown = true
     for _, row in ipairs(rows) do
         if not row or row.view ~= "owned" or not row.auctionID or row.status == "sold" or row.status == "expired" then
             skipped = skipped + 1
@@ -2864,11 +2940,6 @@ function UI:ConfirmCancelOwnedSelection(rows)
             end
             if row.canCancel then
                 eligible[#eligible + 1] = row
-                if row.cancelCost then
-                    totalFee = totalFee + row.cancelCost
-                else
-                    feeKnown = false
-                end
             else
                 skipped = skipped + 1
             end
@@ -2882,173 +2953,11 @@ function UI:ConfirmCancelOwnedSelection(rows)
         self:ConfirmCancelOwned(eligible[1])
         return
     end
-    local feeText = ns.Money.Format(totalFee)
-    if not feeKnown then
-        feeText = feeText .. "+"
-    end
-    local text = string.format("Cancel %d auctions? Total fee: %s", #eligible, feeText)
-    if skipped > 0 then
-        text = text .. string.format(" (%d skipped)", skipped)
-    end
-    if not self:ConfirmRequired() then
-        ns.Manage:StartCancelJob(eligible)
-        return
-    end
-    self:OpenConfirm(text, function()
-        ns.Manage:StartCancelJob(eligible)
-    end, function()
-        self:SetMessage("Bulk cancel cancelled.")
-    end, nil, { action = "cancel", visual = true, lots = #eligible, source = "bulk" })
-end
-
-local function bulkCancelPromptText(job, row, waiting)
-    local cost = row.cancelCost and ns.Money.Format(row.cancelCost) or "unknown"
-    local text = string.format(
-        "Cancel %s? Fee: %s  (%d of %d)",
-        tostring(row.name or "auction"),
-        cost,
-        tonumber(job.index) or 1,
-        tonumber(job.total) or 1
+    local suffix = skipped > 0 and string.format(" (%d skipped).", skipped) or "."
+    self:SetMessage(
+        string.format("Confirm cancelling %d auctions in Blizzard's dialog%s y confirms.", #eligible, suffix)
     )
-    if waiting then
-        text = text .. "  [waiting]"
-    end
-    return text
-end
-
-local function ownCancelPromptText(job, row, waiting)
-    local text = string.format(
-        "Cancel your listing %s?  (%d of %d)",
-        tostring(row.name or "auction"),
-        tonumber(job.index) or 1,
-        #(job.ownRows or {})
-    )
-    if waiting then
-        text = text .. "  [waiting]"
-    end
-    return text
-end
-
-function UI:ShowNextBulkCancelPrompt(job, row, token, waiting)
-    if not self.frame or not self:IsShown() or self.state.demo or self.state.tab ~= "owned" then
-        return false
-    end
-    if not row or not job then
-        return false
-    end
-    if ns.Manage and ns.Manage.EnsureCancelInfo then
-        ns.Manage:EnsureCancelInfo(row)
-    end
-    token = token or job.promptToken
-    local auctionID = row.auctionID
-    self:OpenConfirm(bulkCancelPromptText(job, row, waiting), function()
-        if ns.Manage and ns.Manage.ContinueCancelJob then
-            ns.Manage:ContinueCancelJob(job, token, auctionID)
-        end
-    end, function()
-        if ns.Manage and ns.Manage.StopCancelJob then
-            ns.Manage:StopCancelJob(job, token)
-        end
-    end, nil, {
-        action = "cancel",
-        visual = true,
-        lots = job.total,
-        source = "bulk",
-        bulkCancel = true,
-        promptToken = token,
-        cooldown = 0.2,
-        canResolve = function()
-            return ns.Manage
-                and ns.Manage.CanContinueCancelJob
-                and ns.Manage:CanContinueCancelJob(job, token, auctionID) == true
-        end,
-        onBlocked = function()
-            if ns.Manage and ns.Manage.NotifyBlockedCancelPrompt then
-                ns.Manage:NotifyBlockedCancelPrompt(job, token)
-            end
-        end,
-    })
-    if waiting then
-        self.confirm:SetHint("Waiting for previous cancel...  y when ready")
-    else
-        self.confirm:ResetHint()
-    end
-    return true
-end
-
-function UI:RefreshNextBulkCancelPrompt(job, row, token, waiting)
-    if not self.confirm or not self.confirm:IsShown() then
-        return false
-    end
-    local meta = self.confirm.meta
-    if not meta or not meta.bulkCancel or meta.promptToken ~= token then
-        return false
-    end
-    self.confirm.text:SetText(bulkCancelPromptText(job, row, waiting))
-    if waiting then
-        self.confirm:SetHint("Waiting for previous cancel...  y when ready")
-    else
-        self.confirm:ResetHint()
-    end
-    return true
-end
-
-function UI:ShowNextOwnCancelPrompt(job, row, token, waiting)
-    if not self.frame or not self:IsShown() or self.state.demo or not row then
-        return false
-    end
-    token = token or job.promptToken
-    local auctionID = row.auctionID
-    self:OpenConfirm(ownCancelPromptText(job, row, waiting), function()
-        if ns.Auction and ns.Auction.ContinueOwnCancellation then
-            ns.Auction:ContinueOwnCancellation(job, token, auctionID)
-        end
-    end, function()
-        if ns.Auction and ns.Auction.StopOwnCancel then
-            ns.Auction:StopOwnCancel(job, token)
-        end
-    end, nil, {
-        action = "cancel",
-        visual = true,
-        lots = #(job.ownRows or {}),
-        source = "bulk",
-        bulkCancel = true,
-        promptToken = token,
-        cooldown = 0.2,
-        canResolve = function()
-            return ns.Auction
-                and ns.Auction.CanContinueOwnCancellation
-                and ns.Auction:CanContinueOwnCancellation(job, token, auctionID) == true
-        end,
-        onBlocked = function()
-            if ns.Auction and ns.Auction.NotifyBlockedOwnCancelPrompt then
-                ns.Auction:NotifyBlockedOwnCancelPrompt(job, token)
-            end
-        end,
-    })
-    if waiting then
-        self.confirm:SetHint("Waiting for previous cancel...  y when ready")
-    else
-        self.confirm:ResetHint()
-    end
-    return true
-end
-
-function UI:RefreshNextOwnCancelPrompt(job, row, token, waiting)
-    if not self.confirm or not self.confirm:IsShown() then
-        return false
-    end
-    local meta = self.confirm.meta
-    if not meta or not meta.bulkCancel or meta.promptToken ~= token then
-        return false
-    end
-    self.confirm.text:SetText(ownCancelPromptText(job, row, waiting))
-    if waiting then
-        self.confirm:SetHint("Waiting for previous cancel...  y when ready")
-    else
-        self.confirm:ResetHint()
-    end
-    return true
+    ns.Manage:StartCancelJob(eligible)
 end
 
 local function itemBuyoutPromptText(job, row, waiting)
@@ -3105,6 +3014,7 @@ function UI:ShowNextItemBuyoutPrompt(job, row, token, waiting)
     else
         self.confirm:ResetHint()
     end
+    self.confirm:SetConfirmBusy(waiting)
     return true
 end
 
@@ -3122,6 +3032,7 @@ function UI:RefreshNextItemBuyoutPrompt(job, row, token, waiting)
     else
         self.confirm:ResetHint()
     end
+    self.confirm:SetConfirmBusy(waiting)
     return true
 end
 
@@ -3573,29 +3484,23 @@ function UI:ConfirmCommoditySelectionPurchase(rows)
         ns.Auction:StartCommoditySelectionPurchase(rows)
         return
     end
-    local text
     if plan.otherQuantity > 0 then
-        text = string.format(
-            "Selection includes %d of your own lots (%d items). Cancel them and buy %d items from other sellers for about %s?",
-            #plan.ownRows,
-            plan.ownQuantity,
-            plan.otherQuantity,
-            ns.Money.Format(plan.otherEstimatedTotal)
+        self:SetMessage(
+            string.format(
+                "Confirm cancelling %d of your own lots in Blizzard's dialog (y confirms).",
+                #plan.ownRows
+            )
         )
     else
-        text = string.format(
-            "Selection is only your own %d %s (%d items). Cancel %s?",
-            #plan.ownRows,
-            #plan.ownRows == 1 and "lot" or "lots",
-            plan.ownQuantity,
-            #plan.ownRows == 1 and "it" or "them"
+        self:SetMessage(
+            string.format(
+                "Confirm cancelling your %d own %s in Blizzard's dialog (y confirms).",
+                #plan.ownRows,
+                #plan.ownRows == 1 and "lot" or "lots"
+            )
         )
     end
-    self:OpenConfirm(text, function()
-        ns.Auction:CancelOwnLotsAndPurchaseSelection(plan)
-    end, function()
-        self:SetMessage("Bulk purchase cancelled.")
-    end)
+    ns.Auction:CancelOwnLotsAndPurchaseSelection(plan)
 end
 
 function UI:PrimaryAction(action, count)
@@ -3699,7 +3604,7 @@ function UI:PrimaryAction(action, count)
 
     if tab == "sell" then
         if action ~= nil and action ~= "post" then
-            self:SetMessage("Sell uses p to open the posting form.", true)
+            self:SetMessage("Sell: p or right click opens the posting form.", true)
             return
         end
         local selection
@@ -3754,7 +3659,7 @@ function UI:PrimaryAction(action, count)
             end
             self:ConfirmCancelOwned(row)
         else
-            self:SetMessage("Owned: x cancels, r refreshes.", true)
+            self:SetMessage("Owned: x or right click cancels, r refreshes.", true)
         end
         return
     end
@@ -3772,6 +3677,77 @@ function UI:PrimaryAction(action, count)
             self:SetMessage("Bids: Enter/b raise, B buyout, r refresh.", true)
         end
         return
+    end
+end
+
+function UI:HandleProtectedClick(kind)
+    if not self.frame or not self.frame:IsShown() then
+        return false
+    end
+    if kind == "confirm" then
+        if self.confirm and self.confirm:IsShown() then
+            self.confirm:Accept(true)
+            return true
+        end
+    elseif kind == "post" then
+        if
+            self.sellForm
+            and self.sellForm:IsShown()
+            and self.sellForm.postButton
+            and not self.sellForm.postButton.disabled
+            and self.sellForm.Post
+        then
+            self.sellForm:Post()
+            return true
+        end
+    end
+    return false
+end
+
+function UI:MouseContextAction()
+    if self:BlockScanAction() then
+        return
+    end
+    local tab = self.state.tab
+    if tab ~= "buy" and tab ~= "sell" and tab ~= "owned" then
+        return
+    end
+    if tab == "buy" and not self.state.demo and not self:IsLive() then
+        self:SetMessage("Live Buy is unavailable.", true)
+        return
+    end
+
+    local visual = self.state.visualAnchor ~= nil
+    if self.state.demo then
+        if visual then
+            if tab == "buy" then
+                self:DemoVisualAction("buy")
+            elseif tab == "sell" then
+                self:DemoVisualAction("post")
+            elseif tab == "owned" then
+                self:DemoVisualAction("cancel")
+            end
+            return
+        end
+        local row = self.state:GetSelected()
+        if not row then
+            self:SetMessage("No row selected.", true)
+            return
+        end
+        if tab == "buy" then
+            self:DemoAction(row.kind == "commodity" and "buy" or "buyout", 1)
+        else
+            self:DemoAction(tab == "sell" and "post" or "cancel", 1)
+        end
+        return
+    end
+
+    if tab == "buy" then
+        self:PrimaryAction("buyout")
+    elseif tab == "sell" then
+        self:PrimaryAction("post")
+    elseif tab == "owned" then
+        self:PrimaryAction("cancel")
     end
 end
 
@@ -3832,6 +3808,18 @@ function UI:CloseAH()
 end
 
 function UI:Hide()
+    if ns.Auction and ns.Auction.ownCancel and ns.Auction.AbortOwnCancel then
+        ns.Auction:AbortOwnCancel(nil)
+    end
+    if ns.Manage and ns.Manage.IsCancelJobActive and ns.Manage:IsCancelJobActive() then
+        ns.Manage:AbortCancelJob(nil, false)
+    end
+    if ns.ProtectedActions then
+        ns.ProtectedActions:ClearCancel()
+    end
+    if self.list and self.list.CancelMouseDrag then
+        self.list:CancelMouseDrag()
+    end
     if ns.Tutorial then
         ns.Tutorial:OnUIHidden()
     end

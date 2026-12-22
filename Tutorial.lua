@@ -92,7 +92,7 @@ local LESSONS = {
             {
                 id = "buy",
                 title = "Buy and confirm",
-                text = "With a Copper Ore row selected, B buys a commodity (b bids on an item auction). ActionHouse asks y/n before live purchases.",
+                text = "With a Copper Ore row selected, B buys a commodity (b bids on an item auction). Right-clicking a row buys too. ActionHouse asks y/n before live purchases.",
                 action = "Press B, then press y in the confirmation. This is a simulated demo purchase.",
                 hint = "Select Copper Ore, press B, then y.",
                 target = "list",
@@ -121,7 +121,7 @@ local LESSONS = {
             {
                 id = "sell",
                 title = "Sell from your bags",
-                text = "Sell lists auctionable bag items. Enter or p opens the posting form in live mode; in the demo it runs the same confirmation flow.",
+                text = "Sell lists auctionable bag items. Enter, p, or right-click opens the posting form in live mode; in the demo it runs the same confirmation flow.",
                 action = "Press Tab to reach Sell, select a bag stack, press Enter (or p), then y.",
                 hint = "Press Tab, then Enter/p on a bag stack, then y.",
                 target = "tabs:sell",
@@ -130,7 +130,7 @@ local LESSONS = {
             {
                 id = "owned",
                 title = "Owned auctions",
-                text = "Owned shows your active, sold, and expired auctions. x cancels the selected auction. Sold and expired items are collected at the mailbox.",
+                text = "Owned shows your active, sold, and expired auctions. x or right-click cancels the selected auction. Sold and expired items are collected at the mailbox.",
                 action = "Press Tab to reach Owned, press x, then press n to decline the cancellation.",
                 hint = "Press Tab to Owned, select an active auction, press x, then n.",
                 target = "tabs:owned",

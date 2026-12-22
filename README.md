@@ -67,7 +67,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Drill into an item to see its lots and commodity quantities.
 - Sort by name or price; load more results with `m`.
 - Bid, buy out, and buy quantities with a quantity prompt. Commodity quantities default to the amount available at the selected price (toggle with `:set buyqty=on|off`). For non-commodity items, WoW Forever groups identical auctions into one price row: QTY is how many items are available there and BUYOUT is the price of one. The prompt is prefilled with `1`; entering a quantity buys that many individual auctions at the selected price (or from the selected rows in visual mode), one `y` confirmation each, and refreshes the row between purchases. Bid-only and own listings are excluded.
-- Visual-buy multiple commodity price lots or non-commodity item auctions at once: select rows with `v`/`V` and press `b`, `B`, or `Enter`. Commodity buys go through the native cheapest-first quote; non-commodity visual buys can include different prices, ask for a quantity, and buy the selected auctions sequentially with a `y` confirmation for each purchase so every protected buyout has a hardware key event. If a commodity selection includes your own listings, ActionHouse offers to cancel them and then continues buying the remaining selected quantity from other sellers.
+- Visual-buy multiple commodity price lots or non-commodity item auctions at once: select rows with `v`/`V` and press `b`, `B`, or `Enter`. Commodity buys go through the native cheapest-first quote; non-commodity visual buys can include different prices, ask for a quantity, and buy the selected auctions sequentially with a `y` confirmation for each purchase so every protected buyout has a hardware key event. If a commodity selection includes your own listings, ActionHouse cancels them through Blizzard's `CANCEL_AUCTION` dialog (`y` confirms, `n`/`Esc` cancels) and then continues buying the remaining selected quantity from other sellers.
 - Opening the auction house defaults to the Buy tab's favorites view. If you have no favorites yet, it stays there and tells you to press `f` on an item to add one.
 - Toggle auction favorites with `f` on a Buy or Upgrades item (marked with `*` in the list) and search them with `:favorites`.
 - Reads the server throttle and reports query errors instead of failing silently.
@@ -76,16 +76,16 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 - Lists auctionable items from your bags.
 - Searching the bag list with no matches automatically switches to Buy and searches the auction house for the same text.
-- Posting form for quantity, duration, starting bid, buyout, and unit price.
+- Posting form for quantity, duration, starting bid, buyout, and unit price. Use `j`/`k` to select a field, click or use `i`/`e` to edit quantity and prices, choose duration from the clickable `2h`/`8h`/`24h` options, and use `h`/`l` to move between durations or lower/raise the selected price by 1c. `+`/`-` still adjust prices by 1s.
 - Auto-price from the lowest matching listing minus 1c when Blizzard's auto-price is available.
 - Shows deposit, expected total, and the price source.
 - Handles both item and commodity posting, including Blizzard's post-confirmation dialog.
 - Batch-post multiple bag stacks of the same item in one action by selecting them in visual mode (`v`/`V`) and pressing `p` or `Enter`. The Quantity field is the total items to post across the selected stacks and can be reduced below the full amount.
-- Posting shows a progress panel with overall and per-stack bars, native queue/sending/confirmation/multi-sell states, and locks form input while the client posts. Press `Esc` during posting to cancel the remaining multi-sell stacks.
+- Posting shows a progress panel with native queue/sending/confirmation/multi-sell states and locks form input while the client posts. The overall bar appears only when the client reports real multi-sell counts; indeterminate waits are shown as status text without a fake progress fill. Press `Esc` during posting to cancel the remaining multi-sell stacks.
 
 ### Owned and Bids
 
-- Owned auctions with status, cancel fee, and cancellation.
+- Owned auctions with status, cancel fee, and cancellation. Cancelling opens Blizzard's native confirmation dialog with ActionHouse keys: `y` confirms and `n`/`Esc` cancels.
 - Active bids with raise-bid and buyout actions.
 
 ### Cheap Upgrades
@@ -140,6 +140,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Vim-style navigation and counts (`5j`, `gg`, `G`, `Ctrl-d`, `Ctrl-u`), with relative line numbers in the left gutter: the cursor row shows its absolute line and every other row shows its distance from the cursor.
 - Target and kit boards use the same relative-number gutter beside the row text.
 - Visual mode for selecting rows with a distinct cursor accent bar/outline and tinted visual-range fill.
+- Mouse controls for the main list: left click selects a row, left drag across rows enters visual mode, and right click runs the contextual action on Buy (open detail or purchase on item/commodity rows), Sell (post), or Owned (cancel) using the clicked row or active visual range. Confirmation dialogs have clickable Confirm/Cancel buttons, the Sell form has clickable Post Auction/Close/Cancel Remaining buttons, and clicking inside the addon keeps keyboard capture active.
 - Thirty-seven built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
 - WoW-inspired themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, `molten-core`, `duskwood`, `ironforge`, `thunder-bluff`, `zandalar`, `elwynn`, `dalaran`, `blackrock-spire`, and `ungoro` (aliases `ungoro-crater`, `un'goro`, `un'goro-crater`, `crater`).
 - Joke themes: `flash-bang` (blinding light, still readable), `sap` (sleepy stealth green and sap yellow), `murloc` (tidepool teal with a bubble ripple gag), and `hearthstone-inn` (light tavern oak and Hearthstone blue; aliases `hearthstone`, `inn`, `hearth`). Flash Bang, Sap, and Murloc play a one-shot visual gag when selected deliberately with `:theme`, `:set theme=`, or the picker's Enter/click; hover and `j`/`k` previews stay quiet. Hearthstone Inn is static. Disable effects with `:set gags=off`.
@@ -152,7 +153,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Exact quoted searches: `"Copper Ore"` uses ExactMatch with default quality filters; quoted item IDs/links open that exact item directly.
 - Search, local filters (`quality=epic qty>=20 -bound`), and sorting.
 - Command line with completion and history.
-- `y`/`n` confirmations for buying, bidding, and cancelling.
+- `y`/`n` confirmations for buying, bidding, and cancelling, with clickable Confirm and Cancel buttons.
 - Keyboard capture pauses in combat.
 - Window position, text size, history, and settings persist.
 
@@ -177,6 +178,8 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 | `b` / `B` / `Enter` in visual | buy selected commodity lots or non-commodity item auctions together |
 | `x` / `Delete` | cancel selected owned auction(s); visual selection cancels all selected, `Nx` cancels `N` from cursor |
 | `v` / `V` | visual mode on the current row (in Sell, select stacks before `p`/`Enter` to batch post) |
+| left click / left drag | select a row / drag across rows to enter visual mode |
+| right click | Buy: open detail or purchase, Sell: post, Owned: cancel (clicked row or visual range) |
 | `+` / `-` | enlarge / shrink text in 5% steps (80–130%, default 100%, saved) |
 | `Backspace` | back |
 | `Esc` | clear pending keys or close |

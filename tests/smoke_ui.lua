@@ -1,5 +1,6 @@
 local keyboardFocus = nil
 local shiftDown = false
+local mouseLeftDown = false
 local autoPopulatePrice = true
 local postItemNeedsConfirmation = false
 local sellBatchEnabled = false
@@ -18,6 +19,9 @@ local function newObject(kind, name)
         __height = 700,
         __text = "",
         __scripts = {},
+        __hooks = {},
+        __children = {},
+        __attributes = {},
         __events = {},
         __level = 10,
         __points = {},
@@ -59,13 +63,31 @@ local function newObject(kind, name)
         IsVisible = function(self)
             return self.__shown
         end,
+        SetFrameStrata = function(self, strata)
+            self.__strata = strata
+        end,
+        GetFrameStrata = function(self)
+            return rawget(self, "__strata") or "MEDIUM"
+        end,
         SetScript = function(self, script, handler)
             self.__scripts[script] = handler
         end,
         GetScript = function(self, script)
             return self.__scripts[script]
         end,
-        HookScript = function() end,
+        HookScript = function(self, script, handler)
+            self.__hooks[script] = self.__hooks[script] or {}
+            table.insert(self.__hooks[script], handler)
+        end,
+        RegisterForClicks = function(self, ...)
+            self.__clicks = { ... }
+        end,
+        SetAttribute = function(self, key, value)
+            self.__attributes[key] = value
+        end,
+        GetAttribute = function(self, key)
+            return self.__attributes[key]
+        end,
         RegisterEvent = function(self, event)
             self.__events[event] = true
         end,
@@ -142,8 +164,8 @@ local function newObject(kind, name)
             self.__font = { path = path, size = size, flags = flags or "" }
             return true
         end,
-        GetChildren = function()
-            return {}
+        GetChildren = function(self)
+            return self.__children or {}
         end,
         GetParent = function()
             return UIParent
@@ -209,8 +231,13 @@ end
 
 UIParent = newObject("Frame", "UIParent")
 
-function CreateFrame(kind, name)
-    return newObject(kind, name)
+function CreateFrame(kind, name, parent, template)
+    local obj = newObject(kind, name)
+    obj.__template = template
+    if parent and parent.__children then
+        parent.__children[#parent.__children + 1] = obj
+    end
+    return obj
 end
 
 local gameTooltip = {
@@ -305,6 +332,10 @@ function IsShiftKeyDown()
     return shiftDown
 end
 
+function IsMouseButtonDown(button)
+    return button == "LeftButton" and mouseLeftDown
+end
+
 function IsControlKeyDown()
     return false
 end
@@ -348,6 +379,14 @@ Enum = {
         Commodity = 2,
         Item = 1,
         Unknown = 0,
+    },
+    AuctionHouseNotification = {
+        BidPlaced = 0,
+        AuctionRemoved = 1,
+        AuctionWon = 2,
+        AuctionOutbid = 3,
+        AuctionSold = 4,
+        AuctionExpired = 5,
     },
 }
 
@@ -639,6 +678,7 @@ C_AuctionHouse = {
     end,
     QueryOwnedAuctions = function(sorts)
         calls.queryOwned = sorts
+        calls.queryOwnedCalls = (calls.queryOwnedCalls or 0) + 1
     end,
     GetNumOwnedAuctions = function()
         return #ownedResults
@@ -683,6 +723,66 @@ C_AuctionHouse = {
         return { quantity = auctionID == 401 and 1 or 20 }
     end,
 }
+
+__securePopups = {}
+function StaticPopup_Show(which, _arg1, _arg2, data)
+    local button = newObject("Button", "StaticPopup1Button1")
+    button.__scripts.OnClick = function()
+        if which == "CANCEL_AUCTION" and data and data.auctionID then
+            C_AuctionHouse.CancelAuction(data.auctionID)
+        end
+        StaticPopup_Hide(which)
+    end
+    local popupText = newObject("FontString", "StaticPopup1Text")
+    if which == "CANCEL_AUCTION" then
+        popupText:SetText("Cancel this auction?")
+    end
+    local dialog = {
+        __kind = "Frame",
+        __hooks = {},
+        __strata = "DIALOG",
+        __level = 20,
+        __resizeCalls = 1,
+        which = which,
+        data = data,
+        button1 = button,
+        Text = popupText,
+        Resize = function(self)
+            self.__resizeCalls = (self.__resizeCalls or 0) + 1
+        end,
+        GetName = function()
+            return "StaticPopup1"
+        end,
+        GetFrameStrata = function(self)
+            return self.__strata
+        end,
+        SetFrameStrata = function(self, strata)
+            self.__strata = strata
+        end,
+        GetFrameLevel = function(self)
+            return self.__level
+        end,
+        SetFrameLevel = function(self, level)
+            self.__level = level
+        end,
+    }
+    dialog.HookScript = function(self, script, handler)
+        self.__hooks[script] = self.__hooks[script] or {}
+        table.insert(self.__hooks[script], handler)
+    end
+    __securePopups[which] = dialog
+    return dialog
+end
+
+function StaticPopup_Hide(which)
+    local dialog = __securePopups[which]
+    __securePopups[which] = nil
+    if dialog and dialog.__hooks and dialog.__hooks.OnHide then
+        for _, handler in ipairs(dialog.__hooks.OnHide) do
+            handler(dialog)
+        end
+    end
+end
 
 C_Item = {
     GetItemInfo = function(itemID)
@@ -778,8 +878,33 @@ C_Container = {
 }
 
 local ns = {}
+function SimulateSecurePopupClick()
+    local dialog = __securePopups.CANCEL_AUCTION
+    if not dialog then
+        return
+    end
+    if dialog.button1 and dialog.button1.__scripts and dialog.button1.__scripts.OnClick then
+        dialog.button1.__scripts.OnClick(dialog.button1)
+    end
+    if ns and ns.ProtectedActions then
+        ns.ProtectedActions:OnStaticPopupClick(dialog, 1)
+    end
+end
+
+function SimulatePopupCancel()
+    local dialog = __securePopups.CANCEL_AUCTION
+    if not dialog then
+        return
+    end
+    StaticPopup_Hide("CANCEL_AUCTION")
+    if ns and ns.ProtectedActions then
+        ns.ProtectedActions:OnStaticPopupClick(dialog, 2)
+    end
+end
 local files = {
     "Compat.lua",
+    "CancelService.lua",
+    "ProtectedActions.lua",
     "Throttle.lua",
     "Theme.lua",
     "Util/Money.lua",
@@ -1073,6 +1198,192 @@ check(
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 
+local function rowMouseDown(index, button)
+    local frame = rowFrameFor(index)
+    if frame and frame.__scripts.OnMouseDown then
+        frame.__scripts.OnMouseDown(frame, button or "LeftButton")
+    end
+    return frame
+end
+local function rowMouseEnter(index)
+    local frame = rowFrameFor(index)
+    if frame and frame.__scripts.OnEnter then
+        frame.__scripts.OnEnter(frame)
+    end
+    return frame
+end
+local function rowMouseUp(index, button)
+    local frame = rowFrameFor(index)
+    if frame and frame.__scripts.OnMouseUp then
+        frame.__scripts.OnMouseUp(frame, button or "LeftButton")
+    end
+    return frame
+end
+
+ns.UI.state:StopVisual()
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+mouseLeftDown = true
+rowMouseDown(2, "LeftButton")
+check(
+    "left click selects a row and clears visual",
+    ns.UI.state.cursor == 2 and ns.UI.state.mode == "NORMAL" and ns.UI.state.visualAnchor == nil,
+    tostring(ns.UI.state.cursor) .. "/" .. tostring(ns.UI.state.mode)
+)
+check(
+    "left click arms drag release tracking",
+    ns.UI.list.mouseDrag ~= nil and ns.UI.list.frame:GetScript("OnUpdate") ~= nil
+)
+rowMouseEnter(2)
+check("drag within the same row stays normal", ns.UI.state.mode == "NORMAL")
+mouseLeftDown = false
+rowMouseUp(2, "LeftButton")
+check(
+    "left release without crossing rows stays normal",
+    ns.UI.state.mode == "NORMAL"
+        and ns.UI.state.visualAnchor == nil
+        and ns.UI.list.mouseDrag == nil
+        and ns.UI.list.frame:GetScript("OnUpdate") == nil
+)
+
+mouseLeftDown = true
+rowMouseDown(2, "LeftButton")
+rowMouseEnter(4)
+check(
+    "drag across rows enters visual with anchored range",
+    ns.UI.state.mode == "VISUAL" and ns.UI.state.visualAnchor == 2 and ns.UI.state.cursor == 4,
+    tostring(ns.UI.state.mode) .. "/" .. tostring(ns.UI.state.visualAnchor) .. "/" .. tostring(ns.UI.state.cursor)
+)
+local dragRow2 = rowFrameFor(2)
+local dragRow3 = rowFrameFor(3)
+local dragRow4 = rowFrameFor(4)
+check(
+    "drag visual highlights the crossed rows",
+    dragRow2
+        and dragRow2.visualBar:IsShown()
+        and dragRow3
+        and dragRow3.visualBar:IsShown()
+        and dragRow4
+        and dragRow4.visualBar:IsShown()
+        and dragRow4.cursorBar:IsShown()
+)
+rowMouseEnter(1)
+check(
+    "drag upward extends the same visual anchor",
+    ns.UI.state.mode == "VISUAL" and ns.UI.state.visualAnchor == 2 and ns.UI.state.cursor == 1,
+    tostring(ns.UI.state.visualAnchor) .. "/" .. tostring(ns.UI.state.cursor)
+)
+check("drag selection contains two rows", #ns.UI.state:GetSelection() == 2, #ns.UI.state:GetSelection())
+mouseLeftDown = false
+rowMouseUp(1, "LeftButton")
+check(
+    "drag release keeps visual selection for follow-up actions",
+    ns.UI.state.mode == "VISUAL"
+        and ns.UI.state.visualAnchor == 2
+        and ns.UI.state.cursor == 1
+        and ns.UI.list.mouseDrag == nil
+        and ns.UI.list.frame:GetScript("OnUpdate") == nil
+)
+
+mouseLeftDown = true
+rowMouseDown(3, "LeftButton")
+rowMouseEnter(5)
+mouseLeftDown = false
+local dragUpdate = ns.UI.list.frame:GetScript("OnUpdate")
+if dragUpdate then
+    dragUpdate(ns.UI.list.frame)
+end
+check(
+    "left release outside a row ends drag tracking",
+    ns.UI.state.mode == "VISUAL"
+        and ns.UI.state.visualAnchor == 3
+        and ns.UI.state.cursor == 5
+        and ns.UI.list.mouseDrag == nil
+        and ns.UI.list.frame:GetScript("OnUpdate") == nil
+)
+
+ns.UI.state:StopVisual()
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(3)
+ns.UI:Refresh()
+rowMouseDown(2, "RightButton")
+local visualMouseConfirm = ns.UI.confirm:IsShown() and ns.UI.confirm.text:GetText() or ""
+check(
+    "right click inside visual uses the selected range",
+    ns.UI.confirm:IsShown()
+        and ns.UI.confirm.meta
+        and ns.UI.confirm.meta.visual == true
+        and ns.UI.confirm.meta.lots == 3
+        and visualMouseConfirm:find("3 selected lots", 1, true) ~= nil,
+    visualMouseConfirm
+)
+ns.UI.confirm:Resolve(false)
+
+ns.UI.state:StopVisual()
+ns.UI.state:SetCursor(1)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(3)
+ns.UI:Refresh()
+rowMouseDown(5, "RightButton")
+check(
+    "right click outside visual collapses to the clicked row",
+    ns.UI.state.visualAnchor == nil and ns.UI.state.cursor == 5,
+    tostring(ns.UI.state.visualAnchor) .. "/" .. tostring(ns.UI.state.cursor)
+)
+check(
+    "collapsed right click runs a single-row action",
+    ns.UI.confirm:IsShown() and ns.UI.confirm.meta and not ns.UI.confirm.meta.visual,
+    ns.UI.confirm.meta and tostring(ns.UI.confirm.meta.visual)
+)
+ns.UI.confirm:Resolve(false)
+
+ns.UI.state:StopVisual()
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+ns.UI.state.mode = "CONFIRM"
+rowMouseDown(4, "LeftButton")
+check(
+    "row mouse input is ignored while a modal is active",
+    ns.UI.state.cursor == 1 and ns.UI.list.mouseDrag == nil and ns.UI.state.mode == "CONFIRM"
+)
+ns.UI.state.mode = "NORMAL"
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+
+ns.UI:ShowDemo("bids")
+flushTimers()
+check(
+    "Bids title hint omits right-click action",
+    ns.UI.titleBar.hint:GetText() == "? help    :q quit",
+    ns.UI.titleBar.hint:GetText()
+)
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+rowMouseDown(2, "RightButton")
+check(
+    "right click does nothing on Bids",
+    ns.UI.state.cursor == 1 and not ns.UI.confirm:IsShown() and ns.UI.state.tab == "bids",
+    tostring(ns.UI.state.cursor) .. "/" .. tostring(ns.UI.confirm:IsShown())
+)
+ns.UI:ShowDemo("buy")
+flushTimers()
+check(
+    "Buy tab hints advertise right click",
+    ns.UI.titleBar.hint:GetText():find("right click opens/buys", 1, true) ~= nil
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("right click", 1, true) ~= nil,
+    tostring(ns.UI.titleBar.hint:GetText()) .. " / " .. tostring(ns.UI.messageText)
+)
+check(
+    "Demo startup message advertises right click",
+    type(ns.UI.messageText) == "string" and ns.UI.messageText:find("right click rows", 1, true) ~= nil,
+    ns.UI.messageText
+)
+ns.UI.state:StopVisual()
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 enterPressed(catcher)
@@ -1088,6 +1399,121 @@ shiftDown = false
 check("B confirm opened", ns.UI.confirm:IsShown())
 keyDown(catcher, "Y")
 check("B confirm closed", not ns.UI.confirm:IsShown())
+
+do
+    local confirmClickYes = 0
+    local confirmClickNo = 0
+    ns.UI:OpenConfirm("Clickable confirm?", function()
+        confirmClickYes = confirmClickYes + 1
+    end, function()
+        confirmClickNo = confirmClickNo + 1
+    end)
+    check(
+        "confirm dialog shows clickable buttons",
+        ns.UI.confirm.confirmButton:IsShown()
+            and ns.UI.confirm.cancelButton:IsShown()
+            and ns.UI.confirm.confirmButton.label:GetText() == "Confirm"
+            and ns.UI.confirm.cancelButton.label:GetText() == "Cancel"
+    )
+    check(
+        "confirm button uses the secure macro overlay above the dialog",
+        ns.UI.confirm.confirmButton:GetObjectType() == "Button"
+            and ns.UI.confirm.confirmButton.__template == "InsecureActionButtonTemplate"
+            and ns.UI.confirm.confirmButton:GetAttribute("useOnKeyDown") == false
+            and ns.UI.confirm.confirmButton:GetAttribute("type") == "macro"
+            and ns.UI.confirm.confirmButton:GetAttribute("macrotext")
+                == '/run ActionHouseVimFrame:ProtectedClick("confirm")'
+            and ns.UI.confirm.confirmButton.__clicks
+            and ns.UI.confirm.confirmButton.__clicks[1] == "LeftButtonUp"
+            and ns.UI.confirm.confirmButton.__scripts.OnClick == nil
+            and ns.UI.confirm.confirmButton:GetFrameLevel() > ns.UI.confirm.frame:GetFrameLevel()
+    )
+    check(
+        "cancel button is a normal clickable button above the dialog",
+        ns.UI.confirm.cancelButton:GetObjectType() == "Button"
+            and rawget(ns.UI.confirm.cancelButton, "__template") == nil
+            and ns.UI.confirm.cancelButton.__clicks
+            and ns.UI.confirm.cancelButton.__clicks[1] == "LeftButtonUp"
+            and type(ns.UI.confirm.cancelButton.__scripts.OnClick) == "function"
+            and ns.UI.confirm.cancelButton:GetFrameLevel() > ns.UI.confirm.frame:GetFrameLevel()
+    )
+    ns.UI.confirm:SetConfirmBusy(true)
+    check(
+        "confirm busy state disables and relabels the button",
+        ns.UI.confirm.confirmButton.label:GetText() == "Waiting..."
+            and ns.UI.confirm.confirmButton.bg.__color[1] == ns.Theme:Current().dim[1]
+    )
+    ns.UI.confirm:SetConfirmBusy(false)
+    check(
+        "confirm ready state restores the button",
+        ns.UI.confirm.confirmButton.label:GetText() == "Confirm"
+    )
+    check(
+        "secure confirm button only registers a left click",
+        #ns.UI.confirm.confirmButton.__clicks == 1
+            and ns.UI.confirm.confirmButton.__clicks[1] == "LeftButtonUp"
+    )
+    ns.UI.frame:ProtectedClick("confirm")
+    check(
+        "confirm button accepts the dialog",
+        not ns.UI.confirm:IsShown() and confirmClickYes == 1 and confirmClickNo == 0
+    )
+
+    ns.UI:OpenConfirm("Clickable cancel?", function()
+        confirmClickYes = confirmClickYes + 1
+    end, function()
+        confirmClickNo = confirmClickNo + 1
+    end)
+    ns.UI.confirm.cancelButton.__scripts.OnClick(ns.UI.confirm.cancelButton)
+    check(
+        "cancel button dismisses the dialog",
+        not ns.UI.confirm:IsShown() and confirmClickYes == 1 and confirmClickNo == 1
+    )
+
+    local cooldownClickYes = 0
+    ns.UI:OpenConfirm("Cooldown click?", function()
+        cooldownClickYes = cooldownClickYes + 1
+    end, nil, nil, { cooldown = 1 })
+    ns.UI.frame:ProtectedClick("confirm")
+    check(
+        "confirm button accepts a single click without keyboard cooldown",
+        not ns.UI.confirm:IsShown() and cooldownClickYes == 1
+    )
+    ns.UI:OpenConfirm("Cooldown key?", function()
+        cooldownClickYes = cooldownClickYes + 1
+    end, nil, nil, { cooldown = 1 })
+    ns.UI.confirm:Key("y")
+    check(
+        "keyboard confirm still respects dialog cooldown",
+        ns.UI.confirm:IsShown() and cooldownClickYes == 1
+    )
+    ns.UI.confirm.openedAt = GetTime() - 2
+    ns.UI.confirm:Key("y")
+    check(
+        "keyboard confirm accepts after cooldown",
+        not ns.UI.confirm:IsShown() and cooldownClickYes == 2
+    )
+
+    local blockedClickYes = 0
+    local blockedClickNotices = 0
+    ns.UI:OpenConfirm("Blocked click?", function()
+        blockedClickYes = blockedClickYes + 1
+    end, nil, nil, {
+        canResolve = function()
+            return false
+        end,
+        onBlocked = function()
+            blockedClickNotices = blockedClickNotices + 1
+        end,
+    })
+    ns.UI.frame:ProtectedClick("confirm")
+    check(
+        "blocked confirm button keeps dialog open",
+        ns.UI.confirm:IsShown() and blockedClickYes == 0 and blockedClickNotices == 1
+    )
+    ns.UI.confirm.cancelButton.__scripts.OnClick(ns.UI.confirm.cancelButton)
+    check("blocked dialog still cancels by click", not ns.UI.confirm:IsShown())
+end
 
 ns.UI:OpenCommand()
 check("prompt open", ns.UI:IsPromptOpen())
@@ -1844,19 +2270,21 @@ calls.startPurchase = nil
 calls.cancelAuctions = {}
 ns.UI:PrimaryAction("buy")
 check(
-    "own-lot bulk selection asks before cancelling",
-    ns.UI.confirm:IsShown()
+    "own-lot bulk selection uses Blizzard cancel popup",
+    not ns.UI.confirm:IsShown()
+        and __securePopups.CANCEL_AUCTION ~= nil
+        and __securePopups.CANCEL_AUCTION.data.auctionID == 101
         and calls.startPurchase == nil
-        and #(calls.cancelAuctions or {}) == 0
-        and type(ns.UI.confirm.text:GetText()) == "string"
-        and ns.UI.confirm.text:GetText():find("your own", 1, true) ~= nil
-        and ns.UI.confirm.text:GetText():find("40 items", 1, true) ~= nil,
-    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+        and #(calls.cancelAuctions or {}) == 0,
+    ns.UI.messageText
 )
-ns.UI.confirm:Resolve(false)
+SimulatePopupCancel()
 check(
     "declining own-lot cancel makes no calls",
-    ns.Auction.ownCancel == nil and calls.startPurchase == nil and #(calls.cancelAuctions or {}) == 0
+    ns.Auction.ownCancel == nil
+        and __securePopups.CANCEL_AUCTION == nil
+        and calls.startPurchase == nil
+        and #(calls.cancelAuctions or {}) == 0
 )
 
 ns.UI.state:SetCursor(1)
@@ -1864,7 +2292,7 @@ ns.UI.state:StartVisual()
 ns.UI.state:SetCursor(2)
 ns.UI:Refresh()
 ns.UI:PrimaryAction("buy")
-ns.UI.confirm:Resolve(true)
+SimulateSecurePopupClick()
 check(
     "accepting cancels own lot before buying",
     ns.Auction.ownCancel ~= nil
@@ -1898,45 +2326,43 @@ calls.startPurchase = nil
 calls.cancelAuctions = {}
 ns.UI:PrimaryAction("buy")
 check(
-    "own-only bulk selection offers cancellation",
-    ns.UI.confirm:IsShown()
-        and type(ns.UI.confirm.text:GetText()) == "string"
-        and ns.UI.confirm.text:GetText():find("only your own", 1, true) ~= nil,
-    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    "own-only bulk selection opens Blizzard cancel popup with key hint",
+    not ns.UI.confirm:IsShown()
+        and __securePopups.CANCEL_AUCTION ~= nil
+        and __securePopups.CANCEL_AUCTION.data.auctionID == 101
+        and __securePopups.CANCEL_AUCTION.Text:GetText():find("Cancel this auction?", 1, true) ~= nil
+        and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cff7cfc00y|r confirm", 1, true) ~= nil
+        and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cffff6060n / Esc|r cancel", 1, true) ~= nil,
+    tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.Text:GetText())
 )
-ns.UI.confirm:Resolve(true)
-flushTimers(0)
+ns.Keymap:OnKey("y", "Y")
 check(
-    "own-only selection sends first cancellation",
+    "own-only selection sends first cancellation from keyboard y",
     calls.cancelAuctions ~= nil
         and #calls.cancelAuctions == 1
         and calls.cancelAuctions[1] == 101
-        and ns.Auction.ownCancel ~= nil,
+        and ns.Auction.ownCancel ~= nil
+        and __securePopups.CANCEL_AUCTION == nil,
     calls.cancelAuctions and #calls.cancelAuctions
 )
-ns.UI.confirm:Resolve(true)
 check(
-    "own-lot fast confirm is blocked while cancel pending",
-    calls.cancelAuctions ~= nil
-        and #calls.cancelAuctions == 1
-        and ns.UI.confirm:IsShown()
-        and type(ns.UI.messageText) == "string"
-        and ns.UI.messageText:find("Waiting for previous cancel", 1, true) ~= nil,
-    ns.UI.messageText
+    "own-lot next popup waits for previous cancel event",
+    __securePopups.CANCEL_AUCTION == nil and not ns.UI.confirm:IsShown()
 )
 ns.Auction:OnEvent("AUCTION_CANCELED", 101)
 check(
-    "own-only selection prompts before next cancellation",
+    "own-only selection reopens Blizzard popup for next cancellation",
     calls.cancelAuctions ~= nil
         and #calls.cancelAuctions == 1
-        and ns.UI.confirm:IsShown()
+        and __securePopups.CANCEL_AUCTION ~= nil
+        and __securePopups.CANCEL_AUCTION.data.auctionID == 102
         and ns.Auction.ownCancel ~= nil
         and calls.startPurchase == nil,
-    calls.cancelAuctions and #calls.cancelAuctions
+    tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
 )
-ns.UI.confirm:Resolve(true)
+SimulateSecurePopupClick()
 check(
-    "own-only selection sends second cancellation from prompt",
+    "own-only selection sends second cancellation from popup",
     calls.cancelAuctions ~= nil
         and #calls.cancelAuctions == 2
         and calls.cancelAuctions[2] == 102
@@ -1959,7 +2385,7 @@ ns.UI:Refresh()
 calls.startPurchase = nil
 calls.cancelAuctions = {}
 ns.UI:PrimaryAction("buy")
-ns.UI.confirm:Resolve(true)
+SimulateSecurePopupClick()
 ns.Auction:OnEvent("UI_ERROR_MESSAGE", "Auction cancel failed.")
 check(
     "cancel error aborts bulk continuation",
@@ -2031,6 +2457,12 @@ ns.Auction:ClearPending()
 ns.Auction:ResetBrowseRequests()
 ns.UI:SetTab("sell")
 check("sell restored after fallback search", ns.UI.state.tab == "sell" and ns.UI.state:GetRowCount() == 2)
+check(
+    "Sell tab hints advertise right click",
+    ns.UI.titleBar.hint:GetText():find("right click posts", 1, true) ~= nil
+        and ns.UI.messageText:find("right click posts", 1, true) ~= nil,
+    tostring(ns.UI.titleBar.hint:GetText()) .. " / " .. tostring(ns.UI.messageText)
+)
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 ns.UI:PrimaryAction("post")
@@ -2076,14 +2508,150 @@ check(
     ns.Sell:GetField(sellForm, "unitPrice").value == 1200,
     ns.Sell:GetField(sellForm, "unitPrice").value
 )
+ns.Sell:SetField(sellForm, "duration", 3)
+ns.UI.sellForm:Render()
+do
+    local durationOptions = ns.UI.sellForm.durationOptions
+    check(
+        "sell form exposes clickable quantity duration and unit price rows",
+        ns.UI.sellForm.fields[1]:GetObjectType() == "Frame"
+            and ns.UI.sellForm.fields[1].label:GetText():find("Quantity", 1, true) ~= nil
+            and ns.UI.sellForm.fields[2].label:GetText():find("Duration", 1, true) ~= nil
+            and ns.UI.sellForm.fields[3].label:GetText():find("Unit price", 1, true) ~= nil
+            and rawget(ns.UI.sellForm.fields[1], "__ahKeyFocusBound") == true
+            and rawget(ns.UI.sellForm.fields[2], "__ahKeyFocusBound") == true
+            and rawget(ns.UI.sellForm.fields[3], "__ahKeyFocusBound") == true
+    )
+    check(
+        "sell form exposes three inline mouse and keyboard duration options",
+        #durationOptions == 3
+            and durationOptions[1].label:GetText() == "2h"
+            and durationOptions[2].label:GetText() == "8h"
+            and durationOptions[3].label:GetText() == "24h"
+            and durationOptions[1].selected == false
+            and durationOptions[2].selected == false
+            and durationOptions[3].selected == true
+            and rawget(durationOptions[1], "__ahKeyFocusBound") == true
+            and rawget(durationOptions[2], "__ahKeyFocusBound") == true
+            and rawget(durationOptions[3], "__ahKeyFocusBound") == true
+    )
+    durationOptions[2].__scripts.OnMouseDown(durationOptions[2], "RightButton")
+    check(
+        "right click on a duration option is ignored",
+        not ns.UI:IsPromptOpen() and sellForm.selected == 1 and ns.Sell:GetField(sellForm, "duration").value == 3
+    )
+    durationOptions[2].__scripts.OnMouseDown(durationOptions[2], "LeftButton")
+    check(
+        "clicking a duration option selects it without opening a prompt",
+        not ns.UI:IsPromptOpen()
+            and sellForm.selected == 2
+            and ns.Sell:GetField(sellForm, "duration").value == 2
+            and durationOptions[2].selected == true
+            and durationOptions[3].selected == false
+    )
+    durationOptions[1].__scripts.OnMouseDown(durationOptions[1], "LeftButton")
+    check("clicking 2h updates the form", ns.Sell:GetField(sellForm, "duration").value == 1)
+    ns.UI.sellForm:Key("h")
+    check("h stops at the first duration option", ns.Sell:GetField(sellForm, "duration").value == 1)
+    ns.UI.sellForm:Key("l")
+    check(
+        "l moves to 8h and keeps duration selected",
+        ns.Sell:GetField(sellForm, "duration").value == 2 and sellForm.selected == 2
+    )
+    ns.UI.sellForm:Key("l")
+    check("l moves to 24h", ns.Sell:GetField(sellForm, "duration").value == 3)
+    ns.UI.sellForm:Key("l")
+    check("l stops at the last duration option", ns.Sell:GetField(sellForm, "duration").value == 3)
+    ns.UI.sellForm:Key("h")
+    check("h moves back to 8h", ns.Sell:GetField(sellForm, "duration").value == 2)
+    ns.UI.sellForm:Key("i")
+    check("i does not open a duration prompt", not ns.UI:IsPromptOpen())
+    ns.UI.sellForm:Key("e")
+    check("e does not open a duration prompt", not ns.UI:IsPromptOpen())
+    durationOptions[3].__scripts.OnMouseDown(durationOptions[3], "LeftButton")
+    check("clicking 24h restores the duration", ns.Sell:GetField(sellForm, "duration").value == 3)
+end
+ns.UI.sellForm.fields[1].__scripts.OnMouseDown(ns.UI.sellForm.fields[1], "LeftButton")
+check(
+    "clicking quantity opens its prefilled editor",
+    ns.UI:IsPromptOpen()
+        and sellForm.selected == 1
+        and ns.UI.prompt.edit:GetText() == tostring(sellForm.fields[1].value)
+)
+ns.UI.prompt.edit:SetText("10")
+ns.UI.prompt:Submit()
+check("clicking quantity updates the form", ns.Sell:GetField(sellForm, "quantity").value == 10)
+ns.Sell:SetField(sellForm, "quantity", sellForm.available)
+ns.UI.sellForm.fields[3].__scripts.OnMouseDown(ns.UI.sellForm.fields[3], "LeftButton")
+check(
+    "clicking unit price opens its prefilled editor",
+    ns.UI:IsPromptOpen()
+        and sellForm.selected == 3
+        and ns.UI.prompt.edit:GetText() == ns.Money.Format(sellForm.fields[3].value)
+)
+ns.UI.prompt.edit:SetText("1300")
+ns.UI.prompt:Submit()
+check(
+    "clicking unit price updates the form and marks it manual",
+    ns.Sell:GetField(sellForm, "unitPrice").value == 1300
+        and sellForm.priceTouched == true
+        and ns.UI.sellForm.fields[3].label:GetText():find("13s", 1, true) ~= nil
+)
+ns.Sell:SetField(sellForm, "unitPrice", 5)
+sellForm.priceTouched = false
+sellForm.priceSource = "vendor"
+sellForm.selected = 3
+ns.UI.sellForm:Render()
+ns.UI.sellForm:Key("l")
+check(
+    "l raises the selected price by 1c and marks it manual",
+    ns.Sell:GetField(sellForm, "unitPrice").value == 6
+        and sellForm.priceTouched == true
+        and sellForm.priceSource == "manual"
+        and not ns.UI:IsPromptOpen()
+)
+ns.UI.sellForm:Key("h")
+check("h lowers the selected price by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 5)
+ns.Sell:SetField(sellForm, "unitPrice", 0)
+ns.UI.sellForm:Render()
+ns.UI.sellForm:Key("h")
+check("h stops the price at zero", ns.Sell:GetField(sellForm, "unitPrice").value == 0)
+ns.UI.sellForm:Key("l")
+check("l raises a zero price by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 1)
+sellForm.selected = 1
+ns.UI.sellForm:Render()
+do
+    local quantityBeforeHorizontal = ns.Sell:GetField(sellForm, "quantity").value
+    local priceBeforeHorizontal = ns.Sell:GetField(sellForm, "unitPrice").value
+    local durationBeforeHorizontal = ns.Sell:GetField(sellForm, "duration").value
+    ns.UI.sellForm:Key("l")
+    ns.UI.sellForm:Key("h")
+    check(
+        "h and l do nothing when a quantity row is selected",
+        ns.Sell:GetField(sellForm, "quantity").value == quantityBeforeHorizontal
+            and ns.Sell:GetField(sellForm, "unitPrice").value == priceBeforeHorizontal
+            and ns.Sell:GetField(sellForm, "duration").value == durationBeforeHorizontal
+    )
+end
+ns.Sell:SetField(sellForm, "unitPrice", 1200)
+sellForm.selected = 3
+ns.UI.sellForm:Render()
 ns.UI.sellForm:Key("i")
 check("i opens field editor", ns.UI:IsPromptOpen())
 ns.UI.prompt:Close()
 ns.UI.sellForm:Key("e")
 check("e opens field editor", ns.UI:IsPromptOpen())
 ns.UI.prompt:Close()
-ns.UI.sellForm:Key("Enter")
-check("enter posts without confirmation", not ns.UI.confirm:IsShown() and calls.postCommodity ~= nil)
+check(
+    "sell form exposes enabled post and close buttons",
+    ns.UI.sellForm.postButton.label:GetText() == "Post Auction"
+        and ns.UI.sellForm.cancelButton.label:GetText() == "Close"
+        and not ns.UI.sellForm.postButton.disabled
+        and not ns.UI.sellForm.cancelButton.disabled
+)
+calls.postCommodity = nil
+ns.UI.frame:ProtectedClick("post")
+check("post button posts without confirmation", not ns.UI.confirm:IsShown() and calls.postCommodity ~= nil)
 check("commodity post sent", calls.postCommodity ~= nil)
 check(
     "commodity post duration",
@@ -2097,6 +2665,40 @@ check(
 )
 ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
 check("sell form closed after post", not ns.UI.sellForm:IsShown())
+
+rowMouseDown(1, "RightButton")
+check(
+    "right click in Sell opens the posting form",
+    ns.UI.sellForm:IsShown() and ns.UI.state.mode == "SELLFORM" and ns.Sell:GetForm() ~= nil,
+    ns.UI.state.mode
+)
+check("right click in Sell selects the clicked bag row", ns.UI.state.cursor == 1, ns.UI.state.cursor)
+check(
+    "sell post button uses the secure macro overlay",
+    ns.UI.sellForm.postButton:GetObjectType() == "Button"
+        and ns.UI.sellForm.postButton.__template == "InsecureActionButtonTemplate"
+        and ns.UI.sellForm.postButton:GetAttribute("type") == "macro"
+        and ns.UI.sellForm.postButton:GetAttribute("useOnKeyDown") == false
+        and ns.UI.sellForm.postButton:GetAttribute("macrotext")
+            == '/run ActionHouseVimFrame:ProtectedClick("post")'
+        and ns.UI.sellForm.postButton.__clicks
+        and ns.UI.sellForm.postButton.__clicks[1] == "LeftButtonUp"
+        and ns.UI.sellForm.postButton.__scripts.OnClick == nil
+        and ns.UI.sellForm.postButton:GetFrameLevel() > ns.UI.sellForm.frame:GetFrameLevel()
+)
+check(
+    "sell cancel button is a normal clickable button",
+    ns.UI.sellForm.cancelButton:GetObjectType() == "Button"
+        and rawget(ns.UI.sellForm.cancelButton, "__template") == nil
+        and ns.UI.sellForm.cancelButton.__clicks
+        and ns.UI.sellForm.cancelButton.__clicks[1] == "LeftButtonUp"
+        and type(ns.UI.sellForm.cancelButton.__scripts.OnClick) == "function"
+        and ns.UI.sellForm.cancelButton:GetFrameLevel() > ns.UI.sellForm.frame:GetFrameLevel()
+)
+ns.UI.sellForm.cancelButton.__scripts.OnClick(ns.UI.sellForm.cancelButton, "RightButton")
+check("right click sell close button is ignored", ns.UI.sellForm:IsShown())
+ns.UI.sellForm.cancelButton.__scripts.OnClick(ns.UI.sellForm.cancelButton, "LeftButton")
+check("sell close button closes the form", not ns.UI.sellForm:IsShown() and ns.UI.state.mode == "NORMAL")
 
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
@@ -2124,6 +2726,19 @@ check(
     ns.Sell:GetField(itemSellForm, "buyout").value == 299999,
     ns.Sell:GetField(itemSellForm, "buyout").value
 )
+itemSellForm.selected = 3
+ns.UI.sellForm:Render()
+ns.UI.sellForm:Key("h")
+check("h lowers the starting bid by 1c", ns.Sell:GetField(itemSellForm, "bid").value == 99999)
+ns.UI.sellForm:Key("l")
+check("l raises the starting bid by 1c", ns.Sell:GetField(itemSellForm, "bid").value == 100000)
+itemSellForm.selected = 4
+ns.UI.sellForm:Render()
+ns.UI.sellForm:Key("h")
+check("h lowers buyout by 1c", ns.Sell:GetField(itemSellForm, "buyout").value == 299998)
+ns.UI.sellForm:Key("l")
+check("l raises buyout by 1c", ns.Sell:GetField(itemSellForm, "buyout").value == 299999)
+itemSellForm.selected = 1
 ns.Sell:SetField(itemSellForm, "buyout", 300000)
 postItemNeedsConfirmation = true
 ns.UI.sellForm:Key("Enter")
@@ -2177,9 +2792,67 @@ check(
         and ns.UI.sellForm.footer:GetText():find("Confirm posting in Blizzard's dialog", 1, true) ~= nil,
     ns.UI.sellForm.footer:GetText()
 )
+check(
+    "single post progress title is singular",
+    type(ns.UI.sellForm:GetProgressState().title) == "string"
+        and ns.UI.sellForm:GetProgressState().title:find("1 stack, 1 item", 1, true) ~= nil,
+    ns.UI.sellForm:GetProgressState().title
+)
+check(
+    "indeterminate post has no progress bar or animation",
+    not ns.UI.sellForm.progressBar:IsShown()
+        and ns.UI.sellForm:GetProgressState().fraction == 0
+        and not ns.UI.sellForm:GetProgressState().hasProgress
+        and ns.UI.sellForm.frame:GetScript("OnUpdate") == nil
+)
 ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
 check("item sell form closed", not ns.UI.sellForm:IsShown())
 check("single progress clears on close", #ns.UI.sellForm:GetProgressSnapshot() == 0)
+
+-- Item click flow: edit fields by click, click Post, then confirm with Enter.
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("post")
+itemSellForm = ns.Sell:GetForm()
+check("item click flow form", itemSellForm ~= nil and itemSellForm.commodity == false)
+ns.Sell:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", itemResults[1].itemKey)
+ns.UI.sellForm.fields[3].__scripts.OnMouseDown(ns.UI.sellForm.fields[3], "LeftButton")
+check(
+    "clicking item starting bid opens prompt",
+    ns.UI:IsPromptOpen() and itemSellForm.selected == 3
+)
+ns.UI.prompt.edit:SetText("100000")
+ns.UI.prompt:Submit()
+check(
+    "item field prompt submit restores catcher focus",
+    ns.Sell:GetField(itemSellForm, "bid").value == 100000 and keyboardFocus == ns.UI.catcher,
+    tostring(keyboardFocus)
+)
+ns.UI.sellForm.fields[4].__scripts.OnMouseDown(ns.UI.sellForm.fields[4], "LeftButton")
+ns.UI.prompt.edit:SetText("300000")
+ns.UI.prompt:Submit()
+check(
+    "field prompt submit keeps catcher focused",
+    not ns.UI:IsPromptOpen() and keyboardFocus == ns.UI.catcher,
+    tostring(keyboardFocus)
+)
+calls.postItem = nil
+postItemNeedsConfirmation = true
+ns.UI.frame:ProtectedClick("post")
+postItemNeedsConfirmation = false
+check("item click flow Post posts item", calls.postItem ~= nil, calls.postItem and calls.postItem.buyout)
+check("item click flow buyout value", calls.postItem and calls.postItem.buyout == 300000, calls.postItem and calls.postItem.buyout)
+ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
+check("item click flow closes form", not ns.UI.sellForm:IsShown())
+
+-- Hiding the form also clears any open field prompt.
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+ns.UI:PrimaryAction("post")
+ns.UI.sellForm.fields[4].__scripts.OnMouseDown(ns.UI.sellForm.fields[4], "LeftButton")
+check("sell form hide setup prompt open", ns.UI:IsPromptOpen())
+ns.UI.sellForm:Hide()
+check("sell form hide closes field prompt", not ns.UI:IsPromptOpen() and not ns.UI.sellForm:IsShown())
 
 autoPopulatePrice = false
 ns.UI.state:SetCursor(1)
@@ -2343,6 +3016,8 @@ check(
 )
 ns.Sell:SetField(batchForm, "unitPrice", 1200)
 check("batch total expected", ns.Sell:GetTotal(batchForm) == 56400, ns.Sell:GetTotal(batchForm))
+batchForm.selected = 2
+ns.UI.sellForm:Render()
 
 calls.postCommodities = {}
 ns.UI.sellForm:Key("Enter")
@@ -2357,6 +3032,28 @@ check(
     calls.postCommodities and calls.postCommodities[1].quantity
 )
 check("batch form stays open", ns.UI.sellForm:IsShown() and ns.Sell:IsPosting())
+check(
+    "sell buttons lock and offer cancel while batch posting",
+    ns.UI.sellForm.postButton.disabled
+        and ns.UI.sellForm.postButton.label:GetText() == "Posting..."
+        and not ns.UI.sellForm.cancelButton.disabled
+        and ns.UI.sellForm.cancelButton.label:GetText() == "Cancel Remaining"
+)
+ns.UI.sellForm.fields[1].__scripts.OnMouseDown(ns.UI.sellForm.fields[1], "LeftButton")
+check("clicking a sell field is ignored while posting", not ns.UI:IsPromptOpen())
+ns.UI.sellForm.durationOptions[1].__scripts.OnMouseDown(ns.UI.sellForm.durationOptions[1], "LeftButton")
+check(
+    "clicking a duration option is ignored while posting",
+    ns.Sell:GetField(batchForm, "duration").value == 3
+        and ns.Sell:GetField(batchForm, "unitPrice").value == 1200
+)
+ns.UI.sellForm:Key("h")
+ns.UI.sellForm:Key("l")
+check(
+    "h and l are ignored while posting",
+    ns.Sell:GetField(batchForm, "duration").value == 3
+        and ns.Sell:GetField(batchForm, "unitPrice").value == 1200
+)
 check(
     "batch progress message",
     type(ns.UI.messageText) == "string" and ns.UI.messageText:find("stack 1 of 3", 1, true) ~= nil,
@@ -2379,17 +3076,22 @@ check(
         and ns.UI.sellForm.footer:GetText():find("Esc cancel remaining", 1, true) ~= nil,
     ns.UI.sellForm.footer:GetText()
 )
-local activeBarWidth = ns.UI.sellForm.progressRows[1].barFill:GetWidth()
-ns.UI.sellForm:OnUpdate(0.25)
 check(
-    "active progress bar animates",
-    ns.UI.sellForm.progressRows[1].barFill:GetWidth() > activeBarWidth,
-    ns.UI.sellForm.progressRows[1].barFill:GetWidth()
+    "sending batch shows no fake progress bar",
+    not ns.UI.sellForm.progressBar:IsShown()
+        and ns.UI.sellForm:GetProgressState().fraction == 0
+        and ns.UI.sellForm.frame:GetScript("OnUpdate") == nil
 )
 local progressMessageBefore = ns.UI.messageText
 local batchSelectedBefore = batchForm.selected
 ns.UI.sellForm:Key("Enter")
 ns.UI.sellForm:Key("p")
+ns.UI.frame:ProtectedClick("post")
+check(
+    "disabled post macro does not send extra stack",
+    #(calls.postCommodities or {}) == 1,
+    #calls.postCommodities
+)
 check("repeat enter does not send extra stack", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
 check("repeat enter keeps progress message", ns.UI.messageText == progressMessageBefore, ns.UI.messageText)
 ns.UI.sellForm:Key("i")
@@ -2417,6 +3119,18 @@ check(
         and secondBatchProgress[2].status == "posting"
         and secondBatchProgress[3].status == "pending",
     secondBatchProgress[2] and secondBatchProgress[2].status
+)
+local multisellProgressState = ns.UI.sellForm:GetProgressState()
+check(
+    "multisell bar reflects reported progress",
+    ns.UI.sellForm.progressBar:IsShown()
+        and multisellProgressState.hasProgress
+        and math.abs(multisellProgressState.fraction - (20 / 47)) < 0.0001
+        and math.abs(
+            ns.UI.sellForm.progressBarFill:GetWidth()
+                - math.floor(ns.UI.sellForm.progressBar:GetWidth() * (20 / 47))
+        ) < 0.01,
+    tostring(multisellProgressState.fraction) .. "/" .. tostring(ns.UI.sellForm.progressBarFill:GetWidth())
 )
 check(
     "batch footer advances to second stack",
@@ -2548,6 +3262,35 @@ ns.UI.sellForm:Key("Enter")
 ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
 check("cancel sends no remaining stacks", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
 
+do
+    ns.UI.state:SetCursor(1)
+    ns.UI.state:StartVisual()
+    ns.UI.state:SetCursor(3)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("post")
+    local clickCancelForm = ns.Sell:GetForm()
+    ns.Sell:SetField(clickCancelForm, "unitPrice", 1200)
+    calls.postCommodities = {}
+    calls.cancelSell = nil
+    ns.UI.frame:ProtectedClick("post")
+    check(
+        "post button starts a batch post",
+        #(calls.postCommodities or {}) == 1 and ns.Sell:IsPosting(),
+        calls.postCommodities and #calls.postCommodities
+    )
+    check(
+        "cancel remaining button is enabled after batch post",
+        not ns.UI.sellForm.cancelButton.disabled
+            and ns.UI.sellForm.cancelButton.label:GetText() == "Cancel Remaining"
+    )
+    ns.UI.sellForm.cancelButton.__scripts.OnClick(ns.UI.sellForm.cancelButton, "LeftButton")
+    check("cancel remaining button calls CancelSell", calls.cancelSell == true)
+    check(
+        "cancel remaining button closes cancelled batch",
+        not ns.Sell:IsPosting() and not ns.UI.sellForm:IsShown()
+    )
+end
+
 ns.UI.state:SetCursor(1)
 ns.UI.state:StartVisual()
 ns.UI.state:SetCursor(3)
@@ -2602,6 +3345,10 @@ check(
     type(queuedState.footer) == "string" and queuedState.footer:find("Queued for auction house", 1, true) ~= nil,
     queuedState.footer
 )
+check(
+    "queued post has no fake progress bar",
+    not ns.UI.sellForm.progressBar:IsShown() and not queuedState.hasProgress and queuedState.fraction == 0
+)
 local queuedRows = ns.UI.sellForm:GetProgressSnapshot()
 check("queued post row label", queuedRows[1] and queuedRows[1].label == "queued", queuedRows[1] and queuedRows[1].label)
 ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
@@ -2611,6 +3358,10 @@ check(
     "sent post footer",
     type(sendingState.footer) == "string" and sendingState.footer:find("Sending to auction house", 1, true) ~= nil,
     sendingState.footer
+)
+check(
+    "sent post has no fake progress bar",
+    not ns.UI.sellForm.progressBar:IsShown() and not sendingState.hasProgress and sendingState.fraction == 0
 )
 ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 47)
 local multiState = ns.UI.sellForm:GetProgressState()
@@ -2632,6 +3383,11 @@ ns.Throttle:RefreshReady()
 sellBatchEnabled = false
 ns.UI.state:SetSearch("")
 ns.UI:SetTab("owned")
+check(
+    "Owned tab hint advertises right click",
+    ns.UI.titleBar.hint:GetText():find("right click cancels", 1, true) ~= nil,
+    ns.UI.titleBar.hint:GetText()
+)
 check("owned query sent", calls.queryOwned ~= nil)
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
 flushTimers()
@@ -2643,13 +3399,30 @@ for index, row in ipairs(ns.UI.state.rows) do
     end
 end
 check("owned active row", activeOwned ~= nil)
+local cancelBeforeRightClick = calls.cancelAuction
+rowMouseDown(activeOwned or 1, "RightButton")
+check(
+    "right click in Owned opens Blizzard cancel popup",
+    not ns.UI.confirm:IsShown()
+        and __securePopups.CANCEL_AUCTION ~= nil
+        and __securePopups.CANCEL_AUCTION.data.auctionID == (ns.UI.state.rows[activeOwned or 1] and ns.UI.state.rows[activeOwned or 1].auctionID)
+        and calls.cancelAuction == cancelBeforeRightClick,
+    tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
+)
+SimulatePopupCancel()
+check("cancelling Blizzard popup closes it without addon cancel", __securePopups.CANCEL_AUCTION == nil)
 ns.UI.state:SetCursor(activeOwned or 1)
 ns.UI:Refresh()
 ns.UI:PrimaryAction("cancel")
-check("owned cancel confirm", ns.UI.confirm:IsShown())
-ns.UI.confirm:Resolve(true)
-check("owned cancel sent", calls.cancelAuction == 301, calls.cancelAuction)
-ns.Manage:OnEvent("AUCTION_CANCELED", 301)
+check(
+    "owned cancel opens Blizzard popup",
+    not ns.UI.confirm:IsShown()
+        and __securePopups.CANCEL_AUCTION ~= nil
+        and __securePopups.CANCEL_AUCTION.data.auctionID == (ns.UI.state.rows[activeOwned or 1] and ns.UI.state.rows[activeOwned or 1].auctionID)
+)
+SimulateSecurePopupClick()
+check("owned cancel sent", calls.cancelAuction == (ns.UI.state.rows[activeOwned or 1] and ns.UI.state.rows[activeOwned or 1].auctionID), calls.cancelAuction)
+ns.Manage:OnEvent("AUCTION_CANCELED", (ns.UI.state.rows[activeOwned or 1] and ns.UI.state.rows[activeOwned or 1].auctionID) or 301)
 
 calls.queryBids = nil
 calls.queryBidIDs = nil
@@ -3041,6 +3814,19 @@ openItemDetail({ bucket, otherBucket })
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 calls.placeBids = {}
+rowMouseDown(1, "RightButton")
+check(
+    "right click in Buy opens the item quantity prompt",
+    ns.UI:IsPromptOpen()
+        and ns.UI.prompt.edit:GetText() == "1"
+        and not ns.UI.confirm:IsShown()
+        and #(calls.placeBids or {}) == 0,
+    ns.UI.prompt.edit and ns.UI.prompt.edit:GetText()
+)
+ns.UI.prompt:Close()
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+calls.placeBids = {}
 ns.UI:PrimaryAction("buyout")
 check(
     "item buyout quantity prompt is prefilled with one",
@@ -3429,6 +4215,11 @@ check("cancel cursor row is active", cancelRow and cancelRow.auctionID == 301, c
 local cursorBeforeCancel = ns.UI.state.cursor
 local rowsBeforeCancel = ns.UI.state:GetRowCount()
 check("cancel accepted", ns.Manage:CancelOwned(cancelRow) == true)
+check(
+    "managed cancel opens Blizzard popup",
+    __securePopups.CANCEL_AUCTION ~= nil and __securePopups.CANCEL_AUCTION.data.auctionID == cancelRow.auctionID
+)
+SimulateSecurePopupClick()
 for index, info in ipairs(ownedResults) do
     if info.auctionID == cancelRow.auctionID then
         table.remove(ownedResults, index)
@@ -3508,6 +4299,7 @@ check(
     ns.Manage.cancelPin ~= nil and ns.Manage.cancelPin.auctionID == 502,
     ns.Manage.cancelPin and ns.Manage.cancelPin.auctionID
 )
+SimulateSecurePopupClick()
 
 ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
 flushTimers(0)
@@ -3548,6 +4340,7 @@ check(
     expiryCancelRow and expiryCancelRow.auctionID
 )
 check("expiry cancel accepted", ns.Manage:CancelOwned(expiryCancelRow) == true)
+SimulateSecurePopupClick()
 advanceTime(21)
 for index, info in ipairs(ownedResults) do
     if info.auctionID == 501 then
@@ -3567,6 +4360,7 @@ ns.UI:Refresh()
 local tabCancelRow = ns.UI.state:GetSelected()
 check("tab switch cancel row", tabCancelRow and tabCancelRow.auctionID == 503, tabCancelRow and tabCancelRow.auctionID)
 check("tab switch cancel accepted", ns.Manage:CancelOwned(tabCancelRow) == true)
+SimulateSecurePopupClick()
 check(
     "tab switch pin active",
     ns.Manage.cancelPin ~= nil and ns.Manage.cancelPin.auctionID == 503,
@@ -5737,6 +6531,7 @@ do
     check("reconciliation selected row", recRow and recRow.auctionID == 702, recRow and recRow.auctionID)
     local recCursor = ns.UI.state.cursor
     check("reconciliation cancel accepted", ns.Manage:CancelOwned(recRow) == true)
+    SimulateSecurePopupClick()
     calls.queryOwned = nil
     calls.ownedInfoCalls = 0
     ns.Manage:OnEvent("AUCTION_CANCELED", 702)
@@ -5847,55 +6642,47 @@ do
     ns.UI:Refresh()
     ns.UI:PrimaryAction("cancel")
     check(
-        "bulk cancel confirmation shows eligible and skipped",
-        ns.UI.confirm:IsShown()
-            and type(ns.UI.confirm.text:GetText()) == "string"
-            and ns.UI.confirm.text:GetText():find("Cancel 3 auctions", 1, true) ~= nil
-            and ns.UI.confirm.text:GetText():find("1 skipped", 1, true) ~= nil,
-        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+        "bulk cancel opens Blizzard popup for first eligible listing with key hint",
+        not ns.UI.confirm:IsShown()
+            and __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == 814
+            and calls.cancelAuctions ~= nil
+            and #calls.cancelAuctions == 0
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("Confirm cancelling 3 auctions", 1, true) ~= nil
+            and ns.UI.messageText:find("1 skipped", 1, true) ~= nil
+            and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cff7cfc00y|r confirm", 1, true) ~= nil
+            and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cffff6060n / Esc|r cancel", 1, true) ~= nil,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.Text:GetText())
     )
-    check("bulk cancel waits for confirmation", #(calls.cancelAuctions or {}) == 0)
-    ns.UI.confirm:Resolve(true)
-    flushTimers(0)
     check(
-        "bulk cancel sends first cancellation only",
-        #(calls.cancelAuctions or {}) == 1 and calls.cancelAuctions[1] == 814,
+        "bulk cancel waits for keyboard or Blizzard confirmation",
+        #(calls.cancelAuctions or {}) == 0 and ns.Manage:IsCancelJobActive() == true
+    )
+    ns.Keymap:OnKey("y", "Y")
+    check(
+        "keyboard y confirms the Blizzard cancel popup",
+        #(calls.cancelAuctions or {}) == 1
+            and calls.cancelAuctions[1] == 814
+            and __securePopups.CANCEL_AUCTION == nil
+            and not ns.UI.confirm:IsShown()
+            and ns.Manage:IsCancelJobActive() == true,
         calls.cancelAuctions and #calls.cancelAuctions
-    )
-    check("bulk cancel job active", ns.Manage:IsCancelJobActive() == true)
-    check(
-        "bulk cancel prompts for next listing immediately",
-        ns.UI.confirm:IsShown()
-            and type(ns.UI.confirm.text:GetText()) == "string"
-            and ns.UI.confirm.text:GetText():find("(2 of 3)", 1, true) ~= nil,
-        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
     )
     check(
         "bulk progress message",
         type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Cancelling 1 of 3", 1, true) ~= nil,
         ns.UI.messageText
     )
-    ns.UI.confirm:Resolve(true)
-    check(
-        "confirming while previous cancel is pending is ignored",
-        #(calls.cancelAuctions or {}) == 1
-            and ns.UI.confirm:IsShown()
-            and type(ns.UI.messageText) == "string"
-            and ns.UI.messageText:find("Waiting for previous cancel", 1, true) ~= nil,
-        ns.UI.messageText
-    )
     local bulkCursor = ns.UI.state.cursor
     ns.Manage:OnEvent("AUCTION_CANCELED", 814)
-    ns.UI.confirm:Key("y", true)
     check(
-        "held y repeat does not resolve bulk prompt",
-        #(calls.cancelAuctions or {}) == 1 and ns.UI.confirm:IsShown()
-    )
-    check(
-        "stale bulk prompt token cannot advance job",
-        ns.Manage:ContinueCancelJob(ns.Manage.cancelJob, 9999, 812) == false
-            and #(calls.cancelAuctions or {}) == 1
-            and ns.UI.confirm:IsShown()
+        "bulk cancel opens next Blizzard popup after previous cancel event",
+        #(calls.cancelAuctions or {}) == 1
+            and __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == 812
+            and ns.Manage:IsCancelJobActive() == true,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
     )
     local seen814 = false
     for _, row in ipairs(ns.UI.state.rows) do
@@ -5905,48 +6692,46 @@ do
     end
     check("bulk cancel removes first row optimistically", not seen814 and ns.UI.state:GetRowCount() == 3)
     check(
-        "bulk cancel prompts for next cancellation instead of sending",
-        #(calls.cancelAuctions or {}) == 1
-            and ns.UI.confirm:IsShown()
-            and type(ns.UI.confirm.text:GetText()) == "string"
-            and ns.UI.confirm.text:GetText():find("(2 of 3)", 1, true) ~= nil,
-        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
-    )
-    check(
         "bulk cancel preserves cursor within new length",
         ns.UI.state.cursor == math.min(bulkCursor, ns.UI.state:GetRowCount()),
         ns.UI.state.cursor
     )
-    ns.UI.confirm:Resolve(true)
-    flushTimers(0)
+    ns.ProtectedActions:HandleCancelKey("y", true)
     check(
-        "second bulk confirmation sends next cancellation",
-        #(calls.cancelAuctions or {}) == 2 and calls.cancelAuctions[2] == 812,
+        "held y repeat does not confirm bulk cancel popup",
+        #(calls.cancelAuctions or {}) == 1 and __securePopups.CANCEL_AUCTION ~= nil
+    )
+    SimulateSecurePopupClick()
+    check(
+        "mouse click on Blizzard accept sends second cancellation",
+        #(calls.cancelAuctions or {}) == 2
+            and calls.cancelAuctions[2] == 812
+            and __securePopups.CANCEL_AUCTION == nil,
         calls.cancelAuctions and #calls.cancelAuctions
     )
     check(
-        "bulk cancel prompts for third listing immediately",
-        ns.UI.confirm:IsShown()
-            and type(ns.UI.confirm.text:GetText()) == "string"
-            and ns.UI.confirm.text:GetText():find("(3 of 3)", 1, true) ~= nil,
-        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+        "bulk cancel waits for event before opening third popup",
+        __securePopups.CANCEL_AUCTION == nil
     )
     ns.Manage:OnEvent("AUCTION_CANCELED", 812)
     check(
-        "bulk cancel prompts for third cancellation",
+        "bulk cancel opens popup for third listing",
         #(calls.cancelAuctions or {}) == 2
-            and ns.UI.confirm:IsShown()
-            and type(ns.UI.confirm.text:GetText()) == "string"
-            and ns.UI.confirm.text:GetText():find("(3 of 3)", 1, true) ~= nil,
-        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+            and __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == 811
+            and ns.Manage:IsCancelJobActive() == true,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
     )
-    ns.UI.confirm:Resolve(true)
+    SimulateSecurePopupClick()
     check(
-        "third bulk confirmation sends final cancellation",
+        "third bulk confirmation sends final cancellation from one click",
         #(calls.cancelAuctions or {}) == 3 and calls.cancelAuctions[3] == 811,
         calls.cancelAuctions and #calls.cancelAuctions
     )
-    check("bulk cancel closes prompt after last listing", not ns.UI.confirm:IsShown())
+    check(
+        "bulk cancel closes Blizzard popup after final confirmation",
+        __securePopups.CANCEL_AUCTION == nil and not ns.UI.confirm:IsShown()
+    )
     calls.queryOwned = nil
     ns.Manage:OnEvent("AUCTION_CANCELED", 811)
     flushTimers()
@@ -6002,43 +6787,865 @@ do
     ns.UI:Refresh()
     ns.UI:PrimaryAction("cancel", 2)
     check(
-        "count prefix opens bulk cancel confirmation",
-        ns.UI.confirm:IsShown()
-            and type(ns.UI.confirm.text:GetText()) == "string"
-            and ns.UI.confirm.text:GetText():find("Cancel 2 auctions", 1, true) ~= nil,
-        ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+        "count prefix opens Blizzard cancel popup",
+        not ns.UI.confirm:IsShown()
+            and __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == 823,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
     )
-    ns.UI.confirm:Resolve(false)
+    ns.Keymap:OnKey("Esc", "ESCAPE")
     check(
-        "declining bulk cancel makes no calls",
-        ns.UI.state:GetRowCount() == 3 and #(calls.cancelAuctions or {}) == 3
+        "keyboard Esc cancels bulk cancel popup and stops job",
+        __securePopups.CANCEL_AUCTION == nil
+            and ns.Manage:IsCancelJobActive() == false
+            and #(calls.cancelAuctions or {}) == 3
+            and ns.UI.state:GetRowCount() == 3
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("stopped", 1, true) ~= nil,
+        ns.UI.messageText
     )
 
-    -- Declining the follow-up prompt stops the remaining queue.
+    -- Cancelling the follow-up popup stops the remaining queue.
     ns.UI:PrimaryAction("cancel", 2)
-    ns.UI.confirm:Resolve(true)
-    flushTimers(0)
     check(
-        "count prefix bulk starts first cancel",
+        "count prefix bulk reopens Blizzard popup",
+        __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == 823
+    )
+    ns.Keymap:OnKey("y", "Y")
+    check(
+        "count prefix bulk starts first cancel via y",
         #(calls.cancelAuctions or {}) == 4 and calls.cancelAuctions[4] == 823,
         calls.cancelAuctions and #calls.cancelAuctions
     )
     ns.Manage:OnEvent("AUCTION_CANCELED", 823)
     check(
-        "follow-up prompt opens before final cancel",
-        #(calls.cancelAuctions or {}) == 4 and ns.UI.confirm:IsShown()
+        "follow-up popup opens for final cancel",
+        #(calls.cancelAuctions or {}) == 4
+            and __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == 822
     )
-    ns.UI.confirm:Resolve(false)
+    SimulatePopupCancel()
     check(
         "declining follow-up stops bulk cancel",
         ns.Manage:IsCancelJobActive() == false
             and #(calls.cancelAuctions or {}) == 4
+            and __securePopups.CANCEL_AUCTION == nil
             and ns.UI.state:GetRowCount() == 2
             and type(ns.UI.messageText) == "string"
             and ns.UI.messageText:find("Cancelled 1 of 2 auctions; stopped.", 1, true) ~= nil,
         ns.UI.messageText
     )
     ns.UI:Hide()
+end
+
+-- Owned sale notifications update rows locally and survive stale refreshes -----
+do
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage.cancelJob = nil
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    ownedResults = {
+        {
+            auctionID = 901,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = 3000,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 902,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 2000,
+            buyoutAmount = 4000,
+            timeLeftSeconds = 2000,
+            status = 0,
+            bidder = nil,
+        },
+    }
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    ns.UI.state:SetCursor(2)
+    ns.UI:Refresh()
+    local notifyCursor = ns.UI.state.cursor
+    local function ownedRowByID(auctionID)
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.auctionID == auctionID then
+                return row
+            end
+        end
+        return nil
+    end
+
+    calls.queryOwned = nil
+    calls.queryOwnedCalls = 0
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        "Test Item",
+        902
+    )
+    ns.Manage:OnEvent("AUCTION_HOUSE_SHOW_NOTIFICATION", Enum.AuctionHouseNotification.AuctionSold)
+    local immediateSold = ownedRowByID(902)
+    check(
+        "sale notification marks row sold before refresh",
+        immediateSold and immediateSold.status == "sold",
+        immediateSold and immediateSold.status
+    )
+    check("sale notification does not wait for query", calls.queryOwnedCalls == 0, calls.queryOwnedCalls)
+    check("immediate sale notification keeps cursor", ns.UI.state.cursor == notifyCursor, ns.UI.state.cursor)
+    flushTimers()
+    check("sale notification sends one owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    check("sale notification waits for owned response", ns.Manage.pendingKind == "owned", ns.Manage.pendingKind)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    local staleSold = ownedRowByID(902)
+    check(
+        "stale active refresh keeps row sold",
+        staleSold and staleSold.status == "sold",
+        staleSold and staleSold.status
+    )
+    check("sale notification keeps cursor", ns.UI.state.cursor == notifyCursor, ns.UI.state.cursor)
+
+    table.remove(ownedResults, 2)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    local retainedSold = ownedRowByID(902)
+    check(
+        "dropped sold row stays visible",
+        retainedSold and retainedSold.status == "sold" and ns.UI.state:GetRowCount() == 2,
+        retainedSold and retainedSold.status
+    )
+    check("dropped sold row keeps cursor", ns.UI.state.cursor == notifyCursor, ns.UI.state.cursor)
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.UI:Hide()
+end
+
+-- Owned status notices defer behind pending queries and cover expiry ------------
+do
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage.cancelJob = nil
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    ownedResults = {
+        {
+            auctionID = 911,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = 3000,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 912,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 2000,
+            buyoutAmount = 4000,
+            timeLeftSeconds = 2000,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 913,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 3000,
+            buyoutAmount = 6000,
+            timeLeftSeconds = 1500,
+            status = 0,
+            bidder = nil,
+        },
+        {
+            auctionID = 914,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 4000,
+            buyoutAmount = 8000,
+            timeLeftSeconds = 1200,
+            status = 0,
+            bidder = nil,
+        },
+    }
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    local pendingCursor = ns.UI.state.cursor
+    local function ownedRowByID(auctionID)
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.auctionID == auctionID then
+                return row
+            end
+        end
+        return nil
+    end
+
+    -- A status notice during another owned query updates locally and defers the follow-up query.
+    calls.queryOwnedCalls = 0
+    ns.Manage:RefreshOwned(true)
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        "Test Item",
+        911
+    )
+    local pendingRow = ownedRowByID(911)
+    check(
+        "pending query sale still updates row immediately",
+        pendingRow and pendingRow.status == "sold",
+        pendingRow and pendingRow.status
+    )
+    flushTimers(0.5)
+    check("pending owned query still pending during notice", ns.Manage.pendingKind == "owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers(0)
+    check("deferred status refresh waits for response", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    flushTimers()
+    check("deferred status refresh sends owned query after response", calls.queryOwnedCalls == 2, calls.queryOwnedCalls)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+
+    -- Notices while another tab is open skip queries but apply when returning to Owned.
+    ns.UI:SetTab("sell")
+    flushTimers()
+    calls.queryOwnedCalls = 0
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        "Test Item",
+        912
+    )
+    flushTimers()
+    check("off-tab sale notification skips owned query", calls.queryOwnedCalls == 0, calls.queryOwnedCalls)
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    local offTabSold = ownedRowByID(912)
+    check(
+        "off-tab sale notification applied on return",
+        offTabSold and offTabSold.status == "sold",
+        offTabSold and offTabSold.status
+    )
+    check("pending sale keeps cursor", ns.UI.state.cursor == pendingCursor, ns.UI.state.cursor)
+
+    -- Expiry notification without an auction id falls back to the owned refresh.
+    ownedResults[3].timeLeftSeconds = 0
+    ownedResults[3].bidder = nil
+    calls.queryOwnedCalls = 0
+    ns.Manage:OnEvent("AUCTION_HOUSE_SHOW_NOTIFICATION", Enum.AuctionHouseNotification.AuctionExpired)
+    flushTimers()
+    check("expiry notification sends owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    local expiredRow = ownedRowByID(913)
+    check(
+        "expiry notification marks row expired",
+        expiredRow and expiredRow.status == "expired",
+        expiredRow and expiredRow.status
+    )
+
+    -- Expiry event with an auction id updates the row immediately and refreshes.
+    calls.queryOwnedCalls = 0
+    ns.Manage:OnEvent("AUCTION_HOUSE_AUCTIONS_EXPIRED", 914)
+    local expiryEventRow = ownedRowByID(914)
+    check(
+        "expiry event marks row expired before refresh",
+        expiryEventRow and expiryEventRow.status == "expired",
+        expiryEventRow and expiryEventRow.status
+    )
+    flushTimers()
+    check("expiry event sends owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.UI:Hide()
+end
+
+-- Click focus retention and single cancel via confirmation button -------------
+do
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    local function fireHook(frame, script, ...)
+        local hooks = frame and frame.__hooks and frame.__hooks[script]
+        if hooks then
+            for _, handler in ipairs(hooks) do
+                handler(frame, ...)
+            end
+        end
+    end
+
+    check(
+        "focus binding covers root and panels",
+        rawget(ns.UI.blocker, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.scanShield, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.frame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.confirm.frame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.sellForm.frame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.prompt.frame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.help.frame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.themePicker.frame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.historyPanel.frame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.board.frame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.filtersPanel.frame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.tutorialPanel.coachFrame, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.tutorialPanel.hubFrame, "__ahKeyFocusBound") == true
+    )
+    check(
+        "focus binding covers buttons and dynamic list rows",
+        rawget(ns.UI.confirm.confirmButton, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.confirm.cancelButton, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.sellForm.postButton, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.sellForm.cancelButton, "__ahKeyFocusBound") == true
+            and rawget(ns.UI.help.tourButton, "__ahKeyFocusBound") == true
+            and rowFrameFor(1)
+            and rawget(rowFrameFor(1), "__ahKeyFocusBound") == true
+    )
+    check(
+        "bound controls hook mouse and click events",
+        ns.UI.confirm.confirmButton.__hooks
+            and ns.UI.confirm.confirmButton.__hooks.OnMouseDown
+            and #ns.UI.confirm.confirmButton.__hooks.OnMouseDown > 0
+            and ns.UI.confirm.confirmButton.__hooks.OnMouseUp
+            and #ns.UI.confirm.confirmButton.__hooks.OnMouseUp > 0
+            and ns.UI.confirm.confirmButton.__hooks.OnClick
+            and #ns.UI.confirm.confirmButton.__hooks.OnClick > 0,
+        tostring(ns.UI.confirm.confirmButton.__hooks and ns.UI.confirm.confirmButton.__hooks.OnMouseDown)
+            .. "/"
+            .. tostring(ns.UI.confirm.confirmButton.__hooks and ns.UI.confirm.confirmButton.__hooks.OnMouseUp)
+            .. "/"
+            .. tostring(ns.UI.confirm.confirmButton.__hooks and ns.UI.confirm.confirmButton.__hooks.OnClick)
+    )
+
+    keyboardFocus = nil
+    fireHook(rowFrameFor(1), "OnMouseDown", "LeftButton")
+    check("clicking a list row restores catcher focus", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
+
+    ns.UI:OpenConfirm("Focus test?", function() end, function() end)
+    keyboardFocus = nil
+    fireHook(ns.UI.confirm.confirmButton, "OnMouseDown", "LeftButton")
+    check("clicking confirm keeps catcher focus", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
+    ns.UI.confirm:Resolve(false)
+
+    keyboardFocus = nil
+    ns.UI:OpenConfirm("Blocked focus?", function() end, nil, nil, {
+        canResolve = function()
+            return false
+        end,
+    })
+    fireHook(ns.UI.confirm.confirmButton, "OnMouseDown", "LeftButton")
+    ns.UI.frame:ProtectedClick("confirm")
+    check(
+        "blocked confirm click still keeps catcher focus",
+        ns.UI.confirm:IsShown() and keyboardFocus == ns.UI.catcher,
+        tostring(keyboardFocus)
+    )
+    ns.UI.confirm.cancelButton.__scripts.OnClick(ns.UI.confirm.cancelButton, "LeftButton")
+
+    ns.UI:OpenCommand()
+    flushTimers()
+    check("command prompt initially focused", ns.UI.prompt.edit:HasFocus())
+    keyboardFocus = nil
+    fireHook(ns.UI.prompt.frame, "OnMouseDown", "LeftButton")
+    flushTimers(0)
+    check("clicking with prompt open restores prompt focus", ns.UI.prompt.edit:HasFocus(), tostring(keyboardFocus))
+    ns.UI.prompt:Close()
+    flushTimers()
+    check("closing prompt restores catcher focus", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
+
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage.cancelJob = nil
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    ownedResults = {
+        {
+            auctionID = 951,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = 3000,
+            status = 0,
+            bidder = nil,
+        },
+    }
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    calls.cancelAuctions = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    rowMouseDown(1, "RightButton")
+    check(
+        "right click owned opens Blizzard cancel popup with key hint",
+        not ns.UI.confirm:IsShown()
+            and __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == 951
+            and ns.Manage:IsCancelJobActive() == true
+            and #(calls.cancelAuctions or {}) == 0
+            and __securePopups.CANCEL_AUCTION.Text:GetText():find("Cancel this auction?", 1, true) ~= nil
+            and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cff7cfc00y|r confirm", 1, true) ~= nil
+            and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cffff6060n / Esc|r cancel", 1, true) ~= nil,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.Text:GetText())
+    )
+    check("opening the cancel popup keeps catcher focus", ns.UI.state.mode == "CONFIRM")
+    __testCancelPopup = __securePopups.CANCEL_AUCTION
+    check(
+        "cancel popup is raised above the ActionHouse frame",
+        __testCancelPopup.__strata == "FULLSCREEN_DIALOG"
+            and __testCancelPopup.__level > ns.UI.frame:GetFrameLevel()
+            and __testCancelPopup.__level > ns.UI.blocker:GetFrameLevel(),
+        tostring(__testCancelPopup.__strata) .. "/" .. tostring(__testCancelPopup.__level)
+    )
+    check(
+        "cancel popup resizes after adding the key hint",
+        __testCancelPopup.__resizeCalls == 2,
+        __testCancelPopup.__resizeCalls
+    )
+    ns.Keymap:OnKey("n", "N")
+    check(
+        "keyboard n dismisses Blizzard cancel popup and clears job",
+        __securePopups.CANCEL_AUCTION == nil
+            and ns.Manage.cancelJob == nil
+            and not ns.Manage:IsCancelJobActive()
+            and #(calls.cancelAuctions or {}) == 0
+            and ns.UI.state.mode == "NORMAL",
+        ns.UI.state.mode
+    )
+    check(
+        "declined cancel popup restores Blizzard frame settings",
+        __testCancelPopup.__strata == "DIALOG" and __testCancelPopup.__level == 20,
+        tostring(__testCancelPopup.__strata) .. "/" .. tostring(__testCancelPopup.__level)
+    )
+    rowMouseDown(1, "RightButton")
+    check("cancel popup opens before external hide", __securePopups.CANCEL_AUCTION ~= nil)
+    __testCancelPopup = __securePopups.CANCEL_AUCTION
+    StaticPopup_Hide("CANCEL_AUCTION")
+    flushTimers()
+    check(
+        "externally hidden Blizzard cancel popup clears job",
+        __securePopups.CANCEL_AUCTION == nil
+            and ns.Manage.cancelJob == nil
+            and not ns.Manage:IsCancelJobActive()
+            and #(calls.cancelAuctions or {}) == 0
+            and ns.UI.state.mode == "NORMAL",
+        ns.UI.state.mode
+    )
+    check(
+        "externally hidden cancel popup restores Blizzard frame settings",
+        __testCancelPopup.__strata == "DIALOG" and __testCancelPopup.__level == 20,
+        tostring(__testCancelPopup.__strata) .. "/" .. tostring(__testCancelPopup.__level)
+    )
+    rowMouseDown(1, "RightButton")
+    check("cancel popup reopens after decline", __securePopups.CANCEL_AUCTION ~= nil)
+    __testCancelPopup = __securePopups.CANCEL_AUCTION
+    ns.Keymap:OnKey("y", "Y")
+    check(
+        "keyboard y confirms single owned cancel from key event",
+        #(calls.cancelAuctions or {}) == 1
+            and calls.cancelAuctions[1] == 951
+            and __securePopups.CANCEL_AUCTION == nil
+            and ns.Manage.cancelJob ~= nil
+            and ns.UI.state.mode == "NORMAL",
+        calls.cancelAuctions and #calls.cancelAuctions
+    )
+    check(
+        "confirmed cancel popup restores Blizzard frame settings",
+        __testCancelPopup.__strata == "DIALOG" and __testCancelPopup.__level == 20,
+        tostring(__testCancelPopup.__strata) .. "/" .. tostring(__testCancelPopup.__level)
+    )
+    ns.Manage:OnEvent("AUCTION_CANCELED", 951)
+    flushTimers()
+    check("single keyboard cancel completes job", ns.Manage.cancelJob == nil)
+
+    ownedResults = {
+        {
+            auctionID = 952,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = 3000,
+            status = 0,
+            bidder = nil,
+        },
+    }
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    calls.cancelAuctions = {}
+    local savedPopupShow = StaticPopup_Show
+    StaticPopup_Show = function()
+        return nil
+    end
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    rowMouseDown(1, "RightButton")
+    check(
+        "unavailable Blizzard cancel popup aborts cleanly",
+        ns.Manage.cancelJob == nil
+            and not ns.Manage:IsCancelJobActive()
+            and not ns.UI.confirm:IsShown()
+            and __securePopups.CANCEL_AUCTION == nil
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("Cancel failed", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+    StaticPopup_Show = savedPopupShow
+    rowMouseDown(1, "RightButton")
+    check(
+        "cancel can be retried after missing popup",
+        __securePopups.CANCEL_AUCTION ~= nil and __securePopups.CANCEL_AUCTION.data.auctionID == 952
+    )
+    SimulateSecurePopupClick()
+    check(
+        "retry after failed cancel sends normally",
+        #(calls.cancelAuctions or {}) == 1 and calls.cancelAuctions[1] == 952,
+        calls.cancelAuctions and #calls.cancelAuctions
+    )
+    ns.Manage:OnEvent("ADDON_ACTION_BLOCKED", "ActionHouse", "CancelAuction")
+    check(
+        "blocked action event aborts the active cancel job and closes prompt",
+        ns.Manage.cancelJob == nil
+            and not ns.Manage:IsCancelJobActive()
+            and __securePopups.CANCEL_AUCTION == nil
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("Protected auction action was blocked", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+    rowMouseDown(1, "RightButton")
+    check(
+        "cancel can be retried after a blocked event",
+        __securePopups.CANCEL_AUCTION ~= nil and __securePopups.CANCEL_AUCTION.data.auctionID == 952
+    )
+    SimulateSecurePopupClick()
+    check(
+        "retry after blocked event sends normally",
+        #(calls.cancelAuctions or {}) == 2 and calls.cancelAuctions[2] == 952,
+        calls.cancelAuctions and #calls.cancelAuctions
+    )
+    ns.Manage:OnEvent("AUCTION_CANCELED", 952)
+    flushTimers()
+    ns.UI:Hide()
+end
+
+-- Owned notices normalize links, capture hidden notices, and use chat fallback -
+do
+    local function run()
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage.cancelJob = nil
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    local function ownedFixture(auctionID)
+        return {
+            auctionID = auctionID,
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2771",
+            quantity = 1,
+            bidAmount = 1000,
+            buyoutAmount = 2000,
+            timeLeftSeconds = 3000,
+            status = 0,
+            bidder = nil,
+        }
+    end
+    local function openOwned(ids)
+        ns.Manage.ownedTerminal = {}
+        ns.Manage.ownedSnapshots = {}
+        ns.Manage.ownedPendingByName = {}
+        ns.Manage.ownedNotices = {}
+        ownedResults = {}
+        for _, id in ipairs(ids) do
+            ownedResults[#ownedResults + 1] = ownedFixture(id)
+        end
+        ns.UI:SetTab("owned")
+        ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+        flushTimers()
+    end
+    local function liveOwnedRow(auctionID)
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.auctionID == auctionID then
+                return row
+            end
+        end
+        return nil
+    end
+    local linkText = "|cff1eff00|Hitem:2771::::::::32:::::::|h[Test Item]|h|r"
+
+    openOwned({ 961, 962, 963, 964, 965 })
+    calls.queryOwnedCalls = 0
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        linkText,
+        nil
+    )
+    local linkRow = liveOwnedRow(961)
+    local sameNameRow = liveOwnedRow(962)
+    check(
+        "formatted link notice matches row by name",
+        linkRow and linkRow.status == "sold" and sameNameRow and sameNameRow.status == "active",
+        tostring(linkRow and linkRow.status) .. "/" .. tostring(sameNameRow and sameNameRow.status)
+    )
+    flushTimers()
+    check("link notice sends owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check("stale refresh keeps link-matched row sold", liveOwnedRow(961).status == "sold")
+
+    advanceTime(3)
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        "Test Item",
+        "0"
+    )
+    check(
+        "zero auction id falls back to name matching",
+        liveOwnedRow(962).status == "sold" and liveOwnedRow(963).status == "active",
+        tostring(liveOwnedRow(962).status) .. "/" .. tostring(liveOwnedRow(963).status)
+    )
+    flushTimers()
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+
+    advanceTime(3)
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        nil,
+        "964"
+    )
+    check(
+        "string auction id matches exact row",
+        liveOwnedRow(964).status == "sold" and liveOwnedRow(963).status == "active",
+        tostring(liveOwnedRow(964).status) .. "/" .. tostring(liveOwnedRow(963).status)
+    )
+    flushTimers()
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+
+    -- Notice arrives while ActionHouse is hidden; retained snapshot survives reopen.
+    advanceTime(3)
+    local queriesBeforeHidden = calls.queryOwnedCalls
+    ns.UI:Hide()
+    flushTimers()
+    table.remove(ownedResults, 5)
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        "Test Item",
+        965
+    )
+    check("hidden-window sale records terminal status", ns.Manage.ownedTerminal[965] ~= nil)
+    check(
+        "hidden-window sale skips queries",
+        calls.queryOwnedCalls == queriesBeforeHidden,
+        tostring(calls.queryOwnedCalls) .. "/" .. tostring(queriesBeforeHidden)
+    )
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    local hiddenRow = liveOwnedRow(965)
+    check(
+        "hidden-window sale appears after reopen despite dropped API row",
+        hiddenRow and hiddenRow.status == "sold",
+        hiddenRow and hiddenRow.status
+    )
+
+    -- Name-only notice before the owned list loads is applied on first build.
+    advanceTime(3)
+    ns.UI:Hide()
+    flushTimers()
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ownedResults = { ownedFixture(966) }
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        "Test Item",
+        nil
+    )
+    check(
+        "unloaded name notice is queued",
+        ns.Manage.ownedPendingByName["test item"] ~= nil,
+        tostring(ns.Manage.ownedPendingByName["test item"])
+    )
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "queued name notice marks first built row sold",
+        liveOwnedRow(966) and liveOwnedRow(966).status == "sold",
+        liveOwnedRow(966) and liveOwnedRow(966).status
+    )
+
+    -- Chat fallback catches notices without CHAT_MSG_SYSTEM and dedupes notifications.
+    advanceTime(3)
+    ns.UI:Hide()
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    local oldSoldFormat = rawget(_G, "ERR_AUCTION_SOLD_S")
+    local oldExpiredFormat = rawget(_G, "ERR_AUCTION_EXPIRED_S")
+    _G.ERR_AUCTION_SOLD_S = "A buyer has been found for your auction of %s."
+    _G.ERR_AUCTION_EXPIRED_S = "Your auction of %s has expired."
+    openOwned({ 967, 968, 969 })
+    local chatStatus, chatName = ns.Manage:MatchChatNotice(
+        "|cffffffffA buyer has been found for your auction of " .. linkText .. ".|r"
+    )
+    check(
+        "chat notice parser extracts linked item",
+        chatStatus == "sold" and chatName == "Test Item",
+        tostring(chatStatus) .. "/" .. tostring(chatName)
+    )
+    local expireStatus, expireName = ns.Manage:MatchChatNotice("Your auction of [Test Item] has expired.")
+    check(
+        "chat notice parser handles expiry",
+        expireStatus == "expired" and expireName == "Test Item",
+        tostring(expireStatus) .. "/" .. tostring(expireName)
+    )
+
+    calls.queryOwnedCalls = 0
+    ns.Manage:OnChatLine("A buyer has been found for your auction of " .. linkText .. ".")
+    check("chat notice waits briefly before applying", liveOwnedRow(967).status == "active")
+    flushTimers(0.1)
+    check(
+        "chat notice marks row sold",
+        liveOwnedRow(967).status == "sold" and liveOwnedRow(968).status == "active",
+        tostring(liveOwnedRow(967).status) .. "/" .. tostring(liveOwnedRow(968).status)
+    )
+    flushTimers()
+    check("chat notice sends owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+
+    advanceTime(3)
+    calls.queryOwnedCalls = 0
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        "Test Item",
+        968
+    )
+    ns.Manage:OnChatLine("A buyer has been found for your auction of " .. linkText .. ".")
+    flushTimers()
+    check(
+        "duplicate chat notice does not mark another stack",
+        liveOwnedRow(968).status == "sold" and liveOwnedRow(969).status == "active",
+        tostring(liveOwnedRow(968).status) .. "/" .. tostring(liveOwnedRow(969).status)
+    )
+    check("duplicate notice sends one owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+
+    -- ChatFrame hook invokes the fallback parser for visible notices.
+    advanceTime(3)
+    local oldHook = rawget(_G, "hooksecurefunc")
+    local oldChat1 = rawget(_G, "ChatFrame1")
+    local oldChatCount = rawget(_G, "NUM_CHAT_WINDOWS")
+    _G.hooksecurefunc = function(target, name, callback)
+        local original = target[name]
+        target[name] = function(self, ...)
+            original(self, ...)
+            callback(self, ...)
+        end
+    end
+    _G.NUM_CHAT_WINDOWS = 1
+    _G.ChatFrame1 = {
+        AddMessage = function() end,
+    }
+    ns.Manage.chatHooked = false
+    ns.Manage:HookChat()
+    check("chat frame hook installs", ns.Manage.chatHooked == true)
+    _G.ChatFrame1:AddMessage("A buyer has been found for your auction of " .. linkText .. ".")
+    flushTimers(0.1)
+    check(
+        "chat frame hook updates owned row",
+        liveOwnedRow(969).status == "sold",
+        liveOwnedRow(969).status
+    )
+    _G.hooksecurefunc = oldHook
+    _G.ChatFrame1 = oldChat1
+    _G.NUM_CHAT_WINDOWS = oldChatCount
+    _G.ERR_AUCTION_SOLD_S = oldSoldFormat
+    _G.ERR_AUCTION_EXPIRED_S = oldExpiredFormat
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.UI:Hide()
+    end
+    run()
 end
 
 io.write("smoke_ui: ", count, " checks passed\n")

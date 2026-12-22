@@ -178,6 +178,20 @@ function Prompt:HasFocus()
     return self.edit and self.edit:HasFocus()
 end
 
+function Prompt:FocusInput()
+    if not self.frame or not self.frame:IsShown() then
+        return
+    end
+    self.edit:SetFocus()
+    local openSeq = self.openSeq
+    C_Timer.After(0, function()
+        if self.openSeq ~= openSeq or not self.frame:IsShown() then
+            return
+        end
+        self.edit:SetFocus()
+    end)
+end
+
 function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, selectAll, suggest, onChange, onClosed)
     self.openSeq = (self.openSeq or 0) + 1
     local openSeq = self.openSeq
@@ -237,7 +251,11 @@ function Prompt:Close(restoreFocus)
         onClosed()
     end
     if restoreFocus ~= false and ns.UI then
-        ns.UI:FocusKeys()
+        if ns.UI.RestoreInputFocus then
+            ns.UI:RestoreInputFocus()
+        else
+            ns.UI:FocusKeys()
+        end
     end
 end
 
@@ -356,7 +374,11 @@ function Prompt:Submit()
         callback(text)
     end
     if ns.UI then
-        ns.UI:FocusKeys()
+        if ns.UI.RestoreInputFocus then
+            ns.UI:RestoreInputFocus()
+        else
+            ns.UI:FocusKeys()
+        end
     end
 end
 

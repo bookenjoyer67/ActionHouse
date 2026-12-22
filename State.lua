@@ -405,6 +405,14 @@ function State:StartVisual()
     self.mode = "VISUAL"
 end
 
+function State:StartVisualAt(anchor, cursor)
+    self.visualAnchor = anchor or self.cursor
+    if cursor then
+        self:SetCursor(cursor)
+    end
+    self.mode = "VISUAL"
+end
+
 function State:StopVisual()
     self.visualAnchor = nil
     if self.mode == "VISUAL" then
