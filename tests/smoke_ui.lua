@@ -911,6 +911,7 @@ function SimulatePopupCancel()
 end
 local files = {
     "Compat.lua",
+    "Auctionator.lua",
     "CancelService.lua",
     "ProtectedActions.lua",
     "Throttle.lua",
@@ -8333,6 +8334,330 @@ do
     ns.UI:Hide()
     end
     run()
+end
+
+-- Auctionator integration: navigation, lists, price fallback, and autoscan ----
+do
+    local mock = {
+        calls = {},
+        price = 2500,
+        age = 2,
+        listNames = { "Ore" },
+        days = {
+            { rawDay = 1, minSeen = 2000, maxSeen = 2200, available = 10 },
+            { rawDay = 2, minSeen = 1800, maxSeen = 2000, available = 12 },
+        },
+        incrementalCalls = 0,
+    }
+    local v1 = {}
+    v1.GetAuctionPriceByItemID = function(callerID, itemID)
+        if callerID == "ActionHouse" and (itemID == 2770 or itemID == 2771) then
+            return mock.price
+        end
+        return nil
+    end
+    v1.GetAuctionAgeByItemID = function(callerID)
+        if callerID == "ActionHouse" then
+            return mock.age
+        end
+        return nil
+    end
+    v1.GetShoppingListItems = function(callerID, name)
+        if callerID == "ActionHouse" and name == "Ore" then
+            return { '"Copper Ore";;;;;;;;;;;2;;2' }
+        end
+        return nil
+    end
+    v1.ConvertFromSearchString = function(callerID, text)
+        if callerID == "ActionHouse" then
+            return { searchString = "Copper Ore", quantity = 2, maxPrice = 1500 }
+        end
+        return nil
+    end
+    v1.ConvertToSearchString = function(callerID, term)
+        if callerID == "ActionHouse" then
+            return string.format('"%s"|q=%d|max=%s', term.searchString, term.quantity or 1, tostring(term.maxPrice or 0))
+        end
+        return nil
+    end
+    v1.CreateShoppingList = function(callerID, name, items)
+        mock.calls.created = mock.calls.created or {}
+        mock.calls.created[#mock.calls.created + 1] = { callerID = callerID, name = name, items = items }
+        local found = false
+        for _, existing in ipairs(mock.listNames) do
+            if existing == name then
+                found = true
+            end
+        end
+        if not found then
+            mock.listNames[#mock.listNames + 1] = name
+        end
+    end
+    v1.MultiSearchExact = function(callerID, terms)
+        mock.calls.search = { callerID = callerID, terms = terms }
+    end
+    v1.RegisterForDBUpdate = function(callerID, callback)
+        mock.calls.listenerCaller = callerID
+        mock.dbListener = callback
+    end
+    local manager = {}
+    function manager:GetCount()
+        return #mock.listNames
+    end
+    function manager:GetByIndex(index)
+        local name = mock.listNames[index]
+        if not name then
+            return nil
+        end
+        local list = { name = name, isTemporary = false }
+        function list:GetName()
+            return self.name
+        end
+        function list:IsTemporary()
+            return self.isTemporary
+        end
+        return list
+    end
+    local database = {
+        db = {
+            ["2770"] = { l = { ["1"] = 2000 }, h = { ["1"] = 2200 }, a = { ["1"] = 10 }, m = 2000 },
+        },
+    }
+    function database:GetPriceHistory(key)
+        if key == "2770" then
+            return mock.days
+        end
+        return {}
+    end
+    local scanFrame = {
+        doingFullScan = false,
+        InitiateScan = function(self)
+            mock.incrementalCalls = mock.incrementalCalls + 1
+            self.doingFullScan = true
+        end,
+    }
+    local replicateFrame = {
+        inProgress = false,
+        CanInitiate = function()
+            return true
+        end,
+        InitiateScan = function(self)
+            self.inProgress = true
+        end,
+    }
+    local scanListener
+    _G.Auctionator = {
+        API = { v1 = v1 },
+        Shopping = { ListManager = manager },
+        Database = database,
+        Constants = { SCAN_DAY_0 = time() - 6 * 86400 },
+        State = {
+            IncrementalScanFrameRef = scanFrame,
+            FullScanFrameRef = replicateFrame,
+        },
+        Config = {
+            Options = { REPLICATE_SCAN = "replicate" },
+            Get = function()
+                return false
+            end,
+        },
+        EventBus = {
+            Register = function(_, listener)
+                scanListener = listener
+            end,
+        },
+    }
+    ns.Auctionator.listenerRegistered = false
+    ns.Auctionator:Invalidate()
+    ns.Auctionator:Init()
+    check("auctionator init uses caller id", mock.calls.listenerCaller == "ActionHouse", mock.calls.listenerCaller)
+    ns.db.auctionatorPrices = true
+    ns.db.auctionatorAutoScan = false
+    ns.db.confirm = "always"
+    ns.db.autoShow = true
+    ns.Compat.ahOpen = true
+    ns.Kits:Delete("AuctionatorImport")
+    ns.Kits:Delete("SmokeAuctionatorKit")
+
+    -- A opens the selected row in Auctionator and hides ActionHouse.
+    favoriteItemID = nil
+    ns.UI:Hide()
+    ns.UI:ShowReal({ favorites = false })
+    ns.UI:SetSearch("copper")
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    local selectedRow = ns.UI.state:GetSelected()
+    check("auctionator nav selected row", selectedRow ~= nil and selectedRow.name ~= nil)
+    ns.Keymap:OnKey("A", "A")
+    check(
+        "A opens exact search in Auctionator",
+        mock.calls.search
+            and mock.calls.search.callerID == "ActionHouse"
+            and mock.calls.search.terms
+            and mock.calls.search.terms[1] == selectedRow.name,
+        mock.calls.search and mock.calls.search.terms and mock.calls.search.terms[1]
+    )
+    check("A hides ActionHouse", not ns.UI:IsShown())
+    check("A keeps auction house open", ns.Compat.ahOpen == true)
+
+    -- Board A key sends a target's item to Auctionator.
+    mock.calls.search = nil
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Targets:ClearAll()
+    ns.Targets:Add(2770, "Copper Ore", 3000)
+    ns.UI:OpenBoard("targets")
+    ns.UI.board:Key("A")
+    check(
+        "board A opens target in Auctionator",
+        mock.calls.search and mock.calls.search.terms and mock.calls.search.terms[1] == "Copper Ore",
+        mock.calls.search and mock.calls.search.terms and mock.calls.search.terms[1]
+    )
+    check("board A hides ActionHouse", not ns.UI:IsShown())
+
+    -- Sell price falls back to Auctionator when the live query has no listing.
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.UI:SetTab("sell")
+    ns.Auction:ClearPending()
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("post")
+    local form = ns.Sell:GetForm()
+    check("sell fallback form open", form ~= nil and form.itemID == 2770)
+    local savedCommodity = {}
+    for index, row in ipairs(commodityResults) do
+        savedCommodity[index] = row
+    end
+    for index = #commodityResults, 1, -1 do
+        commodityResults[index] = nil
+    end
+    ns.Sell:HandleCommodityPrice(2770)
+    check(
+        "sell fallback uses Auctionator price",
+        form and form.priceSource == "auctionator" and ns.Sell:GetField(form, "unitPrice").value == 2499,
+        form and form.priceSource .. " / " .. tostring(ns.Sell:GetField(form, "unitPrice").value)
+    )
+    local priceLabel = ns.Sell:GetPriceLabel(form)
+    check(
+        "sell fallback label names Auctionator and age",
+        type(priceLabel) == "string"
+            and priceLabel:find("Auctionator", 1, true) ~= nil
+            and priceLabel:find("2d ago", 1, true) ~= nil,
+        priceLabel
+    )
+    ns.Sell:SetField(form, "unitPrice", 1234)
+    check("sell manual price blocks fallback", ns.Sell:ApplyAuctionatorFallback(form) == false)
+    check("sell manual price preserved", ns.Sell:GetField(form, "unitPrice").value == 1234)
+    for index = #commodityResults, 1, -1 do
+        commodityResults[index] = nil
+    end
+    for index, row in ipairs(savedCommodity) do
+        commodityResults[index] = row
+    end
+    ns.Sell:CloseForm()
+    ns.UI.sellForm:Hide()
+    ns.Auction:ClearPending()
+
+    -- Import an Auctionator list into a kit, then export the kit to Auctionator.
+    ns.UI:SetTab("buy")
+    ns.Commands:Run("auctionator import Ore as AuctionatorImport")
+    check(
+        "auctionator import starts market job",
+        ns.Actions.job ~= nil and ns.Actions.job.kind == "kitimport",
+        ns.Actions.job and ns.Actions.job.kind
+    )
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    local importedKit = ns.Kits:Get("AuctionatorImport")
+    check(
+        "auctionator import creates kit component",
+        importedKit ~= nil
+            and #importedKit.components == 1
+            and importedKit.components[1].itemID == 2770
+            and importedKit.components[1].quantity == 2,
+        importedKit and #importedKit.components
+    )
+    check(
+        "auctionator import uses list ceiling",
+        importedKit and importedKit.components[1].maxPrice == 1500,
+        importedKit and importedKit.components[1].maxPrice
+    )
+    check("auctionator import finishes job", ns.Actions.job == nil)
+    mock.calls.created = nil
+    ns.Commands:Run("auctionator export AuctionatorImport")
+    check(
+        "auctionator export creates list",
+        mock.calls.created
+            and #mock.calls.created == 1
+            and mock.calls.created[1].name == "ActionHouse - AuctionatorImport"
+            and mock.calls.created[1].callerID == "ActionHouse",
+        mock.calls.created and mock.calls.created[1] and mock.calls.created[1].name
+    )
+    check(
+        "auctionator export includes quantity and ceiling",
+        mock.calls.created
+            and mock.calls.created[1].items
+            and mock.calls.created[1].items[1] == '"Copper Ore"|q=2|max=1500',
+        mock.calls.created and mock.calls.created[1] and mock.calls.created[1].items and mock.calls.created[1].items[1]
+    )
+    ns.Commands:Run("auctionator export AuctionatorImport")
+    check("auctionator export asks before replacing list", ns.UI.confirm:IsShown() and ns.UI.state.mode == "CONFIRM")
+    ns.UI:ResolveConfirm(true)
+    check("auctionator export replaces after confirm", mock.calls.created and #mock.calls.created == 2, mock.calls.created and #mock.calls.created)
+
+    local statusBefore = ns.UI.messageText
+    ns.Commands:Run("auctionator status")
+    check("auctionator status command reports", type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Auctionator", 1, true) ~= nil)
+    check("auctionator status prints to chat", statusBefore ~= nil)
+
+    -- History import from the bridge feeds the existing history command/panel.
+    ns.History:ClearAll()
+    ns.History.clock = function()
+        return time()
+    end
+    ns.Commands:Run("auctionator history 2770")
+    check("auctionator history imports samples", ns.History:Count() > 0, ns.History:Count())
+    check("auctionator history opens panel", ns.UI.historyPanel:IsShown())
+    check(
+        "auctionator history panel labels source",
+        ns.History:GetRecord(2770, nil) ~= nil
+            and ns.History:GetRecord(2770, nil).samples[1].src == "auctionator"
+    )
+    ns.UI.historyPanel:Key("Esc")
+
+    -- Settings and autoscan.
+    ns.Commands:Run("set ator=off")
+    check("set ator off", ns.db.auctionatorPrices == false)
+    check("ator off disables fallback", ns.Auctionator:Price(2770) == nil)
+    ns.Commands:Run("set ator=on")
+    check("set ator on", ns.db.auctionatorPrices == true)
+    ns.Commands:Run("set autoscan=off")
+    check("set autoscan off", ns.db.auctionatorAutoScan == false)
+    check("autoscan off does not schedule", ns.Scan:ScheduleAutoStart() == false)
+    ns.Commands:Run("set autoscan=on")
+    check("set autoscan on", ns.db.auctionatorAutoScan == true)
+    ns.Actions:OnUIHidden()
+    ns.Scan:OnAuctionHouseShow()
+    check("autoscan schedules when enabled", ns.Scan:ScheduleAutoStart() == true)
+    flushTimers(1.1)
+    check("autoscan starts incremental scan", mock.incrementalCalls == 1, mock.incrementalCalls)
+    check("autoscan reports scan running", (ns.Scan:IsScanning()) == true)
+    scanFrame.doingFullScan = false
+    if scanListener then
+        scanListener:ReceiveEvent("full_incremental_scan_complete")
+    end
+    ns.Scan:Poll()
+    check("autoscan cleanup clears running state", (ns.Scan:IsScanning()) == false)
+    ns.db.auctionatorAutoScan = false
+    ns.History.clock = nil
+    ns.Kits:Delete("AuctionatorImport")
+    ns.Targets:ClearAll()
+    _G.Auctionator = nil
+    ns.Auctionator.listenerRegistered = false
+    ns.Auctionator:Invalidate()
+    ns.UI:Hide()
 end
 
 io.write("smoke_ui: ", count, " checks passed\n")

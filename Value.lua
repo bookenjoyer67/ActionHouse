@@ -8,6 +8,7 @@ local MIN_SAMPLES = 3
 local MIN_SPAN_SECONDS = 3600
 local BASIS_FIELD = "min"
 local cache = {}
+local attempted = {}
 
 local function settings()
     return ns.db or {}
@@ -53,6 +54,69 @@ local function recordFor(row)
     return nil, nil
 end
 
+local function canImportAuctionator()
+    return settings().auctionatorPrices ~= false
+        and ns.Auctionator ~= nil
+        and type(ns.History.ImportAuctionatorHistory) == "function"
+end
+
+local function tryImportAuctionator(row, key)
+    if attempted[key] or not canImportAuctionator() then
+        return false
+    end
+    attempted[key] = true
+    if type(ns.Auctionator.Available) == "function" and not ns.Auctionator:Available() then
+        return false
+    end
+    local ok, added = pcall(ns.History.ImportAuctionatorHistory, ns.History, row.itemID, row.itemKey, row.name, {
+        itemLink = row.itemLink,
+    })
+    return ok and tonumber(added) and tonumber(added) > 0
+end
+
+local function summarize(key, record)
+    local samples = record.samples or {}
+    local last = samples[#samples]
+    local revision = tostring(record.updated or 0) .. ":" .. tostring(#samples) .. ":" .. tostring(last and last.t or 0)
+    local cached = cache[key]
+    if cached and cached.revision == revision then
+        return cached
+    end
+    local series = ns.History:SeriesForKey(key, WINDOW_SECONDS, BASIS_FIELD)
+    local summary = ns.History:SummarizeSamples(series, {
+        windowSeconds = WINDOW_SECONDS,
+        field = BASIS_FIELD,
+        now = ns.History:Now(),
+    })
+    if not summary or summary.count < MIN_SAMPLES then
+        cached = { revision = revision, confident = false }
+    else
+        local first = series[1]
+        local newest = series[#series]
+        local span = newest and first and ((tonumber(newest.t) or 0) - (tonumber(first.t) or 0)) or 0
+        if span < MIN_SPAN_SECONDS or not summary.median or summary.median <= 0 then
+            cached = { revision = revision, confident = false }
+        else
+            local auctionatorCount = 0
+            for _, sample in ipairs(series) do
+                if sample.src == "auctionator" then
+                    auctionatorCount = auctionatorCount + 1
+                end
+            end
+            cached = {
+                revision = revision,
+                confident = true,
+                typical = summary.median,
+                count = summary.count,
+                span = span,
+                auctionatorCount = auctionatorCount,
+            }
+        end
+    end
+    cache[key] = cached
+    return cached
+end
+
 function Value:Compare(row)
     if not eligible(row) then
         return nil
@@ -61,40 +125,30 @@ function Value:Compare(row)
     if not price or price <= 0 then
         return nil
     end
+    local History = ns.History
+    local exactKey = History and History.KeyFor and History:KeyFor(row.itemID, row.itemKey) or nil
     local key, record = recordFor(row)
-    if not key or not record then
+    if exactKey then
+        key = exactKey
+        record = History:GetRecordByKey(exactKey)
+    end
+    if not key then
         return nil
     end
-    local samples = record.samples or {}
-    local last = samples[#samples]
-    local revision = tostring(record.updated or 0) .. ":" .. tostring(#samples) .. ":" .. tostring(last and last.t or 0)
-    local cached = cache[key]
-    if not cached or cached.revision ~= revision then
-        local series = ns.History:SeriesForKey(key, WINDOW_SECONDS, BASIS_FIELD)
-        local summary = ns.History:SummarizeSamples(series, {
-            windowSeconds = WINDOW_SECONDS,
-            field = BASIS_FIELD,
-            now = ns.History:Now(),
-        })
-        if not summary or summary.count < MIN_SAMPLES then
-            cached = { revision = revision, confident = false }
-        else
-            local first = series[1]
-            local newest = series[#series]
-            local span = newest and first and ((tonumber(newest.t) or 0) - (tonumber(first.t) or 0)) or 0
-            if span < MIN_SPAN_SECONDS or not summary.median or summary.median <= 0 then
-                cached = { revision = revision, confident = false }
-            else
-                cached = {
-                    revision = revision,
-                    confident = true,
-                    typical = summary.median,
-                    count = summary.count,
-                    span = span,
-                }
-            end
+    if not record then
+        if tryImportAuctionator(row, key) then
+            record = History:GetRecordByKey(key)
         end
-        cache[key] = cached
+        if not record then
+            return nil
+        end
+    end
+    local cached = summarize(key, record)
+    if not cached.confident and tryImportAuctionator(row, key) then
+        record = History:GetRecordByKey(key)
+        if record then
+            cached = summarize(key, record)
+        end
     end
     if not cached.confident then
         return nil
@@ -109,6 +163,7 @@ function Value:Compare(row)
         rounded = rounded,
         count = cached.count,
         span = cached.span,
+        auctionatorCount = cached.auctionatorCount or 0,
         label = rounded == 0 and "typ" or string.format("%+d%%", rounded),
     }
 end
@@ -122,11 +177,16 @@ function Value:Annotate(row)
     row.valueText = compare and compare.label or nil
     row.valueDetail = nil
     if compare then
+        local sourceNote = ""
+        if (compare.auctionatorCount or 0) > 0 then
+            sourceNote = string.format(", %d Auctionator", compare.auctionatorCount)
+        end
         row.valueDetail = string.format(
-            "%s vs typical (%s, %d samples)",
+            "%s vs typical (%s, %d samples%s)",
             compare.label,
             ns.Money.FormatShort(compare.typical),
-            compare.count
+            compare.count,
+            sourceNote
         )
     end
     return row
@@ -148,4 +208,5 @@ end
 
 function Value:ClearCache()
     cache = {}
+    attempted = {}
 end

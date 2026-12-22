@@ -494,24 +494,41 @@ function Compat:Probe(live)
     end
 
     add("")
-    add("Auctionator price API (read-only)")
+    add("Auctionator API (read-only)")
     local auctionator = getGlobal("Auctionator")
     if type(auctionator) ~= "table" then
         add("  Auctionator = nil")
     else
-        local priceNames = {
+        local apiNames = {
             "GetAuctionPriceByItemID",
-            "GetAuctionPriceByItemKey",
             "GetAuctionPriceByItemLink",
-            "GetAuctionPrice",
+            "GetAuctionAgeByItemID",
+            "GetAuctionAgeByItemLink",
+            "IsAuctionDataExactByItemID",
+            "IsAuctionDataExactByItemLink",
+            "GetShoppingListItems",
+            "CreateShoppingList",
+            "MultiSearch",
+            "MultiSearchExact",
+            "RegisterForDBUpdate",
         }
         local apiV1 = type(auctionator.API) == "table" and auctionator.API.v1
         add("  API.v1=" .. tostring(type(apiV1) == "table"))
-        for _, name in ipairs(priceNames) do
+        for _, name in ipairs(apiNames) do
             add("  API.v1." .. name .. "=" .. tostring(type(apiV1) == "table" and type(apiV1[name]) == "function"))
         end
-        for _, name in ipairs(priceNames) do
+        local legacyNames = {
+            "GetAuctionPriceByItemID",
+            "GetAuctionPriceByItemLink",
+            "GetAuctionPrice",
+        }
+        for _, name in ipairs(legacyNames) do
             add("  Auctionator." .. name .. "=" .. tostring(type(auctionator[name]) == "function"))
+        end
+        if ns.Auctionator and type(ns.Auctionator.StatusLines) == "function" then
+            for _, line in ipairs(ns.Auctionator:StatusLines()) do
+                add("  " .. tostring(line))
+            end
         end
     end
 

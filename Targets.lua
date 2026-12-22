@@ -260,19 +260,41 @@ function Targets:AnalyzePurchase(rows, quantity, maxPrice)
     return result
 end
 
+function Targets:AuctionatorEstimate(target)
+    if not target or not target.itemID then
+        return nil
+    end
+    if ns.db and ns.db.auctionatorPrices == false then
+        return nil
+    end
+    local Auctionator = ns.Auctionator
+    if not Auctionator or type(Auctionator.Price) ~= "function" then
+        return nil
+    end
+    return Auctionator:Price(target.itemID, { name = target.name })
+end
+
 function Targets:Status(target)
     if not target then
         return "unknown", "unknown"
     end
+    local ceiling = tonumber(target.maxPrice) or 0
     local observation = target.obs
     if not observation then
+        local estimate = self:AuctionatorEstimate(target)
+        if estimate and tonumber(estimate.price) then
+            local price = tonumber(estimate.price)
+            if price <= ceiling then
+                return "cached-ready", "cached at target"
+            end
+            return "cached-above", string.format("cached +%s", ns.Money.FormatShort(price - ceiling))
+        end
         return "unknown", "unknown"
     end
     local best = tonumber(observation.best)
     if not best then
         return "unavailable", "no lots"
     end
-    local ceiling = tonumber(target.maxPrice) or 0
     if best <= ceiling then
         return "ready", "at target"
     end

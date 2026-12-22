@@ -260,11 +260,17 @@ function Kits:CountBags(itemID)
     return count
 end
 
-function Kits:Status(needBuy, maxPrice, observation)
+function Kits:Status(needBuy, maxPrice, observation, priceInfo)
     if needBuy <= 0 then
         return "have", "in bags"
     end
     if not observation or not tonumber(observation.best) then
+        if priceInfo and tonumber(priceInfo.price) then
+            if tonumber(priceInfo.price) > (tonumber(maxPrice) or 0) then
+                return "cached-above", "above cap (cached)"
+            end
+            return "cached-ready", "within cap (cached)"
+        end
         return "unknown", "unknown"
     end
     local best = tonumber(observation.best)
@@ -276,6 +282,20 @@ function Kits:Status(needBuy, maxPrice, observation)
         return "above", "above cap"
     end
     return "short", string.format("short %d", needBuy - available)
+end
+
+function Kits:AuctionatorEstimate(itemID, name)
+    if not itemID then
+        return nil
+    end
+    if ns.db and ns.db.auctionatorPrices == false then
+        return nil
+    end
+    local Auctionator = ns.Auctionator
+    if not Auctionator or type(Auctionator.Price) ~= "function" then
+        return nil
+    end
+    return Auctionator:Price(itemID, { name = name })
 end
 
 function Kits:Plan(kit, opts)
@@ -301,8 +321,13 @@ function Kits:Plan(kit, opts)
         if not observation and opts.liveObservations then
             observation = opts.liveObservations[component.itemID]
         end
-        local status, label = self:Status(needBuy, maxPrice, observation)
+        local priceInfo
+        if needBuy > 0 and not observation and opts.auctionator ~= false then
+            priceInfo = self:AuctionatorEstimate(component.itemID, component.name)
+        end
+        local status, label = self:Status(needBuy, maxPrice, observation, priceInfo)
         local estimate
+        local estimateSource
         if needBuy == 0 then
             estimate = 0
         elseif
@@ -312,8 +337,13 @@ function Kits:Plan(kit, opts)
             and observation.requestedQty == needBuy
         then
             estimate = observation.estimatedCost
+            estimateSource = "live"
         elseif observation and tonumber(observation.best) and label == "ready" then
             estimate = needBuy * tonumber(observation.best)
+            estimateSource = "live"
+        elseif priceInfo and tonumber(priceInfo.price) then
+            estimate = needBuy * tonumber(priceInfo.price)
+            estimateSource = "Auctionator"
         end
         if estimate then
             knownEstimate = knownEstimate + estimate
@@ -330,9 +360,11 @@ function Kits:Plan(kit, opts)
             buyQty = needBuy,
             maxPrice = maxPrice,
             observation = observation,
+            auctionator = priceInfo,
             status = status,
             label = label,
             estimate = estimate,
+            estimateSource = estimateSource,
         }
     end
     return {

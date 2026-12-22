@@ -336,6 +336,22 @@ function Keymap:OnKey(token, raw, isRepeat)
             ui:PrimaryAction("buyout", explicitCount)
         end
         return true
+    elseif token == "A" then
+        if state.mode == "VISUAL" then
+            message("Leave visual mode to open Auctionator.")
+            ui:UpdateStatus()
+            return true
+        end
+        local row = state:GetSelected()
+        if not row or not row.name then
+            message("No row selected.")
+            ui:UpdateStatus()
+            return true
+        end
+        if ui.ShowAuctionatorSearch then
+            ui:ShowAuctionatorSearch(row.name, true)
+        end
+        return true
     elseif token == "F" then
         ui:OpenFilters()
         return true

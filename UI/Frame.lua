@@ -1723,6 +1723,21 @@ function UI:RefreshDetails()
             bits[#bits + 1] = historyText
         end
     end
+    if
+        not self.state.demo
+        and row.itemID
+        and ns.Auctionator
+        and type(ns.Auctionator.Price) == "function"
+    then
+        local info = ns.Auctionator:Price(row.itemID, {
+            itemKey = row.itemKey,
+            itemLink = row.itemLink,
+            name = row.name,
+        })
+        if info then
+            bits[#bits + 1] = ns.Auctionator:Label(info)
+        end
+    end
     self.detail:SetText(table.concat(bits, "  ·  "))
     setColor(self.detail, COLORS.text)
 end
@@ -3918,6 +3933,64 @@ function UI:ShowBlizzard()
     ns:Print("Returned to the normal auction house UI. Use /ahv or :live to bring ActionHouse back.")
 end
 
+function UI:ShowAuctionator()
+    if not ns.Auctionator or not ns.Auctionator:Available() then
+        self:SetMessage("Auctionator is not installed or not loaded.", true)
+        return false
+    end
+    if self.state.demo then
+        self:SetMessage("Auctionator is unavailable in demo mode.", true)
+        return false
+    end
+    self:Hide()
+    if ns.Compat then
+        ns.Compat:RevealBlizzard()
+    end
+    ns:Print("Switched to Auctionator's auction house UI. Use /ahv or :live to return.")
+    return true
+end
+
+function UI:ShowAuctionatorSearch(terms, exact)
+    if not ns.Auctionator or not ns.Auctionator:Available() then
+        self:SetMessage("Auctionator is not installed or not loaded.", true)
+        return false
+    end
+    if self.state.demo then
+        self:SetMessage("Auctionator is unavailable in demo mode.", true)
+        return false
+    end
+    if not ns.Compat or not ns.Compat:IsAuctionHouseOpen() then
+        self:SetMessage("Open the auction house first.", true)
+        return false
+    end
+    if type(terms) == "string" then
+        terms = { terms }
+    end
+    local cleaned = {}
+    for _, term in ipairs(terms or {}) do
+        term = tostring(term or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if term ~= "" then
+            cleaned[#cleaned + 1] = term
+        end
+    end
+    if #cleaned == 0 then
+        self:SetMessage("No item selected to search in Auctionator.", true)
+        return false
+    end
+    local label = table.concat(cleaned, ", ")
+    self:Hide()
+    if ns.Compat then
+        ns.Compat:RevealBlizzard()
+    end
+    local ok, err = ns.Auctionator:MultiSearch(cleaned, exact)
+    if ok then
+        ns:Print("Opened in Auctionator: " .. label .. ". Use /ahv or :live to return.")
+    else
+        ns:Print("Auctionator search failed: " .. tostring(err or "unknown error") .. ". Use /ahv or :live to return.")
+    end
+    return ok
+end
+
 function UI:OnCombat(disabled)
     if not self.frame then
         return
@@ -3940,6 +4013,9 @@ end
 
 function UI:OnAuctionHouseShow()
     self:Init()
+    if ns.Auctionator then
+        ns.Auctionator:Init()
+    end
     if ns.Scan and type(ns.Scan.OnAuctionHouseShow) == "function" then
         ns.Scan:OnAuctionHouseShow()
     end
@@ -3955,6 +4031,9 @@ function UI:OnAuctionHouseShow()
     if ns.db and ns.db.autoShow then
         self:ShowReal()
         self:MaybeShowTutorialWelcome()
+    end
+    if ns.Scan and type(ns.Scan.ScheduleAutoStart) == "function" then
+        ns.Scan:ScheduleAutoStart()
     end
 end
 

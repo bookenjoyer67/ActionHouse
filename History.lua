@@ -243,7 +243,9 @@ function History:Record(itemID, sample, opts)
     elseif not record.name then
         record.name = nameForItem(record.itemID)
     end
-    record.updated = t
+    if not tonumber(record.updated) or t > (tonumber(record.updated) or 0) then
+        record.updated = t
+    end
 
     local samples = record.samples
     local last = samples[#samples]
@@ -258,10 +260,10 @@ function History:Record(itemID, sample, opts)
         last.src = source
         added = false
     else
-        if last and t < last.t then
+        if last and t < last.t and not opts.outOfOrder then
             t = last.t
         end
-        samples[#samples + 1] = {
+        local entry = {
             t = t,
             min = minPrice,
             market = marketPrice,
@@ -269,6 +271,18 @@ function History:Record(itemID, sample, opts)
             count = count,
             src = source,
         }
+        if opts.outOfOrder and #samples > 0 and t < samples[#samples].t then
+            local index = #samples + 1
+            for candidateIndex, candidate in ipairs(samples) do
+                if t < candidate.t then
+                    index = candidateIndex
+                    break
+                end
+            end
+            table.insert(samples, index, entry)
+        else
+            samples[#samples + 1] = entry
+        end
     end
 
     self:PruneRecord(record, now)
@@ -579,79 +593,177 @@ function History:FormatAge(t, now)
     return string.format("%dd ago", math.floor(seconds / 86400))
 end
 
-local function priceFromValue(value)
-    if type(value) == "number" and value > 0 then
-        return value, value
-    end
-    if type(value) ~= "table" then
+function History:PriceFromAuctionator(itemID, itemKey)
+    local Auctionator = ns.Auctionator
+    if not Auctionator or type(Auctionator.Price) ~= "function" then
         return nil
     end
-    local minPrice = tonumber(value.minPrice)
-        or tonumber(value.min)
-        or tonumber(value.price)
-        or tonumber(value.unitPrice)
-    local marketPrice = tonumber(value.marketPrice)
-        or tonumber(value.market)
-        or tonumber(value.avgPrice)
-        or tonumber(value.average)
-        or minPrice
-    if not minPrice or minPrice <= 0 then
-        minPrice = marketPrice
-    end
-    if not marketPrice or marketPrice <= 0 then
-        marketPrice = minPrice
-    end
-    if minPrice and minPrice > 0 then
-        return minPrice, marketPrice or minPrice
+    local info = Auctionator:Price(itemID, { itemKey = itemKey })
+    if info and tonumber(info.price) and tonumber(info.price) > 0 then
+        local price = tonumber(info.price)
+        return price, price
     end
     return nil
 end
 
-local function tryCall(fn, ...)
-    if type(fn) ~= "function" then
-        return nil
+function History:ImportAuctionatorHistory(itemID, itemKey, name, opts)
+    local Auctionator = ns.Auctionator
+    if not Auctionator or type(Auctionator.History) ~= "function" then
+        return 0, 0
     end
-    local ok, value = pcall(fn, ...)
-    if not ok then
-        return nil
+    opts = opts or {}
+    local entries = Auctionator:History(itemID, {
+        itemKey = itemKey,
+        itemLink = opts.itemLink,
+        dbKey = opts.dbKey,
+    })
+    if type(entries) ~= "table" or #entries == 0 then
+        return 0, 0
     end
-    return value
+    local store = self:EnsureDB()
+    if not store then
+        return 0, 0
+    end
+    local key = self:KeyFor(itemID, itemKey)
+    if not key then
+        return 0, 0
+    end
+    local now = self:Now()
+    local recorded = 0
+    local considered = 0
+    for _, entry in ipairs(entries) do
+        local low = tonumber(entry.min or entry.minSeen)
+        local dayStart = tonumber(entry.dayStart)
+        if low and low > 0 and dayStart then
+            considered = considered + 1
+            local record = self:GetRecordByKey(key)
+            local duplicate = false
+            if record then
+                for _, sample in ipairs(record.samples or {}) do
+                    local stamp = tonumber(sample.t) or 0
+                    if stamp >= dayStart and stamp < dayStart + 86400 then
+                        duplicate = true
+                        break
+                    end
+                end
+            end
+            if not duplicate then
+                local stamp = math.min(now, dayStart + 43200)
+                if stamp < dayStart then
+                    stamp = dayStart
+                end
+                if stamp < 1 then
+                    stamp = dayStart + 43200
+                end
+                local _, added = self:Record(itemID, {
+                    t = stamp,
+                    min = low,
+                    market = low,
+                    qty = tonumber(entry.qty) or 0,
+                    count = 0,
+                    src = "auctionator",
+                    name = name,
+                }, {
+                    key = key,
+                    itemKey = itemKey,
+                    name = name,
+                    coalesce = 0,
+                    outOfOrder = true,
+                })
+                if added then
+                    recorded = recorded + 1
+                end
+            end
+        end
+    end
+    return recorded, considered
 end
 
-function History:PriceFromAuctionator(itemID, itemKey)
-    local auctionator = rawget(_G, "Auctionator")
-    if type(auctionator) ~= "table" then
-        return nil
+function History:SyncAuctionator(scope)
+    scope = tostring(scope or "tracked"):lower()
+    local Auctionator = ns.Auctionator
+    local result = { checked = 0, updated = 0, samples = 0, scope = scope }
+    if not Auctionator or not Auctionator:Available() then
+        return result
     end
     local candidates = {}
-    local api = type(auctionator.API) == "table" and auctionator.API.v1
-    if type(api) == "table" then
-        if itemKey and type(api.GetAuctionPriceByItemKey) == "function" then
-            candidates[#candidates + 1] = { api.GetAuctionPriceByItemKey, api, itemKey }
+    local seen = {}
+    local function add(itemID, itemKey, name, opts)
+        itemID = tonumber(itemID)
+        if not itemID or itemID <= 0 then
+            return
         end
-        if type(api.GetAuctionPriceByItemID) == "function" then
-            candidates[#candidates + 1] = { api.GetAuctionPriceByItemID, api, itemID }
+        opts = opts or {}
+        local key = self:KeyFor(itemID, itemKey)
+        if not key or seen[key] then
+            return
+        end
+        seen[key] = true
+        candidates[#candidates + 1] = {
+            key = key,
+            itemID = itemID,
+            itemKey = itemKey,
+            name = name,
+            itemLink = opts.itemLink,
+            dbKey = opts.dbKey,
+        }
+    end
+
+    if scope == "all" and type(Auctionator.AllHistoryKeys) == "function" then
+        for _, entry in ipairs(Auctionator:AllHistoryKeys()) do
+            add(entry.itemID, nil, nil, { dbKey = entry.dbKey })
         end
     end
-    if itemKey and type(auctionator.GetAuctionPriceByItemKey) == "function" then
-        candidates[#candidates + 1] = { auctionator.GetAuctionPriceByItemKey, auctionator, itemKey }
+
+    local store = self:EnsureDB()
+    if store then
+        for key, record in pairs(store.items) do
+            add(record.itemID, record.itemKey, record.name, { key = key })
+        end
     end
-    if type(auctionator.GetAuctionPriceByItemID) == "function" then
-        candidates[#candidates + 1] = { auctionator.GetAuctionPriceByItemID, auctionator, itemID }
+    if ns.Targets and type(ns.Targets.List) == "function" then
+        for _, target in ipairs(ns.Targets:List()) do
+            add(target.itemID, nil, target.name)
+        end
     end
+    if ns.Kits and type(ns.Kits.List) == "function" then
+        for _, kit in ipairs(ns.Kits:List()) do
+            for _, component in ipairs(kit.components or {}) do
+                add(component.itemID, nil, component.name)
+            end
+        end
+    end
+    if ns.Actions and type(ns.Actions.ListRules) == "function" then
+        local ok, rules = pcall(ns.Actions.ListRules, ns.Actions)
+        if ok and type(rules) == "table" then
+            for _, rule in ipairs(rules) do
+                add(rule.itemID, nil, rule.name)
+            end
+        end
+    end
+    if ns.Auction and type(ns.Auction.GetRows) == "function" then
+        for _, row in ipairs(ns.Auction:GetRows() or {}) do
+            if tonumber(row.itemID) then
+                add(row.itemID, row.itemKey, row.name, { itemLink = row.itemLink })
+            end
+        end
+    end
+
+    table.sort(candidates, function(left, right)
+        return (left.itemID or 0) < (right.itemID or 0)
+    end)
     for _, candidate in ipairs(candidates) do
-        local value = tryCall(candidate[1], candidate[3])
-        local minPrice, marketPrice = priceFromValue(value)
-        if minPrice then
-            return minPrice, marketPrice
-        end
-        value = tryCall(candidate[1], candidate[2], candidate[3])
-        minPrice, marketPrice = priceFromValue(value)
-        if minPrice then
-            return minPrice, marketPrice
+        result.checked = result.checked + 1
+        local added = self:ImportAuctionatorHistory(candidate.itemID, candidate.itemKey, candidate.name, {
+            itemLink = candidate.itemLink,
+            dbKey = candidate.dbKey,
+        })
+        if added > 0 then
+            result.updated = result.updated + 1
+            result.samples = result.samples + added
         end
     end
-    return nil
+    return result
 end
 
 function History:RecordScan()
@@ -661,7 +773,7 @@ function History:RecordScan()
     end
     local candidates = {}
     local seen = {}
-    local function addCandidate(key, itemID, itemKey, name)
+    local function addCandidate(key, itemID, itemKey, name, itemLink)
         itemID = tonumber(itemID)
         if not itemID then
             return
@@ -676,6 +788,7 @@ function History:RecordScan()
             itemID = itemID,
             itemKey = itemKey or itemKeyFromKey(candidateKey),
             name = name,
+            itemLink = itemLink,
         }
     end
     for key, record in pairs(store.items) do
@@ -684,9 +797,9 @@ function History:RecordScan()
     if ns.Auction and type(ns.Auction.GetRows) == "function" then
         for _, row in ipairs(ns.Auction:GetRows() or {}) do
             if type(row.itemKey) == "table" then
-                addCandidate(nil, row.itemID, row.itemKey, row.name)
+                addCandidate(nil, row.itemID, row.itemKey, row.name, row.itemLink)
             elseif tonumber(row.itemID) then
-                addCandidate(nil, row.itemID, nil, row.name)
+                addCandidate(nil, row.itemID, nil, row.name, row.itemLink)
             end
         end
     end
@@ -717,6 +830,10 @@ function History:RecordScan()
                 recorded = recorded + 1
             end
         end
+        local imported = self:ImportAuctionatorHistory(candidate.itemID, candidate.itemKey, candidate.name, {
+            itemLink = candidate.itemLink,
+        })
+        recorded = recorded + (tonumber(imported) or 0)
     end
     return recorded
 end

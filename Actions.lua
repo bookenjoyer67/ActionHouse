@@ -678,6 +678,176 @@ function Actions:ResolveKitAdd(parsed)
     return true
 end
 
+function Actions:SkipAuctionatorImport(job, entry, reason)
+    if not job or not entry then
+        return
+    end
+    job.skipped = job.skipped or {}
+    job.skipped[#job.skipped + 1] = string.format("%s (%s)", tostring(entry.name or "?"), tostring(reason or "skipped"))
+end
+
+function Actions:GetAuctionatorImportCap(job, entry, detail)
+    local cap = tonumber(entry and entry.maxPrice)
+    if not cap or cap < 1 then
+        local Auctionator = ns.Auctionator
+        if not Auctionator or type(Auctionator.Price) ~= "function" then
+            return nil
+        end
+        local info = Auctionator:Price(detail.itemID, {
+            itemKey = detail.itemKey,
+            itemLink = detail.itemLink,
+            name = detail.name,
+        })
+        if not info or not tonumber(info.price) then
+            return nil
+        end
+        local markup = tonumber(job.markup) or 0
+        cap = math.floor(tonumber(info.price) * (100 + markup) / 100)
+    end
+    cap = math.floor(cap)
+    if cap < 1 then
+        cap = 1
+    end
+    return cap
+end
+
+function Actions:AddAuctionatorImportEntry(job, entry, detail)
+    local cap = self:GetAuctionatorImportCap(job, entry, detail)
+    if not cap then
+        self:SkipAuctionatorImport(job, entry, "no price ceiling")
+        return false
+    end
+    local kit, component = ns.Kits:AddComponent(
+        job.kitName,
+        detail.itemID,
+        detail.name or entry.name,
+        math.max(1, math.floor(tonumber(entry.quantity) or 1)),
+        cap
+    )
+    if not kit or not component then
+        self:SkipAuctionatorImport(job, entry, "could not add component")
+        return false
+    end
+    job.imported = job.imported or {}
+    job.imported[#job.imported + 1] = entry.name or detail.name
+    return true
+end
+
+function Actions:AdvanceAuctionatorImport()
+    local job = self.job
+    if not job or job.kind ~= "kitimport" then
+        return
+    end
+    while true do
+        job.importIndex = (tonumber(job.importIndex) or 0) + 1
+        local entry = job.entries and job.entries[job.importIndex]
+        if not entry then
+            local imported = job.imported or {}
+            local skipped = job.skipped or {}
+            local kitName = job.kitName
+            self:FinishJob()
+            local text = string.format(
+                "Imported %d component%s into kit %s.",
+                #imported,
+                #imported == 1 and "" or "s",
+                tostring(kitName)
+            )
+            if #skipped > 0 then
+                text = text .. string.format(" Skipped %d entr%s; see messages.", #skipped, #skipped == 1 and "y" or "ies")
+            end
+            message(text, #imported == 0)
+            for _, skippedText in ipairs(skipped) do
+                ns:Print("Auctionator import skipped: " .. skippedText)
+            end
+            if
+                ns.UI
+                and ns.UI.board
+                and ns.UI.board:IsShown()
+                and ns.UI.board.kind == "kit"
+                and ns.UI.board.kitName == kitName
+            then
+                ns.UI.board:Render()
+            end
+            return
+        end
+        local ok, err = self:CheckLive(true)
+        if not ok then
+            self:FailJob(err or "Auction house is unavailable.")
+            return
+        end
+        if entry.itemID then
+            self:AddAuctionatorImportEntry(job, entry, {
+                itemID = entry.itemID,
+                itemKey = entry.itemKey,
+                itemLink = entry.itemLink,
+                name = entry.name,
+            })
+        else
+            job.stage = "resolve"
+            self:SendItemQuery({ itemName = entry.name })
+            return
+        end
+    end
+end
+
+function Actions:StartAuctionatorImport(kitName, entries, opts)
+    opts = opts or {}
+    kitName = trim(kitName)
+    if kitName == "" then
+        message("Usage: :auctionator import <list> [as <kit>] [markup <pct>]", true)
+        return false
+    end
+    if type(entries) ~= "table" or #entries == 0 then
+        message("That Auctionator shopping list has no importable entries.", true)
+        return false
+    end
+    if self.activeBuy or self.job or self.observe then
+        message("Another market action is still in progress.", true)
+        return false
+    end
+    if self.kitRun then
+        message("Stop the active kit run before importing a kit.", true)
+        return false
+    end
+    local ok, err = self:CheckLive(true)
+    if not ok then
+        message(err, true)
+        return false
+    end
+    local UI = ns.UI
+    if UI and UI.sellForm and UI.sellForm:IsShown() then
+        message("Finish or close the sell form first.", true)
+        return false
+    end
+    closeBoardIfNeeded()
+    if UI and UI.state.tab ~= "buy" then
+        UI:SetTab("buy")
+    end
+    if opts.replace then
+        ns.Kits:Delete(kitName)
+    end
+    local kit, kitErr = ns.Kits:GetOrCreate(kitName)
+    if not kit then
+        message(kitErr or "Could not create kit.", true)
+        return false
+    end
+    self.job = {
+        kind = "kitimport",
+        kitName = kit.name,
+        entries = entries,
+        importIndex = 0,
+        imported = {},
+        skipped = {},
+        markup = tonumber(opts.markup) or 0,
+        stage = "resolve",
+        armed = true,
+        opts = { source = "auctionator" },
+    }
+    message(string.format("Importing %d entries from Auctionator into kit %s...", #entries, kit.name))
+    self:AdvanceAuctionatorImport()
+    return true
+end
+
 function Actions:SendItemQuery(spec)
     local query = spec.itemID and tostring(spec.itemID) or tostring(spec.itemName or "")
     if query == "" or query:find('"', 1, true) then
@@ -879,6 +1049,18 @@ function Actions:HandleDetailRows()
     end
     local rows = ns.Auction:GetRows()
     local detail = ns.Auction.detail
+    if job.kind == "kitimport" then
+        local entry = job.entries and job.entries[job.importIndex]
+        if entry then
+            if detail and detail.isCommodity then
+                self:AddAuctionatorImportEntry(job, entry, detail)
+            else
+                self:SkipAuctionatorImport(job, entry, "not a commodity")
+            end
+        end
+        self:AdvanceAuctionatorImport()
+        return
+    end
     if job.kind == "observe" then
         local request = job.request
         local observation
@@ -997,6 +1179,36 @@ function Actions:HandleQueryResults(kind)
         return
     end
     local mode = ns.Auction.mode
+    if job.kind == "kitimport" then
+        if job.stage == "resolve" and mode == "browse" and kind == "browse" then
+            local entry = job.entries and job.entries[job.importIndex]
+            local wanted = tostring(entry and entry.name or ""):lower()
+            local exact
+            local nonCommodity
+            for _, row in ipairs(ns.Auction:GetRows() or {}) do
+                if tostring(row.name or ""):lower() == wanted then
+                    if row.kind == "commodity" then
+                        exact = row
+                        break
+                    else
+                        nonCommodity = row
+                    end
+                end
+            end
+            if exact then
+                job.stage = "detail"
+                ns.Auction:OpenItem(exact)
+            else
+                self:SkipAuctionatorImport(job, entry, nonCommodity and "not a commodity" or "no exact match")
+                self:AdvanceAuctionatorImport()
+            end
+            return
+        elseif job.stage == "detail" and mode == "detail" and kind == "detail" then
+            self:HandleDetailRows()
+            return
+        end
+        return
+    end
     if job.stage == "resolve" then
         if mode == "browse" and kind == "browse" then
             local spec = job.spec
@@ -1315,9 +1527,12 @@ function Actions:CancelPending()
         return
     end
     local wasKit = job.opts and job.opts.kit
+    local importKit = job.kind == "kitimport" and job.kitName or nil
     self:FinishJob()
     if wasKit then
         self:PauseKit("resolution cancelled")
+    elseif importKit then
+        message("Auctionator import cancelled; partial components may remain in kit " .. tostring(importKit) .. ".")
     else
         message("Action cancelled.")
     end

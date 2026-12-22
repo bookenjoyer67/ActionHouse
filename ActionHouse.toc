@@ -16,6 +16,7 @@
 ## X-Compatible-With: forever
 
 Compat.lua
+Auctionator.lua
 CancelService.lua
 ProtectedActions.lua
 Throttle.lua

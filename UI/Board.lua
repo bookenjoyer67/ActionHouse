@@ -48,6 +48,8 @@ local function rowColor(status, highlighted)
     end
     if status == "ready" or status == "have" then
         return theme.green
+    elseif status == "cached-ready" or status == "cached-above" then
+        return theme.gold
     elseif status == "above" or status == "unavailable" then
         return theme.red
     elseif status == "short" or status == "blocked" then
@@ -187,6 +189,16 @@ function Board:BuildItems()
                 else
                     seen = "no lots · " .. ageText(observation.observedAt)
                 end
+            else
+                local estimate = ns.Targets.AuctionatorEstimate and ns.Targets:AuctionatorEstimate(target) or nil
+                if estimate and tonumber(estimate.price) then
+                    local age = tonumber(estimate.age)
+                    seen = string.format(
+                        "Auctionator %s%s",
+                        shortMoney(estimate.price),
+                        age and (" · " .. (ns.Auctionator and ns.Auctionator:FormatAge(age) or age .. "d ago")) or ""
+                    )
+                end
             end
             result[#result + 1] = {
                 type = "target",
@@ -241,6 +253,13 @@ function Board:BuildItems()
                     "best %s%s",
                     shortMoney(observation.best),
                     observation.observedAt and (" · " .. ageText(observation.observedAt)) or ""
+                )
+            elseif entry.auctionator and tonumber(entry.auctionator.price) then
+                local age = tonumber(entry.auctionator.age)
+                seen = string.format(
+                    "Auctionator %s%s",
+                    shortMoney(entry.auctionator.price),
+                    age and (" · " .. (ns.Auctionator and ns.Auctionator:FormatAge(age) or age .. "d ago")) or ""
                 )
             end
             local text = string.format(
@@ -308,11 +327,11 @@ function Board:Render()
     if self.kind == "targets" then
         title = "Target board · " .. tostring(ns.Targets:RealmName())
         header = "Item · ceiling · status · last check"
-        footer = "j/k move · Enter/Space buy · r check · R check all · e edit · d remove · Esc close"
+        footer = "j/k move · Enter/Space buy · A Auctionator · r check · R check all · e edit · d remove · Esc close"
     elseif self.kind == "kits" then
         title = "Kits"
         header = "Kit · components · maximum cost · budget · bag subtraction"
-        footer = "j/k move · Enter/Space open · d delete · Esc close"
+        footer = "j/k move · Enter/Space open · A Auctionator · d delete · Esc close"
     elseif self.kind == "kit" then
         kit = ns.Kits:Get(self.kitName)
         title = "Kit · " .. tostring(kit and kit.name or self.kitName or "?")
@@ -324,10 +343,18 @@ function Board:Render()
                     and ns.Actions.kitRun.id == kit.id
                     and ns.Actions.kitRun.spent
                 or 0
+            local estimateSource = ""
+            for _, planRow in ipairs(plan.rows or {}) do
+                if planRow.estimateSource == "Auctionator" then
+                    estimateSource = " (some Auctionator)"
+                    break
+                end
+            end
             self.note:SetText(
                 string.format(
-                    "Estimated %s · maximum %s · budget %s · spent %s",
+                    "Estimated %s%s · maximum %s · budget %s · spent %s",
                     plan.estimate and shortMoney(plan.estimate) or "unknown",
+                    estimateSource,
                     shortMoney(plan.totalCap),
                     (tonumber(kit.budget) or 0) > 0 and shortMoney(kit.budget) or "none",
                     shortMoney(spent)
@@ -336,7 +363,7 @@ function Board:Render()
             setColor(self.note, theme.dim)
         end
         footer =
-            "j/k move · Enter/Space buy row · r run kit · e edit · d remove · b bags · Backspace kits · Esc close"
+            "j/k move · Enter/Space buy row · A Auctionator · r run kit · e edit · d remove · b bags · Backspace kits · Esc close"
     end
     if self.kind ~= "kit" then
         if self.noteText ~= "" then
@@ -688,6 +715,33 @@ function Board:RunSelectedComponent()
     }, { allowBoard = true, source = "kit-row" })
 end
 
+function Board:SearchInAuctionator()
+    local item = self:Selected()
+    if not item then
+        return
+    end
+    local terms = {}
+    if item.type == "target" and item.target and item.target.name then
+        terms[1] = item.target.name
+    elseif item.type == "kit" and item.kit then
+        for _, component in ipairs(item.kit.components or {}) do
+            if component.name then
+                terms[#terms + 1] = component.name
+            end
+        end
+    elseif item.type == "component" and item.row and item.row.name then
+        terms[1] = item.row.name
+    end
+    if #terms == 0 then
+        self:SetNote("Nothing to search in Auctionator.", true)
+        self:Render()
+        return
+    end
+    if ns.UI and ns.UI.ShowAuctionatorSearch then
+        ns.UI:ShowAuctionatorSearch(terms, true)
+    end
+end
+
 function Board:Key(token)
     if not self:IsShown() then
         return true
@@ -767,6 +821,8 @@ function Board:Key(token)
         if self.kind == "targets" or self.kind == "kit" then
             self:EditSelected()
         end
+    elseif token == "A" then
+        self:SearchInAuctionator()
     elseif token == "d" or token == "Delete" then
         if self.kind ~= "kit" then
             self:DeleteSelected()

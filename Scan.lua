@@ -141,6 +141,9 @@ local function finishSession(kind, outcome)
                 notify(string.format("Price history: %d samples updated.", count))
             end
         end
+        if ns.Auctionator and type(ns.Auctionator.OnDatabaseUpdate) == "function" then
+            pcall(ns.Auctionator.OnDatabaseUpdate, ns.Auctionator)
+        end
     elseif outcome == "failed" then
         notify("Auctionator " .. labelFor(state.kind) .. " failed.", true)
     end
@@ -279,8 +282,62 @@ function Scan:Poll()
     end
 end
 
+function Scan:ScheduleAutoStart()
+    local db = ns.db
+    if type(db) ~= "table" or not db.auctionatorAutoScan then
+        return false
+    end
+    if state.autoPending then
+        return true
+    end
+    if not self:Available() then
+        return false
+    end
+    state.autoPending = true
+    local function run()
+        state.autoPending = false
+        if type(ns.db) ~= "table" or not ns.db.auctionatorAutoScan then
+            return
+        end
+        if not ns.Compat or not ns.Compat:IsAuctionHouseOpen() then
+            return
+        end
+        local UI = ns.UI
+        if UI and UI.state and UI.state.demo then
+            return
+        end
+        if UI and type(UI.IsPromptOpen) == "function" and UI:IsPromptOpen() then
+            return
+        end
+        if UI and UI.confirm and UI.confirm:IsShown() then
+            return
+        end
+        if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
+            return
+        end
+        local scanning = self:IsScanning()
+        if scanning then
+            return
+        end
+        local ok, message = self:Start("auto")
+        if ok then
+            notify(message)
+        end
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, 1, run)
+        if ok then
+            return true
+        end
+    end
+    run()
+    return true
+end
+
 function Scan:OnAuctionHouseClosed()
     state.closed = true
+    state.autoPending = false
     if state.active then
         local kind = state.kind
         if finishSession(kind, "failed") then

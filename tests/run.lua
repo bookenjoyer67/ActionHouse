@@ -26,6 +26,7 @@ loadModule("Util/Keys.lua")
 loadModule("CancelService.lua")
 loadModule("ProtectedActions.lua")
 loadModule("State.lua")
+loadModule("Auctionator.lua")
 loadModule("History.lua")
 loadModule("Value.lua")
 loadModule("Targets.lua")
@@ -372,7 +373,10 @@ check("demo history summarizes", demoSummary ~= nil and demoSummary.count >= 5, 
 _G.Auctionator = {
     API = {
         v1 = {
-            GetAuctionPriceByItemID = function(itemID)
+            GetAuctionPriceByItemID = function(callerID, itemID)
+                if callerID ~= "ActionHouse" then
+                    return nil
+                end
                 if itemID == 2770 then
                     return 1450
                 end
@@ -381,6 +385,9 @@ _G.Auctionator = {
         },
     },
 }
+if ns.Auctionator then
+    ns.Auctionator:Invalidate()
+end
 fakeNow = fakeNow + 3600
 local scanCount = History:RecordScan()
 eq("history scan records tracked item", scanCount, 1)
@@ -389,6 +396,9 @@ eq("history scan adds sample", #record.samples, 3)
 eq("history scan latest price", record.samples[3].market, 1450)
 eq("history scan source", record.samples[3].src, "scan")
 _G.Auctionator = nil
+if ns.Auctionator then
+    ns.Auctionator:Invalidate()
+end
 
 eq("history clear removes item", History:Clear(2770, commodityKey), true)
 eq("history count after clear", History:Count(), 0)
@@ -398,6 +408,287 @@ eq("history find by name", History:FindByName("Copper") ~= nil, true)
 eq("history clear all", History:ClearAll(), 2)
 eq("history count after clear all", History:Count(), 0)
 History.clock = nil
+
+-- Auctionator bridge, history import, and fallback pricing -------------------
+do
+    local A = ns.Auctionator
+    local oldDB = ns.db
+    local oldClock = History.clock
+    local dayZero = fakeNow - 6 * 86400
+    local mock = {
+        calls = {},
+        priceID = 1200,
+        priceLink = 1100,
+        ageID = 2,
+        ageLink = 3,
+        days = {
+            { rawDay = 2, minSeen = 1000, maxSeen = 1200, available = 5 },
+            { rawDay = 3, minSeen = 1000, maxSeen = 1150, available = 6 },
+            { rawDay = 4, minSeen = 1000, maxSeen = 1100, available = 7 },
+            { rawDay = 5, minSeen = 1000, maxSeen = 1050, available = 8 },
+        },
+    }
+    local v1 = {}
+    v1.GetAuctionPriceByItemID = function(callerID, itemID)
+        mock.calls.priceID = { callerID, itemID }
+        if callerID ~= "ActionHouse" then
+            return nil
+        end
+        if itemID == 2770 then
+            return mock.priceID
+        elseif itemID == 2771 then
+            return 700
+        end
+        return nil
+    end
+    v1.GetAuctionPriceByItemLink = function(callerID, link)
+        mock.calls.priceLink = { callerID, link }
+        if callerID == "ActionHouse" and link then
+            return mock.priceLink
+        end
+        return nil
+    end
+    v1.GetAuctionAgeByItemID = function(callerID, itemID)
+        if callerID == "ActionHouse" and itemID == 2770 then
+            return mock.ageID
+        end
+        return nil
+    end
+    v1.GetAuctionAgeByItemLink = function(callerID, link)
+        if callerID == "ActionHouse" and link then
+            return mock.ageLink
+        end
+        return nil
+    end
+    v1.IsAuctionDataExactByItemID = function(callerID, itemID)
+        return callerID == "ActionHouse" and itemID == 2770
+    end
+    v1.ConvertFromSearchString = function(callerID, text)
+        mock.calls.parse = { callerID, text }
+        return { searchString = '"Copper Ore"', quantity = 5, maxPrice = 1500 }
+    end
+    v1.ConvertToSearchString = function(callerID, term)
+        mock.calls.format = { callerID, term }
+        return string.format(
+            '"%s"|q=%d|max=%s',
+            tostring(term.searchString),
+            tonumber(term.quantity) or 1,
+            tostring(term.maxPrice or 0)
+        )
+    end
+    v1.GetShoppingListItems = function(callerID, name)
+        if callerID == "ActionHouse" and name == "Ore" then
+            return { '"Copper Ore";;;;;;;;;;;2;;5' }
+        end
+        return nil
+    end
+    v1.CreateShoppingList = function(callerID, name, items)
+        mock.calls.created = { callerID = callerID, name = name, items = items }
+    end
+    v1.MultiSearchExact = function(callerID, terms)
+        mock.calls.search = { callerID = callerID, exact = true, terms = terms }
+    end
+    v1.RegisterForDBUpdate = function(callerID, callback)
+        mock.calls.listenerCaller = callerID
+        mock.listener = callback
+    end
+    local manager = {}
+    function manager:GetCount()
+        return 1
+    end
+    function manager:GetByIndex(index)
+        if index ~= 1 then
+            return nil
+        end
+        local list = { name = "Ore", isTemporary = false }
+        function list:GetName()
+            return self.name
+        end
+        function list:IsTemporary()
+            return self.isTemporary
+        end
+        return list
+    end
+    local database = {
+        db = {
+            ["2771"] = { l = { ["3"] = 700 }, h = { ["3"] = 800 }, a = { ["3"] = 2 }, m = 700 },
+        },
+    }
+    function database:GetPriceHistory(key)
+        if key == "2770" then
+            return mock.days
+        elseif key == "2771" then
+            return { { rawDay = 3, minSeen = 700, maxSeen = 800, available = 2 } }
+        end
+        return {}
+    end
+    _G.Auctionator = {
+        API = { v1 = v1 },
+        Shopping = { ListManager = manager },
+        Database = database,
+        Constants = { SCAN_DAY_0 = dayZero },
+    }
+    A:Invalidate()
+    A:Init()
+    eq("auctionator bridge registers listener with caller id", mock.calls.listenerCaller, "ActionHouse")
+
+    local link = "|cffffffff|Hitem:2770::::::::1:::::|h[Copper Ore]|h|r"
+    local info = A:Price(2770, { itemLink = link })
+    check("auctionator price by link", info ~= nil and info.price == 1100, info and info.price)
+    eq("auctionator link age", info and info.age, 3)
+    eq("auctionator link caller id", mock.calls.priceLink and mock.calls.priceLink[1], "ActionHouse")
+    info = A:Price(2770)
+    check("auctionator price by id", info ~= nil and info.price == 1200, info and info.price)
+    eq("auctionator id age", info and info.age, 2)
+    check("auctionator label", A:Label(info):find("Auctionator low", 1, true) ~= nil and A:Label(info):find("2d ago", 1, true) ~= nil)
+    check("auctionator format age", A:FormatAge(0) == "today" and A:FormatAge(2) == "2d ago")
+
+    mock.priceID = 1300
+    mock.listener()
+    info = A:Price(2770)
+    check("auctionator database update invalidates price cache", info ~= nil and info.price == 1300, info and info.price)
+
+    local historyEntries = A:History(2770)
+    check("auctionator history entries", type(historyEntries) == "table" and #historyEntries == 4, historyEntries and #historyEntries)
+    eq("auctionator history low", historyEntries and historyEntries[1].min, 1000)
+    check("auctionator history timestamps", historyEntries and historyEntries[1].dayStart == dayZero + 2 * 86400)
+
+    local names = A:ListNames()
+    eq("auctionator list names", names[1], "Ore")
+    local items = A:GetListItems("Ore")
+    eq("auctionator list items", items and items[1], '"Copper Ore";;;;;;;;;;;2;;5')
+    local parsed = A:ParseListEntry(items[1])
+    check("auctionator parse list entry", parsed ~= nil and parsed.name == "Copper Ore", parsed and parsed.name)
+    eq("auctionator parse list quantity", parsed and parsed.quantity, 5)
+    eq("auctionator parse list ceiling", parsed and parsed.maxPrice, 1500)
+    eq("auctionator parse caller id", mock.calls.parse and mock.calls.parse[1], "ActionHouse")
+    local formatted = A:FormatListEntry("Copper Ore", 5, 1500)
+    check("auctionator format list entry", formatted == '"Copper Ore"|q=5|max=1500', formatted)
+    check("auctionator create list", A:CreateList("ActionHouse - Kit", { formatted }) == true)
+    eq("auctionator create list caller id", mock.calls.created and mock.calls.created.callerID, "ActionHouse")
+    eq("auctionator create list name", mock.calls.created and mock.calls.created.name, "ActionHouse - Kit")
+    check("auctionator multi search", A:MultiSearch({ "Copper Ore" }, true) == true)
+    check(
+        "auctionator multi search caller id",
+        mock.calls.search and mock.calls.search.callerID == "ActionHouse" and mock.calls.search.exact == true,
+        mock.calls.search and mock.calls.search.callerID
+    )
+    local statusLines = A:StatusLines()
+    check("auctionator status lines", type(statusLines) == "table" and #statusLines > 0 and statusLines[1]:find("Auctionator", 1, true) ~= nil)
+
+    ns.db = {
+        priceHistory = { version = 1, items = {} },
+        targets = { version = 1, byRealm = {} },
+        kits = { version = 1, list = {} },
+        postRules = { version = 1, items = {} },
+        postRulesEnabled = true,
+        valueLens = true,
+        auctionatorPrices = true,
+    }
+    History.clock = function()
+        return fakeNow
+    end
+    A:Invalidate()
+
+    local added, considered = History:ImportAuctionatorHistory(2770, commodityKey, "Copper Ore")
+    eq("auctionator history import added", added, 4)
+    eq("auctionator history import considered", considered, 4)
+    local importedRecord = History:GetRecord(2770, commodityKey)
+    check("auctionator history import record", importedRecord ~= nil and #importedRecord.samples == 4, importedRecord and #importedRecord.samples)
+    eq("auctionator history import source", importedRecord and importedRecord.samples[1].src, "auctionator")
+    eq("auctionator history import low", importedRecord and importedRecord.samples[1].min, 1000)
+    eq("auctionator history import qty", importedRecord and importedRecord.samples[1].qty, 5)
+    added, considered = History:ImportAuctionatorHistory(2770, commodityKey, "Copper Ore")
+    eq("auctionator history import deduplicates", added, 0)
+    eq("auctionator history import dedupe considered", considered, 4)
+
+    mock.days = {
+        { rawDay = 2, minSeen = 1000, maxSeen = 1200, available = 5 },
+        { rawDay = 3, minSeen = 1000, maxSeen = 1150, available = 6 },
+        { rawDay = 4, minSeen = 1000, maxSeen = 1100, available = 7 },
+        { rawDay = 5, minSeen = 1000, maxSeen = 1050, available = 8 },
+        { rawDay = 6, minSeen = 850, maxSeen = 900, available = 9 },
+    }
+    local sync = History:SyncAuctionator("tracked")
+    check("auctionator sync tracked checked", sync.checked >= 1, sync.checked)
+    eq("auctionator sync tracked updated", sync.updated, 1)
+    eq("auctionator sync tracked samples", sync.samples, 1)
+    sync = History:SyncAuctionator("all")
+    check("auctionator sync all checks database keys", sync.checked >= 2, sync.checked)
+    local otherRecord = History:GetRecord(2771, nil)
+    check("auctionator sync all imports db item", otherRecord ~= nil and otherRecord.samples[1].src == "auctionator")
+
+    History:ClearAll()
+    History:Record(2770, { t = fakeNow, min = 500, market = 500, src = "view" }, { itemKey = commodityKey })
+    local backfilled = History:ImportAuctionatorHistory(2770, commodityKey, "Copper Ore")
+    eq("auctionator history import backfills out of order", backfilled, 4)
+    local ordered = History:GetRecord(2770, commodityKey)
+    check(
+        "auctionator history import keeps chronological order",
+        ordered
+            and #ordered.samples == 5
+            and ordered.samples[1].src == "auctionator"
+            and ordered.samples[5].src == "view"
+            and ordered.samples[5].t == fakeNow,
+        ordered and #ordered.samples
+    )
+
+    History:ClearAll()
+    mock.days = {
+        { rawDay = 2, minSeen = 1000, maxSeen = 1200, available = 5 },
+        { rawDay = 3, minSeen = 1000, maxSeen = 1150, available = 6 },
+        { rawDay = 4, minSeen = 1000, maxSeen = 1100, available = 7 },
+        { rawDay = 5, minSeen = 1000, maxSeen = 1050, available = 8 },
+    }
+    mock.priceID = 1200
+    A:Invalidate()
+    local row = { view = "commodity", itemID = 2770, price = 500, qty = 10, name = "Copper Ore" }
+    local compare = ns.Value:Compare(row)
+    check("value lens imports auctionator history", compare ~= nil and compare.rounded == -50, compare and compare.rounded)
+    check("value lens marks auctionator source", (compare and compare.auctionatorCount or 0) >= 3, compare and compare.auctionatorCount)
+    ns.Value:Annotate(row)
+    check("value detail labels auctionator", tostring(row.valueDetail):find("Auctionator", 1, true) ~= nil, row.valueDetail)
+
+    ns.Targets:ClearAll()
+    local target = ns.Targets:Add(2770, "Copper Ore", 1300)
+    local status, label = ns.Targets:Status(target)
+    eq("target auctionator cached ready", status, "cached-ready")
+    eq("target auctionator cached label", label, "cached at target")
+    ns.Targets:Add(2770, "Copper Ore", 1000)
+    status, label = ns.Targets:Status(ns.Targets:Get(target.key))
+    eq("target auctionator cached above", status, "cached-above")
+    check("target auctionator cached gap", tostring(label):find("cached +", 1, true) == 1, label)
+    ns.Targets:Observe(target.key, {
+        best = 900,
+        available = 5,
+        totalQty = 5,
+        observedAt = fakeNow,
+        source = "check",
+    })
+    status = ns.Targets:Status(ns.Targets:Get(target.key))
+    eq("target live check overrides auctionator cache", status, "ready")
+
+    ns.Kits:Delete("AuctionatorKit")
+    ns.Kits:AddComponent("AuctionatorKit", 2771, "Test Item", 2, 1500)
+    local kit = ns.Kits:Get("AuctionatorKit")
+    local plan = ns.Kits:Plan(kit, {
+        bagCount = function()
+            return 0
+        end,
+    })
+    eq("kit plan auctionator estimate", plan.rows[1].estimate, 1400)
+    eq("kit plan auctionator source", plan.rows[1].estimateSource, "Auctionator")
+    eq("kit plan auctionator status", plan.rows[1].status, "cached-ready")
+    eq("kit plan auctionator label", plan.rows[1].label, "within cap (cached)")
+
+    _G.Auctionator = nil
+    A:Invalidate()
+    History:ClearAll()
+    ns.Targets:ClearAll()
+    ns.Kits:Delete("AuctionatorKit")
+    History.clock = oldClock
+    ns.db = oldDB
+end
 
 local liveState = State.New()
 liveState.live = true
