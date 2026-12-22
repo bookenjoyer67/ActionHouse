@@ -658,9 +658,10 @@ function List:CreateRow(index)
         if ns.UI then
             ns.UI.hoverUpgrade = data
             ns.UI.hoverUpgradeRow = row
-        end
-        if data and data.view == "upgrade" and data.itemLink and ns.UI and ns.UI.ShowUpgradeTooltip then
-            ns.UI:ShowUpgradeTooltip(data, row)
+            local shiftActive = ns.UI.IsShiftComparisonActive and ns.UI:IsShiftComparisonActive()
+            if not shiftActive and data and data.view == "upgrade" and data.itemLink and ns.UI.ShowUpgradeTooltip then
+                ns.UI:ShowUpgradeTooltip(data, row, false)
+            end
         end
     end)
 
@@ -671,9 +672,12 @@ function List:CreateRow(index)
             ns.UI.hoverUpgrade = nil
             ns.UI.hoverUpgradeRow = nil
         end
-        local tooltip = rawget(_G, "GameTooltip")
-        if tooltip then
-            tooltip:Hide()
+        local shiftActive = ns.UI and ns.UI.IsShiftComparisonActive and ns.UI:IsShiftComparisonActive()
+        if not shiftActive then
+            local tooltip = rawget(_G, "GameTooltip")
+            if tooltip then
+                tooltip:Hide()
+            end
         end
     end)
 
