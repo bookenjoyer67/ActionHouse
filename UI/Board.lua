@@ -308,11 +308,11 @@ function Board:Render()
     if self.kind == "targets" then
         title = "Target board · " .. tostring(ns.Targets:RealmName())
         header = "Item · ceiling · status · last check"
-        footer = "j/k move · Enter buy · r check · R check all · e edit · d remove · Esc close"
+        footer = "j/k move · Enter/Space buy · r check · R check all · e edit · d remove · Esc close"
     elseif self.kind == "kits" then
         title = "Kits"
         header = "Kit · components · maximum cost · budget · bag subtraction"
-        footer = "j/k move · Enter open · d delete · Esc close"
+        footer = "j/k move · Enter/Space open · d delete · Esc close"
     elseif self.kind == "kit" then
         kit = ns.Kits:Get(self.kitName)
         title = "Kit · " .. tostring(kit and kit.name or self.kitName or "?")
@@ -335,7 +335,8 @@ function Board:Render()
             )
             setColor(self.note, theme.dim)
         end
-        footer = "j/k move · Enter buy row · r run kit · e edit · d remove · b bags · Backspace kits · Esc close"
+        footer =
+            "j/k move · Enter/Space buy row · r run kit · e edit · d remove · b bags · Backspace kits · Esc close"
     end
     if self.kind ~= "kit" then
         if self.noteText ~= "" then
@@ -729,7 +730,7 @@ function Board:Key(token)
         self.top = 1
         self.noteText = ""
         self:Render()
-    elseif token == "Enter" or token == "o" then
+    elseif token == "Enter" or token == "o" or token == "Space" then
         local item = self:Selected()
         if not item then
             return true

@@ -6,8 +6,8 @@ ns.ProtectedActions = ProtectedActions
 ProtectedActions.cancelPrompt = nil
 ProtectedActions.popupHookInstalled = false
 
-local CANCEL_POPUP_HINT = "|cff7cfc00y|r confirm    |cffff6060n / Esc|r cancel"
-local CANCEL_POPUP_HINT_MARK = "|cff7cfc00y|r confirm"
+local CANCEL_POPUP_HINT = "|cff7cfc00y / Enter / Space|r confirm    |cffff6060n / Esc|r cancel"
+local CANCEL_POPUP_HINT_MARK = "|cff7cfc00y / Enter / Space|r confirm"
 
 local function appendPopupHint(dialog)
     if type(dialog) ~= "table" then
@@ -324,7 +324,7 @@ function ProtectedActions:HandleCancelKey(token, isRepeat)
     if isRepeat then
         return true
     end
-    if token == "y" or token == "Y" then
+    if token == "y" or token == "Y" or token == "Enter" or token == "Space" then
         self:ConfirmCancelPromptWithKey()
     elseif token == "n" or token == "N" or token == "Esc" then
         self:CancelCancelPromptWithKey()

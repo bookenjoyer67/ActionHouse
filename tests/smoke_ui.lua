@@ -1401,6 +1401,31 @@ escapePressed(catcher)
 check("catcher escape cancels", not ns.UI.confirm:IsShown())
 check("confirm mode reset", ns.UI.state.mode == "NORMAL", ns.UI.state.mode)
 
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+keyDown(catcher, "SPACE")
+check("catcher space opens confirm like enter", ns.UI.confirm:IsShown())
+check("catcher space does not page down", ns.UI.state.top == 1, ns.UI.state.top)
+escapePressed(catcher)
+check(
+    "space confirm cancelled by escape",
+    not ns.UI.confirm:IsShown() and ns.UI.state.mode == "NORMAL",
+    ns.UI.state.mode
+)
+ns.UI.state:StartVisual()
+ns.UI.state:SetCursor(2)
+ns.UI:Refresh()
+keyDown(catcher, "SPACE")
+check(
+    "space in visual opens confirm like enter",
+    ns.UI.confirm:IsShown() and ns.UI.confirm.meta and ns.UI.confirm.meta.visual == true,
+    ns.UI.confirm.meta and tostring(ns.UI.confirm.meta.visual)
+)
+ns.UI.confirm:Resolve(false)
+ns.UI.state:StopVisual()
+ns.UI.state:SetCursor(1)
+ns.UI:Refresh()
+
 shiftDown = true
 keyDown(catcher, "B")
 shiftDown = false
@@ -1502,6 +1527,29 @@ do
         not ns.UI.confirm:IsShown() and cooldownClickYes == 2
     )
 
+    local keyConfirmYes = 0
+    ns.UI:OpenConfirm("Space key confirm?", function()
+        keyConfirmYes = keyConfirmYes + 1
+    end)
+    check(
+        "confirm hint advertises enter and space",
+        ns.UI.confirm.hint:GetText():find("Enter / Space", 1, true) ~= nil,
+        ns.UI.confirm.hint:GetText()
+    )
+    ns.UI.confirm:Key("Space")
+    check(
+        "space accepts confirm dialog",
+        not ns.UI.confirm:IsShown() and keyConfirmYes == 1
+    )
+    ns.UI:OpenConfirm("Enter key confirm?", function()
+        keyConfirmYes = keyConfirmYes + 1
+    end)
+    ns.UI.confirm:Key("Enter")
+    check(
+        "enter accepts confirm dialog",
+        not ns.UI.confirm:IsShown() and keyConfirmYes == 2
+    )
+
     local blockedClickYes = 0
     local blockedClickNotices = 0
     ns.UI:OpenConfirm("Blocked click?", function()
@@ -1534,6 +1582,16 @@ ns.UI.prompt:Submit()
 check("switched to sell", ns.UI.state.tab == "sell", ns.UI.state.tab)
 check("prompt closed", not ns.UI:IsPromptOpen())
 check("sell rows", ns.UI.state:GetRowCount() > 3, ns.UI.state:GetRowCount())
+
+ns.UI:OpenCommand()
+ns.UI.prompt.edit:SetText("demo")
+ns.Keymap:OnKey("Space", "SPACE")
+check(
+    "space in text prompt does not submit",
+    ns.UI:IsPromptOpen() and ns.UI.prompt.edit:GetText() == "demo",
+    ns.UI.prompt.edit:GetText()
+)
+ns.UI.prompt:Close()
 
 ns.UI:StartKeytest()
 check("keytest on", ns.UI.state.keytest)
@@ -2339,7 +2397,7 @@ check(
         and __securePopups.CANCEL_AUCTION ~= nil
         and __securePopups.CANCEL_AUCTION.data.auctionID == 101
         and __securePopups.CANCEL_AUCTION.Text:GetText():find("Cancel this auction?", 1, true) ~= nil
-        and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cff7cfc00y|r confirm", 1, true) ~= nil
+        and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cff7cfc00y / Enter / Space|r confirm", 1, true) ~= nil
         and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cffff6060n / Esc|r cancel", 1, true) ~= nil,
     tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.Text:GetText())
 )
@@ -2894,8 +2952,8 @@ check(
     ns.UI.messageText
 )
 GetMoney = savedGetMoney
-ns.UI.sellForm:Key("Enter")
-check("affordable deposit posts item", calls.postItem ~= nil)
+ns.UI.sellForm:Key("Space")
+check("affordable deposit posts item from Space", calls.postItem ~= nil)
 ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
 check("affordable deposit form closed", not ns.UI.sellForm:IsShown())
 
@@ -4851,6 +4909,13 @@ check(
     ns.Theme:Name()
 )
 ns.Commands:Run("theme")
+ns.UI.themePicker:Key("Space")
+check(
+    "theme picker applies selected with Space",
+    not ns.UI.themePicker:IsShown() and ns.Theme:Name() == "solarized-light",
+    ns.Theme:Name()
+)
+ns.Commands:Run("theme")
 check(
     "theme picker preselects current",
     ns.UI.themePicker:IsShown() and ns.UI.themePicker.selected == #ns.Theme:GetNames(),
@@ -4925,8 +4990,8 @@ check(
     ns.UI.themePicker.view == "editor" and ns.UI.themePicker.editThemeName == "myui",
     ns.UI.themePicker.view
 )
-ns.UI.themePicker:Key("Enter")
-check("editor color prompt open", ns.UI:IsPromptOpen())
+ns.UI.themePicker:Key("Space")
+check("editor color prompt open from Space", ns.UI:IsPromptOpen())
 ns.UI.prompt.edit:SetText("#112233")
 ns.UI.prompt:Submit()
 check(
@@ -6264,6 +6329,13 @@ do
         ns.UI.prompt.edit:GetText()
     )
     ns.UI.prompt:Close()
+    ns.UI.board:Key("Space")
+    check(
+        "target Space prompts for buy quantity",
+        ns.UI:IsPromptOpen() and ns.UI.prompt.edit:GetText() == "30",
+        ns.UI.prompt.edit:GetText()
+    )
+    ns.UI.prompt:Close()
     ns.UI.board:Key("d")
     check("target board delete asks to confirm", ns.UI.confirm:IsShown() and ns.UI.state.mode == "CONFIRM")
     ns.Keymap:OnKey("y", "Y")
@@ -6762,7 +6834,7 @@ do
             and type(ns.UI.messageText) == "string"
             and ns.UI.messageText:find("Confirm cancelling 3 auctions", 1, true) ~= nil
             and ns.UI.messageText:find("1 skipped", 1, true) ~= nil
-            and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cff7cfc00y|r confirm", 1, true) ~= nil
+            and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cff7cfc00y / Enter / Space|r confirm", 1, true) ~= nil
             and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cffff6060n / Esc|r cancel", 1, true) ~= nil,
         tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.Text:GetText())
     )
@@ -7337,7 +7409,7 @@ do
             and ns.Manage:IsCancelJobActive() == true
             and #(calls.cancelAuctions or {}) == 0
             and __securePopups.CANCEL_AUCTION.Text:GetText():find("Cancel this auction?", 1, true) ~= nil
-            and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cff7cfc00y|r confirm", 1, true) ~= nil
+            and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cff7cfc00y / Enter / Space|r confirm", 1, true) ~= nil
             and __securePopups.CANCEL_AUCTION.Text:GetText():find("|cffff6060n / Esc|r cancel", 1, true) ~= nil,
         tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.Text:GetText())
     )
@@ -7451,9 +7523,9 @@ do
         "cancel can be retried after missing popup",
         __securePopups.CANCEL_AUCTION ~= nil and __securePopups.CANCEL_AUCTION.data.auctionID == 952
     )
-    SimulateSecurePopupClick()
+    ns.Keymap:OnKey("Space", "SPACE")
     check(
-        "retry after failed cancel sends normally",
+        "retry after failed cancel sends normally from Space",
         #(calls.cancelAuctions or {}) == 1 and calls.cancelAuctions[1] == 952,
         calls.cancelAuctions and #calls.cancelAuctions
     )
@@ -7472,9 +7544,9 @@ do
         "cancel can be retried after a blocked event",
         __securePopups.CANCEL_AUCTION ~= nil and __securePopups.CANCEL_AUCTION.data.auctionID == 952
     )
-    SimulateSecurePopupClick()
+    ns.Keymap:OnKey("Enter", "ENTER")
     check(
-        "retry after blocked event sends normally",
+        "retry after blocked event sends normally from Enter",
         #(calls.cancelAuctions or {}) == 2 and calls.cancelAuctions[2] == 952,
         calls.cancelAuctions and #calls.cancelAuctions
     )
