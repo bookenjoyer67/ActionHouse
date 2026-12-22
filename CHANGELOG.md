@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.4
+
+- Desloping the owned tab.<!-- release.sh: Edit these release notes, save, and close the editor. -->
+- Reconcile sold and active owned rows with shared auction IDs
+- Keep partially sold commodity listings cancellable in Owned
+- Fix Owned refresh dropping and mismatching terminal listings
+
+
 ## 0.10.3
 
 - Refresh the tutorial's core lesson for current controls and workflows: mouse clicks, drag selection and middle-click Back; `Space`/`o` alongside `Enter`; quantity and one-auction-at-a-time item buying; live filters and category searches; Shift cursor-row comparison and the value lens; current Sell form controls; and Blizzard's cancellation popup with visual bulk cancels. New informational steps cover mouse controls, filters, and inspection without requiring live-only actions in demo mode.
