@@ -140,7 +140,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Vim-style navigation and counts (`5j`, `gg`, `G`, `Ctrl-d`, `Ctrl-u`), with relative line numbers in the left gutter: the cursor row shows its absolute line and every other row shows its distance from the cursor.
 - Target and kit boards use the same relative-number gutter beside the row text.
 - Visual mode for selecting rows with a distinct cursor accent bar/outline and tinted visual-range fill.
-- Mouse controls for the main list: left click selects a row, left drag across rows enters visual mode, and right click runs the contextual action on Buy (open detail or purchase on item/commodity rows), Sell (post), or Owned (cancel) using the clicked row or active visual range. Confirmation dialogs have clickable Confirm/Cancel buttons, the Sell form has clickable Post Auction/Close/Cancel Remaining buttons, and clicking inside the addon keeps keyboard capture active.
+- Mouse controls for the main list: left click selects a row, left drag across rows enters visual mode, right click runs the contextual action on Buy (open detail or purchase on item/commodity rows), Sell (post), or Owned (cancel) using the clicked row or active visual range, and middle click goes back like `Backspace`. Confirmation dialogs have clickable Confirm/Cancel buttons, the Sell form has clickable Post Auction/Close/Cancel Remaining buttons, and clicking inside the addon keeps keyboard capture active.
 - Thirty-seven built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
 - WoW-inspired themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, `molten-core`, `duskwood`, `ironforge`, `thunder-bluff`, `zandalar`, `elwynn`, `dalaran`, `blackrock-spire`, and `ungoro` (aliases `ungoro-crater`, `un'goro`, `un'goro-crater`, `crater`).
 - Joke themes: `flash-bang` (blinding light, still readable), `sap` (sleepy stealth green and sap yellow), `murloc` (tidepool teal with a bubble ripple gag), and `hearthstone-inn` (light tavern oak and Hearthstone blue; aliases `hearthstone`, `inn`, `hearth`). Flash Bang, Sap, and Murloc play a one-shot visual gag when selected deliberately with `:theme`, `:set theme=`, or the picker's Enter/click; hover and `j`/`k` previews stay quiet. Hearthstone Inn is static. Disable effects with `:set gags=off`.
@@ -180,6 +180,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 | `v` / `V` | visual mode on the current row (in Sell, select stacks before `p`/`Enter` to batch post) |
 | left click / left drag | select a row / drag across rows to enter visual mode |
 | right click | Buy: open detail or purchase, Sell: post, Owned: cancel (clicked row or visual range) |
+| middle click | back (same as `Backspace`) |
 | `+` / `-` | enlarge / shrink text in 5% steps (80–130%, default 100%, saved) |
 | `Backspace` | back |
 | `Esc` | clear pending keys or close |

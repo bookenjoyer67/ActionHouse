@@ -2502,6 +2502,17 @@ check(
 check("quoted item id row count", #ns.UI.state.rows == 2, #ns.UI.state.rows)
 check("quoted item id raw prompt text", ns.Auction:GetQueryText() == '"2770"', ns.Auction:GetQueryText())
 
+for _, handler in ipairs((ns.UI.blocker.__hooks and ns.UI.blocker.__hooks.OnMouseDown) or {}) do
+    handler(ns.UI.blocker, "MiddleButton")
+end
+check("middle click on blocker does not go back", ns.Auction.mode == "detail", ns.Auction.mode)
+for _, handler in ipairs(
+    (ns.UI.list.rowFrames[1] and ns.UI.list.rowFrames[1].__hooks and ns.UI.list.rowFrames[1].__hooks.OnMouseDown) or {}
+) do
+    handler(ns.UI.list.rowFrames[1], "MiddleButton")
+end
+check("middle click on list row goes back from item detail", ns.Auction.mode == "browse", ns.Auction.mode)
+
 ns.UI:SetTab("sell")
 check("sell tab", ns.UI.state.tab == "sell", ns.UI.state.tab)
 check("sell rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
@@ -2765,6 +2776,17 @@ ns.UI.sellForm.cancelButton.__scripts.OnClick(ns.UI.sellForm.cancelButton, "Righ
 check("right click sell close button is ignored", ns.UI.sellForm:IsShown())
 ns.UI.sellForm.cancelButton.__scripts.OnClick(ns.UI.sellForm.cancelButton, "LeftButton")
 check("sell close button closes the form", not ns.UI.sellForm:IsShown() and ns.UI.state.mode == "NORMAL")
+
+rowMouseDown(1, "RightButton")
+check("right click reopens sell form for middle click", ns.UI.sellForm:IsShown())
+for _, handler in ipairs((ns.UI.sellForm.frame.__hooks and ns.UI.sellForm.frame.__hooks.OnMouseDown) or {}) do
+    handler(ns.UI.sellForm.frame, "MiddleButton")
+end
+check(
+    "middle click closes sell form",
+    not ns.UI.sellForm:IsShown() and ns.UI.state.mode == "NORMAL",
+    ns.UI.state.mode
+)
 
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
@@ -5001,10 +5023,14 @@ check(
 )
 ns.UI.themePicker:Key("r")
 check("editor reset color", ns.db.customThemes.myui.colors.bg == nil)
-ns.UI.themePicker:Key("Esc")
-check("editor returned to themes", ns.UI.themePicker.view == "themes" and ns.UI.themePicker:IsShown())
-ns.UI.themePicker:Key("Esc")
-check("picker closed after editor flow", not ns.UI.themePicker:IsShown())
+for _, handler in ipairs((ns.UI.themePicker.frame.__hooks and ns.UI.themePicker.frame.__hooks.OnMouseDown) or {}) do
+    handler(ns.UI.themePicker.frame, "MiddleButton")
+end
+check("middle click returns editor to themes", ns.UI.themePicker.view == "themes" and ns.UI.themePicker:IsShown())
+for _, handler in ipairs((ns.UI.themePicker.frame.__hooks and ns.UI.themePicker.frame.__hooks.OnMouseDown) or {}) do
+    handler(ns.UI.themePicker.frame, 3)
+end
+check("middle click closes theme picker after editor flow", not ns.UI.themePicker:IsShown())
 ns.Commands:Run("theme")
 ns.UI.themePicker:Key("Delete")
 check("delete custom confirm shown", ns.UI.confirm:IsShown())
@@ -6387,6 +6413,14 @@ do
         ns.Actions.kitRun == nil and ns.UI.board:IsShown() and ns.UI.board.kind == "kit",
         ns.UI.board.kind
     )
+    for _, handler in ipairs((ns.UI.board.frame.__hooks and ns.UI.board.frame.__hooks.OnMouseDown) or {}) do
+        handler(ns.UI.board.frame, "MiddleButton")
+    end
+    check(
+        "middle click returns kit board to kits",
+        ns.UI.board:IsShown() and ns.UI.board.kind == "kits" and ns.UI.state.mode == "BOARD",
+        tostring(ns.UI.board.kind) .. "/" .. tostring(ns.UI.state.mode)
+    )
     ns.UI.board:Key("Esc")
     ns.Auction:ClearPending()
 
@@ -7342,6 +7376,12 @@ do
     keyboardFocus = nil
     fireHook(ns.UI.confirm.confirmButton, "OnMouseDown", "LeftButton")
     check("clicking confirm keeps catcher focus", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
+    fireHook(ns.UI.confirm.confirmButton, "OnMouseDown", "MiddleButton")
+    check(
+        "middle click does not dismiss confirm dialog",
+        ns.UI.confirm:IsShown() and ns.UI.state.mode == "CONFIRM",
+        ns.UI.state.mode
+    )
     ns.UI.confirm:Resolve(false)
 
     keyboardFocus = nil
@@ -7366,6 +7406,8 @@ do
     fireHook(ns.UI.prompt.frame, "OnMouseDown", "LeftButton")
     flushTimers(0)
     check("clicking with prompt open restores prompt focus", ns.UI.prompt.edit:HasFocus(), tostring(keyboardFocus))
+    fireHook(ns.UI.prompt.frame, "OnMouseDown", "MiddleButton")
+    check("middle click with prompt open keeps prompt", ns.UI:IsPromptOpen() and ns.UI.prompt.edit:HasFocus())
     ns.UI.prompt:Close()
     flushTimers()
     check("closing prompt restores catcher focus", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))

@@ -1036,7 +1036,17 @@ function UI:BindKeyFocus(frame)
         end
     end
     if frame.HookScript then
-        frame:HookScript("OnMouseDown", restore)
+        frame:HookScript("OnMouseDown", function(_, button)
+            restore()
+            if
+                (button == "MiddleButton" or button == 3)
+                and frame ~= ns.UI.blocker
+                and ns.Keymap
+                and ns.Keymap.OnKey
+            then
+                ns.Keymap:OnKey("Backspace", "BACKSPACE")
+            end
+        end)
         frame:HookScript("OnMouseUp", restore)
         local objectType = frame.GetObjectType and frame:GetObjectType() or nil
         if objectType == "Button" then
