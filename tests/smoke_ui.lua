@@ -7676,8 +7676,8 @@ do
     check(
         "partial commodity sale notice keeps row active",
         ownedRow(3001) and ownedRow(3001).status == "active"
-            and ns.Manage.ownedTerminal[3001] ~= nil
-            and ns.Manage.ownedTerminal[3001].status == "sold",
+            and ns.Manage.ownedTerminal["a:3001"] ~= nil
+            and ns.Manage.ownedTerminal["a:3001"].status == "sold",
         ownedRow(3001) and ownedRow(3001).status
     )
     flushTimers()
@@ -7708,8 +7708,8 @@ do
     check(
         "cancelled partial commodity clears terminal state and stays gone",
         ownedRow(3001) == nil
-            and ns.Manage.ownedTerminal[3001] == nil
-            and ns.Manage.ownedSnapshots[3001] == nil,
+            and ns.Manage.ownedTerminal["a:3001"] == nil
+            and ns.Manage.ownedSnapshots["a:3001"] == nil,
         tostring(ownedRow(3001) and ownedRow(3001).status)
     )
 
@@ -7739,6 +7739,123 @@ do
         "dropped full commodity sale remains visible as sold",
         ownedRow(3002) and ownedRow(3002).status == "sold",
         ownedRow(3002) and ownedRow(3002).status
+    )
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.UI:Hide()
+end
+
+-- Sold and active rows sharing an auction ID reconcile independently ---------
+do
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage.cancelJob = nil
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    local function sharedInfo(auctionID, quantity, buyout, status)
+        return {
+            auctionID = auctionID,
+            itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2770",
+            quantity = quantity,
+            bidAmount = buyout,
+            buyoutAmount = buyout,
+            timeLeftSeconds = 3000,
+            status = status,
+            bidder = nil,
+        }
+    end
+    local function visibleRow(predicate)
+        for _, row in ipairs(ns.UI.state.rows) do
+            if predicate(row) then
+                return row
+            end
+        end
+        return nil
+    end
+    ownedResults = {
+        sharedInfo(4001, 12, 936, 1),
+        sharedInfo(4001, 31, 2294, 1),
+        sharedInfo(4001, 208, 78, 0),
+    }
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "shared auction id renders sold and active rows separately",
+        ns.UI.state:GetRowCount() == 3
+            and visibleRow(function(row)
+                return row.qty == 12 and row.status == "sold"
+            end) ~= nil
+            and visibleRow(function(row)
+                return row.qty == 31 and row.status == "sold"
+            end) ~= nil
+            and visibleRow(function(row)
+                return row.qty == 208 and row.status == "active"
+            end) ~= nil,
+        tostring(ns.UI.state:GetRowCount())
+    )
+    local activeRow = visibleRow(function(row)
+        return row.qty == 208 and row.status == "active"
+    end)
+    check("shared auction id active row can cancel", activeRow and ns.Manage:CancelOwned(activeRow) == true)
+    SimulateSecurePopupClick()
+    ns.Manage:OnEvent("AUCTION_CANCELED", 4001)
+    flushTimers()
+    check(
+        "cancelling active row keeps sold rows sharing its id",
+        ns.UI.state:GetRowCount() == 2
+            and visibleRow(function(row)
+                return row.qty == 12 and row.status == "sold"
+            end) ~= nil
+            and visibleRow(function(row)
+                return row.qty == 31 and row.status == "sold"
+            end) ~= nil
+            and visibleRow(function(row)
+                return row.qty == 208
+            end) == nil,
+        tostring(ns.UI.state:GetRowCount())
+    )
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "stale active row stays hidden while sold rows remain",
+        ns.UI.state:GetRowCount() == 2
+            and ns.Manage:IsOptimisticallyCancelled(4001) == true
+            and visibleRow(function(row)
+                return row.qty == 12 and row.status == "sold"
+            end) ~= nil
+            and visibleRow(function(row)
+                return row.qty == 31 and row.status == "sold"
+            end) ~= nil,
+        tostring(ns.UI.state:GetRowCount())
+    )
+    table.remove(ownedResults, 3)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "fresh response leaves sold rows intact and clears optimistic cancel",
+        ns.UI.state:GetRowCount() == 2
+            and ns.Manage:IsOptimisticallyCancelled(4001) == false
+            and visibleRow(function(row)
+                return row.qty == 12 and row.status == "sold"
+            end) ~= nil
+            and visibleRow(function(row)
+                return row.qty == 31 and row.status == "sold"
+            end) ~= nil,
+        tostring(ns.UI.state:GetRowCount()) .. "/" .. tostring(ns.Manage:IsOptimisticallyCancelled(4001))
     )
     ns.Manage.ownedTerminal = {}
     ns.Manage.ownedSnapshots = {}
@@ -8055,7 +8172,7 @@ do
         "Test Item",
         965
     )
-    check("hidden-window sale records terminal status", ns.Manage.ownedTerminal[965] ~= nil)
+    check("hidden-window sale records terminal status", ns.Manage.ownedTerminal["a:965"] ~= nil)
     check(
         "hidden-window sale skips queries",
         calls.queryOwnedCalls == queriesBeforeHidden,

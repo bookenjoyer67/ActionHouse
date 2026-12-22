@@ -159,6 +159,53 @@ local function snapshotOwnedRow(row)
     return copy
 end
 
+local function isTerminalOwnedStatus(status)
+    return status == "sold" or status == "expired"
+end
+
+local function ownedAuctionIDUsable(auctionKey)
+    return auctionKey ~= nil and not (type(auctionKey) == "number" and auctionKey <= 0)
+end
+
+local function activeOwnedKey(auctionKey, itemID, timeValue)
+    if ownedAuctionIDUsable(auctionKey) then
+        return "a:" .. tostring(auctionKey)
+    end
+    return table.concat({ "a", tostring(itemID or 0), tostring(timeValue or 0) }, ":")
+end
+
+local function terminalOwnedKey(auctionKey, status, itemID, qty, buyout, timeValue)
+    local prefix = status == "expired" and "e" or "s"
+    if ownedAuctionIDUsable(auctionKey) then
+        return table.concat({
+            prefix,
+            tostring(auctionKey),
+            tostring(itemID or 0),
+            tostring(qty or 0),
+            tostring(buyout or 0),
+        }, ":")
+    end
+    return table.concat({
+        prefix,
+        "x",
+        tostring(itemID or 0),
+        tostring(qty or 0),
+        tostring(buyout or 0),
+        tostring(timeValue or 0),
+    }, ":")
+end
+
+local function ownedRowKey(row)
+    if row and type(row.ownedKey) == "string" then
+        return row.ownedKey
+    end
+    local auctionKey = idKey(row and row.auctionID)
+    if isTerminalOwnedStatus(row and row.status) then
+        return terminalOwnedKey(auctionKey, row.status, row.itemID, row.qty, row.buyout, row.timeValue)
+    end
+    return activeOwnedKey(auctionKey, row and row.itemID, row and row.timeValue)
+end
+
 local function stripColorCodes(text)
     if type(text) ~= "string" then
         return nil
@@ -226,15 +273,20 @@ local function pruneOwnedPendingByName(manage)
     end
 end
 
-local function rememberOwnedTerminal(terminal, auctionKey, status, name)
-    if auctionKey == nil or not status then
+local function rememberOwnedTerminal(terminal, rowKey, status, name, auctionID, synthetic)
+    if rowKey == nil or not status then
         return
     end
     if status ~= "sold" and status ~= "expired" then
         return
     end
-    if terminal[auctionKey] == nil then
-        terminal[auctionKey] = { status = status, name = name }
+    if terminal[rowKey] == nil then
+        terminal[rowKey] = {
+            status = status,
+            name = name,
+            auctionID = idKey(auctionID),
+            synthetic = synthetic and true or false,
+        }
     end
 end
 
@@ -753,7 +805,9 @@ end
 
 function Manage:BuildOwnedRows()
     local rows = {}
-    local seen = {}
+    local seenKeys = {}
+    local seenActiveIDs = {}
+    local seenTerminalByID = {}
     local rowByKey = {}
     local apiTerminalByName = {}
     local optimistic = self.optimisticCancelled
@@ -769,39 +823,60 @@ function Manage:BuildOwnedRows()
         local infoOk, info = call("GetOwnedAuctionInfo", index)
         if infoOk and type(info) == "table" and info.itemKey then
             local auctionKey = idKey(info.auctionID)
-            if auctionKey ~= nil then
-                seen[auctionKey] = true
+            local name, quality, link, icon = itemDetails(info.itemKey.itemID, info.itemLink)
+            local normalizedName = normalizeNoticeText(name)
+            local nameKey = normalizedName and normalizedName:lower() or nil
+            local apiStatus
+            if info.status == 1 then
+                apiStatus = "sold"
+            elseif
+                info.timeLeftSeconds ~= nil
+                and (tonumber(info.timeLeftSeconds) or 0) <= 0
+                and not info.bidder
+            then
+                apiStatus = "expired"
+            elseif info.bidder and info.bidder ~= "" then
+                apiStatus = "bid"
+            else
+                apiStatus = "active"
             end
-            local suppressed = auctionKey ~= nil and optimistic and optimistic[auctionKey] == true
+            local kind = itemKind(info.itemKey)
+            local qty = tonumber(info.quantity) or 1
+            local bidAmount = tonumber(info.bidAmount) or 0
+            local buyout = tonumber(info.buyoutAmount) or 0
+            local timeValue = tonumber(info.timeLeftSeconds) or tonumber(info.timeLeft) or 0
+            local rowKey
+            if isTerminalOwnedStatus(apiStatus) then
+                rowKey = terminalOwnedKey(auctionKey, apiStatus, info.itemKey.itemID, qty, buyout, timeValue)
+            else
+                rowKey = activeOwnedKey(auctionKey, info.itemKey.itemID, timeValue)
+            end
+            seenKeys[rowKey] = true
+            if (apiStatus == "active" or apiStatus == "bid") and auctionKey ~= nil then
+                seenActiveIDs[auctionKey] = true
+            end
+            if isTerminalOwnedStatus(apiStatus) and auctionKey ~= nil then
+                local byStatus = seenTerminalByID[auctionKey] or {}
+                local keys = byStatus[apiStatus] or {}
+                keys[rowKey] = true
+                byStatus[apiStatus] = keys
+                seenTerminalByID[auctionKey] = byStatus
+            end
+            local suppressed = (apiStatus == "active" or apiStatus == "bid")
+                and auctionKey ~= nil
+                and optimistic
+                and optimistic[auctionKey] == true
             if not suppressed then
-                local name, quality, link, icon = itemDetails(info.itemKey.itemID, info.itemLink)
-                local normalizedName = normalizeNoticeText(name)
-                local nameKey = normalizedName and normalizedName:lower() or nil
-                local apiStatus
-                if info.status == 1 then
-                    apiStatus = "sold"
-                elseif
-                    info.timeLeftSeconds ~= nil
-                    and (tonumber(info.timeLeftSeconds) or 0) <= 0
-                    and not info.bidder
-                then
-                    apiStatus = "expired"
-                elseif info.bidder and info.bidder ~= "" then
-                    apiStatus = "bid"
-                else
-                    apiStatus = "active"
-                end
                 local status = apiStatus
-                local kind = itemKind(info.itemKey)
-                local terminalEntry = auctionKey ~= nil and terminal[auctionKey] or nil
+                local terminalEntry = terminal[rowKey]
                 if
                     terminalEntry
-                    and not keepPartiallySoldCommodityActive(terminalEntry.status, apiStatus, kind, info.quantity)
+                    and not keepPartiallySoldCommodityActive(terminalEntry.status, apiStatus, kind, qty)
                 then
                     status = terminalEntry.status
                 end
-                if apiStatus == "sold" or apiStatus == "expired" then
-                    rememberOwnedTerminal(terminal, auctionKey, apiStatus, normalizedName)
+                if isTerminalOwnedStatus(apiStatus) then
+                    rememberOwnedTerminal(terminal, rowKey, apiStatus, normalizedName, auctionKey, false)
                     if nameKey then
                         apiTerminalByName[nameKey] = apiTerminalByName[nameKey] or {}
                         apiTerminalByName[nameKey][apiStatus] = true
@@ -809,6 +884,7 @@ function Manage:BuildOwnedRows()
                 end
                 local row = {
                     view = "owned",
+                    ownedKey = rowKey,
                     auctionID = info.auctionID,
                     index = index,
                     itemKey = info.itemKey,
@@ -817,21 +893,19 @@ function Manage:BuildOwnedRows()
                     name = name,
                     quality = quality or 1,
                     icon = icon,
-                    qty = tonumber(info.quantity) or 1,
+                    qty = qty,
                     kind = kind,
-                    price = tonumber(info.bidAmount) or 0,
-                    bidAmount = tonumber(info.bidAmount) or 0,
-                    buyout = tonumber(info.buyoutAmount) or 0,
+                    price = bidAmount,
+                    bidAmount = bidAmount,
+                    buyout = buyout,
                     time = timeText(info),
-                    timeValue = tonumber(info.timeLeftSeconds) or tonumber(info.timeLeft) or 0,
+                    timeValue = timeValue,
                     status = status,
                     bidder = info.bidder,
                 }
                 rows[#rows + 1] = row
-                if auctionKey ~= nil then
-                    rowByKey[auctionKey] = row
-                    snapshots[auctionKey] = snapshotOwnedRow(row)
-                end
+                rowByKey[rowKey] = row
+                snapshots[rowKey] = snapshotOwnedRow(row)
             end
         end
     end
@@ -845,38 +919,44 @@ function Manage:BuildOwnedRows()
         local missing = {}
         local present = {}
         local checked = {}
-        local function consider(auctionKey, row, isPresent)
-            if auctionKey == nil or checked[auctionKey] then
+        local function consider(rowKey, row, isPresent)
+            if rowKey == nil or checked[rowKey] then
                 return
             end
-            checked[auctionKey] = true
+            checked[rowKey] = true
             if rowNameKey(row) ~= nameKey then
                 return
             end
-            if terminal[auctionKey] or (row and (row.status == "sold" or row.status == "expired")) then
+            if terminal[rowKey] or (row and isTerminalOwnedStatus(row.status)) then
                 return
             end
-            if optimistic and optimistic[auctionKey] == true then
+            local auctionKey = idKey(row and row.auctionID)
+            if
+                not isPresent
+                and optimistic
+                and auctionKey ~= nil
+                and optimistic[auctionKey] == true
+            then
                 return
             end
             if isPresent then
-                present[#present + 1] = auctionKey
+                present[#present + 1] = rowKey
             else
-                missing[#missing + 1] = auctionKey
+                missing[#missing + 1] = rowKey
             end
         end
-        for auctionKey, row in pairs(rowByKey) do
-            consider(auctionKey, row, true)
+        for rowKey, row in pairs(rowByKey) do
+            consider(rowKey, row, true)
         end
         for _, priorRow in ipairs(priorRows) do
-            local auctionKey = idKey(priorRow.auctionID)
-            if auctionKey ~= nil and not seen[auctionKey] then
-                consider(auctionKey, snapshots[auctionKey] or priorRow, false)
+            local rowKey = ownedRowKey(priorRow)
+            if rowKey ~= nil and not seenKeys[rowKey] then
+                consider(rowKey, snapshots[rowKey] or priorRow, false)
             end
         end
-        for auctionKey, snapshot in pairs(snapshots) do
-            if not seen[auctionKey] then
-                consider(auctionKey, snapshot, false)
+        for rowKey, snapshot in pairs(snapshots) do
+            if not seenKeys[rowKey] then
+                consider(rowKey, snapshot, false)
             end
         end
         local target = nil
@@ -889,21 +969,24 @@ function Manage:BuildOwnedRows()
             local snapshot = snapshots[target]
             if snapshot == nil then
                 for _, priorRow in ipairs(priorRows) do
-                    if idKey(priorRow.auctionID) == target then
+                    if ownedRowKey(priorRow) == target then
                         snapshot = snapshotOwnedRow(priorRow)
                         break
                     end
                 end
             end
-            rememberOwnedTerminal(terminal, target, pending.status, pending.name)
             local row = rowByKey[target]
+            local targetAuctionID = row and row.auctionID or (snapshot and snapshot.auctionID)
+            rememberOwnedTerminal(terminal, target, pending.status, pending.name, targetAuctionID, true)
             if row then
                 if not keepPartiallySoldCommodityActive(pending.status, row.status, row.kind, row.qty) then
                     row.status = pending.status
                 end
+                row.ownedKey = target
                 snapshots[target] = snapshotOwnedRow(row)
             elseif snapshot then
                 snapshot.status = pending.status
+                snapshot.ownedKey = target
                 snapshots[target] = snapshotOwnedRow(snapshot)
             end
             pendingByName[nameKey] = nil
@@ -912,45 +995,56 @@ function Manage:BuildOwnedRows()
         end
     end
 
-    local appended = {}
-    for _, priorRow in ipairs(priorRows) do
-        local auctionKey = idKey(priorRow.auctionID)
-        if
-            auctionKey ~= nil
-            and not seen[auctionKey]
-            and not appended[auctionKey]
-            and terminal[auctionKey]
-            and not (optimistic and optimistic[auctionKey] == true)
-        then
-            local snapshot = snapshots[auctionKey] or snapshotOwnedRow(priorRow)
-            local row = snapshotOwnedRow(snapshot)
-            row.status = terminal[auctionKey].status
-            row.index = #rows + 1
-            rows[#rows + 1] = row
-            snapshots[auctionKey] = snapshotOwnedRow(row)
-            appended[auctionKey] = true
+    for rowKey, entry in pairs(terminal) do
+        if type(entry) == "table" and entry.synthetic then
+            local auctionKey = idKey(entry.auctionID)
+            local status = entry.status
+            local seen = auctionKey ~= nil and seenTerminalByID[auctionKey] and seenTerminalByID[auctionKey][status]
+            if seen then
+                terminal[rowKey] = nil
+                if not seenKeys[rowKey] then
+                    snapshots[rowKey] = nil
+                end
+            end
         end
     end
-    for auctionKey, entry in pairs(terminal) do
+
+    local appended = {}
+    for _, priorRow in ipairs(priorRows) do
+        local rowKey = ownedRowKey(priorRow)
         if
-            not seen[auctionKey]
-            and not appended[auctionKey]
-            and not (optimistic and optimistic[auctionKey] == true)
+            rowKey ~= nil
+            and not seenKeys[rowKey]
+            and not appended[rowKey]
+            and terminal[rowKey]
         then
-            local snapshot = snapshots[auctionKey]
+            local snapshot = snapshots[rowKey] or snapshotOwnedRow(priorRow)
+            local row = snapshotOwnedRow(snapshot)
+            row.ownedKey = rowKey
+            row.status = terminal[rowKey].status
+            row.index = #rows + 1
+            rows[#rows + 1] = row
+            snapshots[rowKey] = snapshotOwnedRow(row)
+            appended[rowKey] = true
+        end
+    end
+    for rowKey, entry in pairs(terminal) do
+        if not seenKeys[rowKey] and not appended[rowKey] then
+            local snapshot = snapshots[rowKey]
             if snapshot then
                 local row = snapshotOwnedRow(snapshot)
+                row.ownedKey = rowKey
                 row.status = entry.status
                 row.index = #rows + 1
                 rows[#rows + 1] = row
-                snapshots[auctionKey] = snapshotOwnedRow(row)
-                appended[auctionKey] = true
+                snapshots[rowKey] = snapshotOwnedRow(row)
+                appended[rowKey] = true
             end
         end
     end
     if optimistic then
         for auctionKey in pairs(optimistic) do
-            if not seen[auctionKey] then
+            if not seenActiveIDs[auctionKey] then
                 optimistic[auctionKey] = nil
             end
         end
@@ -1074,17 +1168,30 @@ function Manage:RemoveOwnedRowLocally(auctionID)
     end
     self.ownedTerminal = self.ownedTerminal or {}
     self.ownedSnapshots = self.ownedSnapshots or {}
-    self.ownedTerminal[key] = nil
-    self.ownedSnapshots[key] = nil
+    local activeKey = activeOwnedKey(key)
+    self.ownedTerminal[activeKey] = nil
+    self.ownedSnapshots[activeKey] = nil
     local rows = self.ownedRows or {}
     local filtered = {}
+    local removedKeys = {}
     local changed = false
     for _, row in ipairs(rows) do
-        if idKey(row.auctionID) == key then
+        local rowKey = ownedRowKey(row)
+        if
+            rowKey == activeKey
+            or (idKey(row.auctionID) == key and not isTerminalOwnedStatus(row.status))
+        then
             changed = true
+            if not isTerminalOwnedStatus(row.status) then
+                removedKeys[rowKey] = true
+            end
         else
             filtered[#filtered + 1] = row
         end
+    end
+    for rowKey in pairs(removedKeys) do
+        self.ownedTerminal[rowKey] = nil
+        self.ownedSnapshots[rowKey] = nil
     end
     if not changed then
         return false
@@ -1479,11 +1586,31 @@ end
 
 function Manage:ResolveOwnedStatusKey(auctionID, text)
     local key = idKey(auctionID)
-    local numeric = key ~= nil and tonumber(key) or nil
-    local keyUsable = key ~= nil
-        and ((numeric ~= nil and numeric > 0) or (numeric == nil and type(key) == "string" and key ~= ""))
-    if keyUsable then
-        return key, false
+    if ownedAuctionIDUsable(key) then
+        for _, row in ipairs(self.ownedRows or {}) do
+            if
+                row.view == "owned"
+                and not isTerminalOwnedStatus(row.status)
+                and idKey(row.auctionID) == key
+            then
+                return ownedRowKey(row), false
+            end
+        end
+        if self.ownedSnapshots then
+            local matchKeys = {}
+            for snapKey, snap in pairs(self.ownedSnapshots) do
+                if not isTerminalOwnedStatus(snap.status) and idKey(snap.auctionID) == key then
+                    matchKeys[#matchKeys + 1] = snapKey
+                end
+            end
+            if #matchKeys == 1 then
+                return matchKeys[1], false
+            end
+            if #matchKeys > 1 then
+                return nil, true
+            end
+        end
+        return activeOwnedKey(key), false
     end
     local normalized = normalizeNoticeText(text)
     if not normalized then
@@ -1493,10 +1620,10 @@ function Manage:ResolveOwnedStatusKey(auctionID, text)
     local seen = {}
     local matchKeys = {}
     for _, row in ipairs(self.ownedRows or {}) do
-        if row.view == "owned" and row.status ~= "sold" and row.status ~= "expired" then
+        if row.view == "owned" and not isTerminalOwnedStatus(row.status) then
             local rowName = normalizeNoticeText(row.name)
             if rowName and rowName:lower() == wanted then
-                local rowKey = idKey(row.auctionID)
+                local rowKey = ownedRowKey(row)
                 if rowKey ~= nil and not seen[rowKey] then
                     seen[rowKey] = true
                     matchKeys[#matchKeys + 1] = rowKey
@@ -1512,7 +1639,7 @@ function Manage:ResolveOwnedStatusKey(auctionID, text)
     end
     if self.ownedSnapshots then
         for snapKey, snap in pairs(self.ownedSnapshots) do
-            if not seen[snapKey] and snap.status ~= "sold" and snap.status ~= "expired" then
+            if not seen[snapKey] and not isTerminalOwnedStatus(snap.status) then
                 local rowName = normalizeNoticeText(snap.name)
                 if rowName and rowName:lower() == wanted then
                     seen[snapKey] = true
@@ -1550,24 +1677,37 @@ function Manage:MarkOwnedStatus(auctionID, status, text)
         end
         return false
     end
-    self.ownedTerminal[key] = { status = status, name = normalized }
-    local changed = false
-    local keepRowActive = false
+    local targetRow = nil
     for _, row in ipairs(self.ownedRows or {}) do
-        if idKey(row.auctionID) == key then
-            if keepPartiallySoldCommodityActive(status, row.status, row.kind, row.qty) then
-                keepRowActive = true
-                self.ownedSnapshots[key] = snapshotOwnedRow(row)
-            else
-                if row.status ~= status then
-                    row.status = status
-                    changed = true
-                end
-                self.ownedSnapshots[key] = snapshotOwnedRow(row)
-            end
+        if ownedRowKey(row) == key then
+            targetRow = row
+            break
         end
     end
     local snapshot = self.ownedSnapshots[key]
+    local targetAuctionID = (targetRow and targetRow.auctionID)
+        or (snapshot and snapshot.auctionID)
+        or auctionID
+    self.ownedTerminal[key] = {
+        status = status,
+        name = normalized,
+        auctionID = idKey(targetAuctionID),
+        synthetic = true,
+    }
+    local changed = false
+    local keepRowActive = false
+    if targetRow then
+        if keepPartiallySoldCommodityActive(status, targetRow.status, targetRow.kind, targetRow.qty) then
+            keepRowActive = true
+        else
+            if targetRow.status ~= status then
+                targetRow.status = status
+                changed = true
+            end
+        end
+        self.ownedSnapshots[key] = snapshotOwnedRow(targetRow)
+    end
+    snapshot = self.ownedSnapshots[key]
     if snapshot then
         if not keepRowActive then
             snapshot.status = status

@@ -21,6 +21,7 @@
 - Bind middle mouse click within the ActionHouse window to go back like `Backspace`, including item detail, the Sell form, theme picker/editor, and kit boards. Text prompts and confirmation popups remain unchanged, and clicking outside the window does not trigger Back.
 - Fix Owned refreshes dropping sold or expired auctions that the server stops returning: server-reported terminal rows now stay visible like notification-reported rows. Ambiguous name-only sale/expiry notices wait for the next Owned refresh and resolve against the row that actually disappeared instead of marking an arbitrary same-name listing, and stale pending notices expire.
 - Keep partially sold commodity listings active and cancellable in Owned: sale notices no longer override a still-active row that has remaining quantity, fully sold listings still show as sold, and cancelling a partially sold listing clears its retained terminal state.
+- Keep Owned sold/expired rows independent from active rows that share the same auction ID: cancelling the active portion no longer hides sold portions, optimistic cancellation clears once no active row remains for that ID, and sold rows are retained separately from active snapshots.
 
 ## 0.10.0
 
