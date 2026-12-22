@@ -4,6 +4,7 @@ local Manage = {}
 ns.Manage = Manage
 
 local QUERY_TIMEOUT = 10
+local PENDING_NOTICE_TTL = 15
 local BAND_LABEL = {
     [0] = "30m",
     [1] = "2h",
@@ -209,6 +210,32 @@ local function currentClock()
         end
     end
     return 0
+end
+
+local function pruneOwnedPendingByName(manage)
+    local pending = manage.ownedPendingByName
+    if not pending then
+        return
+    end
+    local now = currentClock()
+    for nameKey, entry in pairs(pending) do
+        local at = type(entry) == "table" and tonumber(entry.at) or nil
+        if at and now - at > PENDING_NOTICE_TTL then
+            pending[nameKey] = nil
+        end
+    end
+end
+
+local function rememberOwnedTerminal(terminal, auctionKey, status, name)
+    if auctionKey == nil or not status then
+        return
+    end
+    if status ~= "sold" and status ~= "expired" then
+        return
+    end
+    if terminal[auctionKey] == nil then
+        terminal[auctionKey] = { status = status, name = name }
+    end
 end
 
 function Manage:Init()
@@ -720,12 +747,15 @@ end
 function Manage:BuildOwnedRows()
     local rows = {}
     local seen = {}
+    local rowByKey = {}
+    local apiTerminalByName = {}
     local optimistic = self.optimisticCancelled
     local terminal = self.ownedTerminal or {}
     local snapshots = self.ownedSnapshots or {}
     local pendingByName = self.ownedPendingByName or {}
     self.ownedSnapshots = snapshots
     self.ownedPendingByName = pendingByName
+    pruneOwnedPendingByName(self)
     local ok, count = call("GetNumOwnedAuctions")
     count = ok and tonumber(count) or 0
     for index = 1, count do
@@ -738,36 +768,32 @@ function Manage:BuildOwnedRows()
             local suppressed = auctionKey ~= nil and optimistic and optimistic[auctionKey] == true
             if not suppressed then
                 local name, quality, link, icon = itemDetails(info.itemKey.itemID, info.itemLink)
-                local status
+                local normalizedName = normalizeNoticeText(name)
+                local nameKey = normalizedName and normalizedName:lower() or nil
+                local apiStatus
                 if info.status == 1 then
-                    status = "sold"
+                    apiStatus = "sold"
                 elseif
                     info.timeLeftSeconds ~= nil
                     and (tonumber(info.timeLeftSeconds) or 0) <= 0
                     and not info.bidder
                 then
-                    status = "expired"
+                    apiStatus = "expired"
                 elseif info.bidder and info.bidder ~= "" then
-                    status = "bid"
+                    apiStatus = "bid"
                 else
-                    status = "active"
+                    apiStatus = "active"
                 end
+                local status = apiStatus
                 local terminalEntry = auctionKey ~= nil and terminal[auctionKey] or nil
                 if terminalEntry then
                     status = terminalEntry.status
                 end
-                local normalizedName = normalizeNoticeText(name)
-                local nameKey = normalizedName and normalizedName:lower() or nil
-                if not terminalEntry and nameKey then
-                    local pending = pendingByName[nameKey]
-                    if pending then
-                        if status ~= "sold" and status ~= "expired" then
-                            status = pending.status
-                            if auctionKey ~= nil then
-                                terminal[auctionKey] = { status = status, name = pending.name }
-                            end
-                        end
-                        pendingByName[nameKey] = nil
+                if apiStatus == "sold" or apiStatus == "expired" then
+                    rememberOwnedTerminal(terminal, auctionKey, apiStatus, normalizedName)
+                    if nameKey then
+                        apiTerminalByName[nameKey] = apiTerminalByName[nameKey] or {}
+                        apiTerminalByName[nameKey][apiStatus] = true
                     end
                 end
                 local row = {
@@ -792,13 +818,89 @@ function Manage:BuildOwnedRows()
                 }
                 rows[#rows + 1] = row
                 if auctionKey ~= nil then
+                    rowByKey[auctionKey] = row
                     snapshots[auctionKey] = snapshotOwnedRow(row)
                 end
             end
         end
     end
+
+    local priorRows = self.ownedRows or {}
+    local function rowNameKey(row)
+        local text = row and normalizeNoticeText(row.name)
+        return text and text:lower() or nil
+    end
+    for nameKey, pending in pairs(pendingByName) do
+        local missing = {}
+        local present = {}
+        local checked = {}
+        local function consider(auctionKey, row, isPresent)
+            if auctionKey == nil or checked[auctionKey] then
+                return
+            end
+            checked[auctionKey] = true
+            if rowNameKey(row) ~= nameKey then
+                return
+            end
+            if terminal[auctionKey] or (row and (row.status == "sold" or row.status == "expired")) then
+                return
+            end
+            if optimistic and optimistic[auctionKey] == true then
+                return
+            end
+            if isPresent then
+                present[#present + 1] = auctionKey
+            else
+                missing[#missing + 1] = auctionKey
+            end
+        end
+        for auctionKey, row in pairs(rowByKey) do
+            consider(auctionKey, row, true)
+        end
+        for _, priorRow in ipairs(priorRows) do
+            local auctionKey = idKey(priorRow.auctionID)
+            if auctionKey ~= nil and not seen[auctionKey] then
+                consider(auctionKey, snapshots[auctionKey] or priorRow, false)
+            end
+        end
+        for auctionKey, snapshot in pairs(snapshots) do
+            if not seen[auctionKey] then
+                consider(auctionKey, snapshot, false)
+            end
+        end
+        local target = nil
+        if #missing == 1 then
+            target = missing[1]
+        elseif #missing == 0 and #present == 1 then
+            target = present[1]
+        end
+        if target then
+            local snapshot = snapshots[target]
+            if snapshot == nil then
+                for _, priorRow in ipairs(priorRows) do
+                    if idKey(priorRow.auctionID) == target then
+                        snapshot = snapshotOwnedRow(priorRow)
+                        break
+                    end
+                end
+            end
+            rememberOwnedTerminal(terminal, target, pending.status, pending.name)
+            local row = rowByKey[target]
+            if row then
+                row.status = pending.status
+                snapshots[target] = snapshotOwnedRow(row)
+            elseif snapshot then
+                snapshot.status = pending.status
+                snapshots[target] = snapshotOwnedRow(snapshot)
+            end
+            pendingByName[nameKey] = nil
+        elseif apiTerminalByName[nameKey] and apiTerminalByName[nameKey][pending.status] then
+            pendingByName[nameKey] = nil
+        end
+    end
+
     local appended = {}
-    for _, priorRow in ipairs(self.ownedRows or {}) do
+    for _, priorRow in ipairs(priorRows) do
         local auctionKey = idKey(priorRow.auctionID)
         if
             auctionKey ~= nil
@@ -1385,11 +1487,18 @@ function Manage:ResolveOwnedStatusKey(auctionID, text)
             end
         end
     end
-    if #matchKeys == 0 and self.ownedSnapshots then
+    if #matchKeys == 1 then
+        return matchKeys[1], false
+    end
+    if #matchKeys > 1 then
+        return nil, true
+    end
+    if self.ownedSnapshots then
         for snapKey, snap in pairs(self.ownedSnapshots) do
-            if snap.status ~= "sold" and snap.status ~= "expired" then
+            if not seen[snapKey] and snap.status ~= "sold" and snap.status ~= "expired" then
                 local rowName = normalizeNoticeText(snap.name)
                 if rowName and rowName:lower() == wanted then
+                    seen[snapKey] = true
                     matchKeys[#matchKeys + 1] = snapKey
                 end
             end
@@ -1398,7 +1507,7 @@ function Manage:ResolveOwnedStatusKey(auctionID, text)
             return tostring(left) < tostring(right)
         end)
     end
-    if #matchKeys > 0 then
+    if #matchKeys == 1 then
         return matchKeys[1], false
     end
     return nil, true
@@ -1411,6 +1520,7 @@ function Manage:MarkOwnedStatus(auctionID, status, text)
     self.ownedTerminal = self.ownedTerminal or {}
     self.ownedSnapshots = self.ownedSnapshots or {}
     self.ownedPendingByName = self.ownedPendingByName or {}
+    pruneOwnedPendingByName(self)
     local normalized = normalizeNoticeText(text)
     local key, pendingByName = self:ResolveOwnedStatusKey(auctionID, normalized)
     if key == nil then
@@ -1418,6 +1528,7 @@ function Manage:MarkOwnedStatus(auctionID, status, text)
             self.ownedPendingByName[normalized:lower()] = {
                 status = status,
                 name = normalized,
+                at = currentClock(),
             }
         end
         return false

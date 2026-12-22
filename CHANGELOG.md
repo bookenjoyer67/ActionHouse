@@ -19,6 +19,7 @@
 
 - Bind `Space` as an additional confirm/primary-action key matching `Enter` across the main list, visual mode, Sell form, target/kit boards, theme picker, filters, tutorial, and confirmation popups. `Space` no longer pages the main list down (`Ctrl-f`/`PageDown` still do), and text prompts keep `Space` as a normal character.
 - Bind middle mouse click within the ActionHouse window to go back like `Backspace`, including item detail, the Sell form, theme picker/editor, and kit boards. Text prompts and confirmation popups remain unchanged, and clicking outside the window does not trigger Back.
+- Fix Owned refreshes dropping sold or expired auctions that the server stops returning: server-reported terminal rows now stay visible like notification-reported rows. Ambiguous name-only sale/expiry notices wait for the next Owned refresh and resolve against the row that actually disappeared instead of marking an arbitrary same-name listing, and stale pending notices expire.
 
 ## 0.10.0
 
