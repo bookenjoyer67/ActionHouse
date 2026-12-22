@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.2
+
+- Bind middle mouse click to go back
+
+
 ## 0.10.1
 
 - Bind Space as an additional confirm and primary-action key
