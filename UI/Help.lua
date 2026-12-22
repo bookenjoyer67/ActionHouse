@@ -46,6 +46,7 @@ local LINES = {
     "  left drag       drag across rows to enter visual mode",
     "  right click     Buy open/buy, Sell post, Owned cancel",
     "                  (clicked row or active visual selection)",
+    "  middle click    back (same as Backspace)",
     "  buttons         click Confirm/Cancel or Sell Post/Close",
     "",
     "LIVE BUY",
