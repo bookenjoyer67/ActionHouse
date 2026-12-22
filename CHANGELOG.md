@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.5
+
+- Improved integration with auctionator (meant to compliment not replace).
+
+
 ## Unreleased
 
 - Integrate ActionHouse with Auctionator as a companion: a shared bridge uses Auctionator's public API with the `ActionHouse` caller ID, fixes the previous price API call signature, and keeps all Auctionator reads guarded and non-destructive.
