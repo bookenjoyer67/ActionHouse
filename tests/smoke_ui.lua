@@ -7616,6 +7616,137 @@ do
     ns.UI:Hide()
 end
 
+-- Partially sold commodity listings stay active and cancellable -------------
+do
+    ns.UI:Hide()
+    ns.Manage.optimisticCancelled = {}
+    ns.Manage.cancelJob = nil
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.db.autoShow = true
+    ns.db.confirm = "always"
+    flushTimers()
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.UI.state.search = ""
+    ns.UI.state.filter = ""
+    local function commodityInfo(auctionID, quantity, status)
+        return {
+            auctionID = auctionID,
+            itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            itemLink = "item:2770",
+            quantity = quantity,
+            bidAmount = 7800,
+            buyoutAmount = 7800,
+            timeLeftSeconds = 3600,
+            status = status,
+            bidder = nil,
+        }
+    end
+    local function ownedRow(auctionID)
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.auctionID == auctionID then
+                return row
+            end
+        end
+        return nil
+    end
+    ownedResults = {
+        commodityInfo(3001, 500, 0),
+        commodityInfo(3002, 100, 0),
+    }
+    ns.UI:SetTab("owned")
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "partial sale fixture commodity row",
+        ownedRow(3001) and ownedRow(3001).kind == "commodity" and ownedRow(3001).status == "active",
+        ownedRow(3001) and ownedRow(3001).status
+    )
+    calls.queryOwnedCalls = 0
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        "Copper Ore",
+        3001
+    )
+    check(
+        "partial commodity sale notice keeps row active",
+        ownedRow(3001) and ownedRow(3001).status == "active"
+            and ns.Manage.ownedTerminal[3001] ~= nil
+            and ns.Manage.ownedTerminal[3001].status == "sold",
+        ownedRow(3001) and ownedRow(3001).status
+    )
+    flushTimers()
+    check("partial commodity notice sends owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
+    ownedResults[1].quantity = 208
+    ownedResults[1].timeLeftSeconds = 3000
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "refreshed partial commodity row stays active with remaining quantity",
+        ownedRow(3001) and ownedRow(3001).status == "active" and ownedRow(3001).qty == 208,
+        tostring(ownedRow(3001) and ownedRow(3001).status) .. "/" .. tostring(ownedRow(3001) and ownedRow(3001).qty)
+    )
+    local partialRow = ownedRow(3001)
+    check(
+        "partially sold commodity can be cancelled",
+        partialRow and ns.Manage:CancelOwned(partialRow) == true
+            and __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == 3001,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
+    )
+    SimulateSecurePopupClick()
+    table.remove(ownedResults, 1)
+    ns.Manage:OnEvent("AUCTION_CANCELED", 3001)
+    flushTimers()
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "cancelled partial commodity clears terminal state and stays gone",
+        ownedRow(3001) == nil
+            and ns.Manage.ownedTerminal[3001] == nil
+            and ns.Manage.ownedSnapshots[3001] == nil,
+        tostring(ownedRow(3001) and ownedRow(3001).status)
+    )
+
+    ns.Manage:OnEvent(
+        "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        Enum.AuctionHouseNotification.AuctionSold,
+        "Copper Ore",
+        3002
+    )
+    check(
+        "full commodity sale notice waits for refresh",
+        ownedRow(3002) and ownedRow(3002).status == "active",
+        ownedRow(3002) and ownedRow(3002).status
+    )
+    ownedResults[1].status = 1
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "server-confirmed full commodity sale shows sold",
+        ownedRow(3002) and ownedRow(3002).status == "sold",
+        ownedRow(3002) and ownedRow(3002).status
+    )
+    table.remove(ownedResults, 1)
+    ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
+    flushTimers()
+    check(
+        "dropped full commodity sale remains visible as sold",
+        ownedRow(3002) and ownedRow(3002).status == "sold",
+        ownedRow(3002) and ownedRow(3002).status
+    )
+    ns.Manage.ownedTerminal = {}
+    ns.Manage.ownedSnapshots = {}
+    ns.Manage.ownedPendingByName = {}
+    ns.Manage.ownedNotices = {}
+    ns.UI:Hide()
+end
+
 -- API-reported terminal owned rows survive refreshes that drop them ----------
 do
     ns.UI:Hide()

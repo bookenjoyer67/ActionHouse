@@ -238,6 +238,13 @@ local function rememberOwnedTerminal(terminal, auctionKey, status, name)
     end
 end
 
+local function keepPartiallySoldCommodityActive(status, apiStatus, kind, quantity)
+    return status == "sold"
+        and kind == "commodity"
+        and (apiStatus == "active" or apiStatus == "bid")
+        and (tonumber(quantity) or 0) > 0
+end
+
 function Manage:Init()
     if self.frame then
         return
@@ -785,8 +792,12 @@ function Manage:BuildOwnedRows()
                     apiStatus = "active"
                 end
                 local status = apiStatus
+                local kind = itemKind(info.itemKey)
                 local terminalEntry = auctionKey ~= nil and terminal[auctionKey] or nil
-                if terminalEntry then
+                if
+                    terminalEntry
+                    and not keepPartiallySoldCommodityActive(terminalEntry.status, apiStatus, kind, info.quantity)
+                then
                     status = terminalEntry.status
                 end
                 if apiStatus == "sold" or apiStatus == "expired" then
@@ -807,7 +818,7 @@ function Manage:BuildOwnedRows()
                     quality = quality or 1,
                     icon = icon,
                     qty = tonumber(info.quantity) or 1,
-                    kind = itemKind(info.itemKey),
+                    kind = kind,
                     price = tonumber(info.bidAmount) or 0,
                     bidAmount = tonumber(info.bidAmount) or 0,
                     buyout = tonumber(info.buyoutAmount) or 0,
@@ -887,7 +898,9 @@ function Manage:BuildOwnedRows()
             rememberOwnedTerminal(terminal, target, pending.status, pending.name)
             local row = rowByKey[target]
             if row then
-                row.status = pending.status
+                if not keepPartiallySoldCommodityActive(pending.status, row.status, row.kind, row.qty) then
+                    row.status = pending.status
+                end
                 snapshots[target] = snapshotOwnedRow(row)
             elseif snapshot then
                 snapshot.status = pending.status
@@ -1059,6 +1072,10 @@ function Manage:RemoveOwnedRowLocally(auctionID)
     if key == nil then
         return false
     end
+    self.ownedTerminal = self.ownedTerminal or {}
+    self.ownedSnapshots = self.ownedSnapshots or {}
+    self.ownedTerminal[key] = nil
+    self.ownedSnapshots[key] = nil
     local rows = self.ownedRows or {}
     local filtered = {}
     local changed = false
@@ -1535,18 +1552,26 @@ function Manage:MarkOwnedStatus(auctionID, status, text)
     end
     self.ownedTerminal[key] = { status = status, name = normalized }
     local changed = false
+    local keepRowActive = false
     for _, row in ipairs(self.ownedRows or {}) do
         if idKey(row.auctionID) == key then
-            if row.status ~= status then
-                row.status = status
-                changed = true
+            if keepPartiallySoldCommodityActive(status, row.status, row.kind, row.qty) then
+                keepRowActive = true
+                self.ownedSnapshots[key] = snapshotOwnedRow(row)
+            else
+                if row.status ~= status then
+                    row.status = status
+                    changed = true
+                end
+                self.ownedSnapshots[key] = snapshotOwnedRow(row)
             end
-            self.ownedSnapshots[key] = snapshotOwnedRow(row)
         end
     end
     local snapshot = self.ownedSnapshots[key]
     if snapshot then
-        snapshot.status = status
+        if not keepRowActive then
+            snapshot.status = status
+        end
         if normalized and not snapshot.name then
             snapshot.name = normalized
         end
@@ -1735,6 +1760,7 @@ function Manage:OnEvent(event, ...)
         end
         if self.active then
             self:MarkOptimisticallyCancelled(auctionID)
+            self:RemoveOwnedRowLocally(auctionID)
             self:ScheduleOwnedRebuild()
             self:RequestOwnedResync(1)
         end
