@@ -12,7 +12,9 @@ This file applies to the entire repository.
 - Start with `git status --short`. The checkout may contain unrelated or
   concurrent work; preserve it and never revert files outside your task.
 - Keep changes focused. Do not reformat whole files or perform unrelated cleanup.
-- Do not commit, push, create tags, or publish releases unless explicitly asked.
+- Commit each completed task once its checks pass and the addon has been
+  imported. Keep each commit focused on the task with a clear message. Do not
+  push, create tags, or publish releases unless explicitly asked.
 - Never commit secrets or print token values. The CurseForge token exists only
   as the GitHub `release` environment secret `CF_API_TOKEN`.
 - Update `CHANGELOG.md` for user-visible changes when appropriate.
@@ -43,10 +45,14 @@ in the client after importing.
 
 Before bumping the addon version, compare the existing working tree with
 upstream (`git fetch origin`, then inspect `git status --short`,
-`git rev-parse HEAD origin/main`, and `git diff origin/main`). If the working
-tree matches upstream, bump the version in `CHANGELOG.md`, update all version
-references in `ActionHouse.toc` and `Core.lua`, rerun the checks, and import the
-updated addon into the active client.
+`git rev-parse HEAD origin/main`, and `git diff origin/main`). Bump the version
+only when the latest upstream release matches the current version: the latest
+release tag/version on `origin/main` must match the version in `ActionHouse.toc`
+and `Core.lua`, and the checkout must be based on that release. If upstream is
+newer or the checkout is behind, sync with upstream first and do not bump yet.
+When allowed, update `CHANGELOG.md`, update all version references in
+`ActionHouse.toc` and `Core.lua`, rerun the checks, import the updated addon
+into the active client, and commit the bump.
 
 Behavior changes need matching coverage. Put parsing, planning, state, and
 non-UI logic tests in `tests/run.lua`; put UI, keymap, prompt, and workflow
