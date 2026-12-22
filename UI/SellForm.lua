@@ -16,7 +16,8 @@ local DURATION_OPTION_X = 100
 local DURATION_OPTION_WIDTH = 48
 local DURATION_OPTION_HEIGHT = 18
 local DURATION_OPTION_GAP = 4
-local DEFAULT_FOOTER = "j/k select   h/l duration or 1c price   i/e click edit   +/- adjust   Enter post   Esc back"
+local DEFAULT_FOOTER =
+    "j/k select   h/l duration or 1c price   i/e click edit   +/- adjust   Enter/Space post   Esc back"
 local COLORS = ns.Theme:Current()
 
 local function S(value)
@@ -1010,7 +1011,7 @@ function SellForm:Key(token)
         self:Adjust(1)
     elseif token == "-" then
         self:Adjust(-1)
-    elseif token == "Enter" or token == "p" or token == "P" then
+    elseif token == "Enter" or token == "Space" or token == "p" or token == "P" then
         self:Post()
     elseif token == "?" then
         ns.UI:ShowHelp()

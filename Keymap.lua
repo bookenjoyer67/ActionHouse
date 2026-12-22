@@ -181,7 +181,7 @@ function Keymap:OnKey(token, raw, isRepeat)
         state:Page(-(count > 1 and count or 1), math.max(1, math.floor(visible / 2)))
         refresh()
         return true
-    elseif token == "C-f" or token == "PageDown" or token == "Space" then
+    elseif token == "C-f" or token == "PageDown" then
         state:Page(count, visible)
         refresh()
         return true
@@ -271,7 +271,7 @@ function Keymap:OnKey(token, raw, isRepeat)
     elseif token == "Backspace" then
         ui:Back()
         return true
-    elseif token == "Enter" or token == "o" then
+    elseif token == "Enter" or token == "o" or token == "Space" then
         if state.mode == "VISUAL" then
             if state.tab == "buy" then
                 if state.demo then

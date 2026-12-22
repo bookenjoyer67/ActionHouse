@@ -6,7 +6,7 @@ ns.UI = ns.UI or {}
 ns.UI.Confirm = Confirm
 
 local COLORS = ns.Theme:Current()
-local DEFAULT_HINT = "|cff7cfc00y|r confirm    |cffff6060n / Esc|r cancel"
+local DEFAULT_HINT = "|cff7cfc00y / Enter / Space|r confirm    |cffff6060n / Esc|r cancel"
 
 function Confirm:StyleButton(button)
     local color = button.kind == "confirm" and COLORS.green or COLORS.red
@@ -294,7 +294,7 @@ function Confirm:Key(token, isRepeat)
     if isRepeat then
         return true
     end
-    if token == "y" or token == "Y" then
+    if token == "y" or token == "Y" or token == "Enter" or token == "Space" then
         self:Accept(false)
     elseif token == "n" or token == "N" or token == "Esc" then
         self:Resolve(false)

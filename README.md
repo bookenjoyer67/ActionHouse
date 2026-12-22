@@ -153,7 +153,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Exact quoted searches: `"Copper Ore"` uses ExactMatch with default quality filters; quoted item IDs/links open that exact item directly.
 - Search, local filters (`quality=epic qty>=20 -bound`), and sorting.
 - Command line with completion and history.
-- `y`/`n` confirmations for buying, bidding, and cancelling, with clickable Confirm and Cancel buttons.
+- `y`/`n` confirmations for buying, bidding, and cancelling, with clickable Confirm and Cancel buttons. `Enter` and `Space` also accept, and `n`/`Esc` cancels.
 - Keyboard capture pauses in combat.
 - Window position, text size, history, and settings persist.
 
@@ -170,7 +170,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 | `/` | search |
 | `?` | help |
 | `:` | command line |
-| `Enter` / `o` | open row or primary action |
+| `Enter` / `o` / `Space` | open row or primary action |
 | `b` | bid |
 | `B` | buyout |
 | `p` | post (Sell) |
@@ -262,7 +262,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 
 ## Sell confirmation
 
-ActionHouse does not add its own confirmation before posting. Press `Enter` or `p` to post. If the client requires confirmation, Blizzard's confirmation dialog appears and the post completes when you accept it.
+ActionHouse does not add its own confirmation before posting. Press `Enter`, `Space`, or `p` to post. If the client requires confirmation, Blizzard's confirmation dialog appears and the post completes when you accept it.
 
 When batch-posting selected stacks, ActionHouse sends one auction house post request with the selected total quantity; the client splits it into the required stacks and reports multi-sell progress. Each post may show Blizzard's confirmation dialog, and posting stops with a partial-post message if the client reports a failure. The form shows per-stack progress; pressing `Esc` while posting cancels the remaining client multi-sell stacks.
 

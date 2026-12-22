@@ -294,7 +294,7 @@ function ThemePicker:RenderEditor()
     end
     self.title:SetText("Edit " .. ns.Theme:GetDisplayName(themeName))
     self.footer:SetText(
-        string.format("j/k select   Enter edit   r reset   Esc back   %d/%d", self.editorSelected, total)
+        string.format("j/k select   Enter/Space edit   r reset   Esc back   %d/%d", self.editorSelected, total)
     )
 end
 
@@ -500,7 +500,7 @@ function ThemePicker:EditorKey(token)
     elseif token == "G" then
         self.editorSelected = #(self.editorSlots or {})
         self:RenderEditor()
-    elseif token == "Enter" or token == "o" then
+    elseif token == "Enter" or token == "o" or token == "Space" then
         self:EditSlot()
     elseif token == "r" then
         local slotName = self.editorSlots[self.editorSelected]
@@ -527,7 +527,7 @@ function ThemePicker:Key(token)
         self:Select(1)
     elseif token == "G" then
         self:Select(#(self.names or {}))
-    elseif token == "Enter" or token == "o" then
+    elseif token == "Enter" or token == "o" or token == "Space" then
         self:Apply()
     elseif token == "c" then
         self:CreateCustomPrompt()

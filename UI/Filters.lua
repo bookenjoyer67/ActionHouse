@@ -86,7 +86,7 @@ function Filters:New(parent)
     self.footer:SetPoint("BOTTOMRIGHT", -S(12), S(12))
     self.footer:SetJustifyH("LEFT")
     self.footer:SetWordWrap(false)
-    self.footer:SetText("j/k move  Enter edit/toggle  a apply  c clear  Esc cancel")
+    self.footer:SetText("j/k move  Enter/Space edit/toggle  a apply  c clear  Esc cancel")
 
     self.cursor = 1
     self.top = 1
