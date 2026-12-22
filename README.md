@@ -33,10 +33,10 @@ Type `?` in the window for the full keymap, or `:help`.
 
 ## Interactive tutorial
 
-The first time ActionHouse opens normally on an account, the interactive tutorial starts automatically and plays every lesson in order. Progress is stored account-wide in `ActionHouseDB`, so lessons stay completed across characters.
+The first time ActionHouse opens normally on an account, the interactive tutorial starts automatically and plays every lesson in order. Progress is stored account-wide in `ActionHouseDB`, so lessons stay completed across characters. When a tutorial update adds or changes core material, accounts that have already seen the tutorial receive a one-time message pointing them to `:tutorial` to review it.
 
 - Lessons run in demo mode with fixture data and never send real auction house requests.
-- The tour covers navigation, search, buying and confirmations, visual mode and batch buying, selling, owned auctions, bids, help and commands, themes, favorites and price history, and settings and diagnostics. Perform the action described in the coach card to continue.
+- The tour covers navigation and mouse controls, search and filters, buying and confirmations, visual mode and bulk buying, item inspection, selling, owned auctions, bids, help and commands, themes, favorites and price history, and settings and diagnostics. Perform the action described in the coach card to continue; informational steps use **Continue**.
 - Lessons are one continuous sequence with no separate core or optional tracks. The **Contents** button next to **Skip** opens a scrollable table of contents listing every lesson; choose any lesson to jump straight to it. Use `j`/`k` or the mouse wheel to scroll the list.
 - The themes lesson runs `:theme` to open the theme picker, lets you choose a palette with `j`/`k`, and applies the selected theme with `Enter`; the choice is kept.
 - **Skip** advances past the current step. Finishing or skipping the last step of a lesson automatically starts the next lesson, and the final completion screen appears after the last lesson.

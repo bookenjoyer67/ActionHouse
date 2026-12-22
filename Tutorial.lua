@@ -4,6 +4,7 @@ local Tutorial = {}
 ns.Tutorial = Tutorial
 
 local SCHEMA_VERSION = 1
+local TOUR_REVISION = 2
 local CORE_ID = "core"
 
 local function textHasContent(value)
@@ -68,31 +69,45 @@ local LESSONS = {
         id = CORE_ID,
         title = "Getting around",
         shortTitle = "Basics",
-        summary = "Navigation, search, buying, visual mode, selling, owned auctions, and commands.",
+        summary = "Navigation, mouse controls, search, filters, buying, visual mode, selling, owned auctions, and commands.",
         tab = "buy",
         steps = {
             {
                 id = "move",
                 title = "Move around",
-                text = "The list is driven from the keyboard. Use j and k to move down and up. Counts work too: 3j moves three rows.",
+                text = "The list is driven from the keyboard. Use j and k to move down and up. Counts work too: 3j moves three rows. You can also left-click a row to select it.",
                 action = "Press j to move down at least one row.",
                 hint = "With the list focused, press j (or Down).",
                 target = "list",
                 rule = RULES.move,
             },
             {
+                id = "mouse",
+                title = "Mouse and back",
+                text = "Left-click selects a row, dragging across rows enters visual mode, and right-click runs the row's main action. Middle-click goes back like Backspace. Buttons and Sell form fields are clickable too.",
+                info = true,
+                target = "list",
+            },
+            {
                 id = "search",
                 title = "Find an item",
-                text = "Press / to search. Type copper and press Enter to filter the demo items.",
+                text = "Press / to search. Type copper and press Enter to filter the demo items. In live Buy, / also accepts @class or @class/subclass searches, quoted names or item IDs, and @clear.",
                 action = "Open / and submit a non-empty search.",
                 hint = "Press /, type copper, then press Enter.",
                 target = "search",
                 rule = RULES.search,
             },
             {
+                id = "filters",
+                title = "Filter live searches",
+                text = "In live Buy, try @weapon/sword copper to combine a category with text, or run F (or :filters) for level, Uncollected, Usable, and rarity filters. In Filters, a applies, c clears, and Esc cancels; active filters appear in the search bar.",
+                info = true,
+                target = "search",
+            },
+            {
                 id = "buy",
                 title = "Buy and confirm",
-                text = "With a Copper Ore row selected, B buys a commodity (b bids on an item auction). Right-clicking a row buys too. ActionHouse asks y/n before live purchases.",
+                text = "B buys the selected row and opens a live quantity prompt. Commodity buys purchase the requested quantity from the market; item buyouts buy from the selected price one auction at a time, each with its own y confirmation. Use b to bid and Enter, o, or Space for the primary action; right-click also runs it. Live purchases are always confirmed.",
                 action = "Press B, then press y in the confirmation. This is a simulated demo purchase.",
                 hint = "Select Copper Ore, press B, then y.",
                 target = "list",
@@ -101,7 +116,7 @@ local LESSONS = {
             {
                 id = "visual_start",
                 title = "Start a visual selection",
-                text = "Visual mode selects a range of rows. The cursor gets an accent bar and every selected row is tinted.",
+                text = "Visual mode selects a range of rows. Press v or V, or drag across rows with the mouse. The cursor gets an accent bar and every selected row is tinted.",
                 action = "Press v to start visual mode.",
                 hint = "Press v.",
                 target = "list",
@@ -112,17 +127,24 @@ local LESSONS = {
             {
                 id = "visual_buy",
                 title = "Extend and buy selected lots",
-                text = "j and k extend the selection. With several Buy rows selected, b, B, or Enter buys those price lots together, cheapest first. In Sell, p posts selected stacks together.",
+                text = "j and k extend the selection. With Buy rows selected, b, B, Enter, o, or Space buys the selected price lots, cheapest first. Normal item buys stay in one price bucket; visual mode can span selected rows, but each auction still gets its own y confirmation. In Sell, p or Enter posts selected stacks together.",
                 action = "Press j to select at least two rows, then press b and confirm with y.",
                 hint = "Press j, then b, then y.",
                 target = "list",
                 rule = RULES.visual,
             },
             {
+                id = "inspect",
+                title = "Inspect and compare",
+                text = "Hold Shift to show Blizzard's item comparison for the cursor row, not the hovered row. In live Buy, the VAL column compares each item with its 30-day typical lowest price when available; :sort value puts the biggest discounts first, and :set lens=off hides the column.",
+                info = true,
+                target = "list",
+            },
+            {
                 id = "sell",
                 title = "Sell from your bags",
-                text = "Sell lists auctionable bag items. Enter, p, or right-click opens the posting form in live mode; in the demo it runs the same confirmation flow.",
-                action = "Press Tab to reach Sell, select a bag stack, press Enter (or p), then y.",
+                text = "Sell lists auctionable bag items. Enter, o, p, or Space opens the posting form; in visual mode, p or Enter posts selected stacks together. Click fields or duration choices, or use j/k, i/e, and h/l; durations are 2h, 8h, and 24h.",
+                action = "Press Tab to reach Sell, select a bag stack, press Enter (or o, p, or Space), then y.",
                 hint = "Press Tab, then Enter/p on a bag stack, then y.",
                 target = "tabs:sell",
                 rule = RULES.sell,
@@ -130,7 +152,7 @@ local LESSONS = {
             {
                 id = "owned",
                 title = "Owned auctions",
-                text = "Owned shows your active, sold, and expired auctions. x or right-click cancels the selected auction. Sold and expired items are collected at the mailbox.",
+                text = "Owned shows your active, sold, and expired auctions. x, Delete, or right-click cancels; in visual mode, x cancels the selected range one listing at a time, and a count such as 3x cancels three. Live cancels use Blizzard's CANCEL_AUCTION popup: y/Y confirms and n/N/Esc declines. In this demo, ActionHouse's confirmation stands in for that popup. Sold and expired items are collected at the mailbox.",
                 action = "Press Tab to reach Owned, press x, then press n to decline the cancellation.",
                 hint = "Press Tab to Owned, select an active auction, press x, then n.",
                 target = "tabs:owned",
@@ -139,7 +161,7 @@ local LESSONS = {
             {
                 id = "bids",
                 title = "Bids",
-                text = "Bids lists auctions you have bid on. Enter or b raises a bid; B buys out when the auction has a buyout.",
+                text = "Bids lists auctions you have bid on. Enter, b, o, or Space raises a bid; B buys out when the auction has a buyout.",
                 action = "Press Tab to open the Bids tab.",
                 hint = "Press Tab until Bids is active.",
                 target = "tabs:bids",
@@ -148,7 +170,7 @@ local LESSONS = {
             {
                 id = "help",
                 title = "Help is always one key away",
-                text = "The ? key opens the full keymap and command reference from any normal screen.",
+                text = "The ? key opens the full keymap and command reference from any normal screen, including the Take the tour button.",
                 action = "Press ?, then close help with q or Esc.",
                 hint = "Press ?, then q (or Esc).",
                 target = "tabs",
@@ -230,7 +252,7 @@ local LESSONS = {
             {
                 id = "more",
                 title = "More commands",
-                text = ":set changes preferences such as auto, confirm, scrolloff, buyqty, gags, and theme. :upgrades opens Cheap Upgrades suggestions when that addon is installed. :scan controls Auctionator scans when available.",
+                text = ":set changes preferences such as auto, confirm, scrolloff, buyqty, lens, postrules, gags, text, and theme. :want <item> <= <price> and :wants track targets; :kit plans a shopping list and :kit run guides checkout; :rules lists posting rules and . repeats the last buy or post. :upgrades opens Cheap Upgrades suggestions when that addon is installed. :scan controls Auctionator scans when available.",
                 info = true,
                 target = "status",
             },
@@ -331,6 +353,22 @@ end
 function Tutorial:ShouldPrompt()
     local db = self:GetDB()
     return db ~= nil and db.promptSeen ~= true and not self.active and not self.session
+end
+
+function Tutorial:ShowUpdateNotice()
+    local db = self:GetDB()
+    if not db or db.promptSeen ~= true or self.active or self.session then
+        return false
+    end
+    local revision = tonumber(db.revision) or 1
+    if revision >= TOUR_REVISION then
+        return false
+    end
+    db.revision = TOUR_REVISION
+    ns:Print(
+        "the tutorial has been updated with current controls, buying, filters, and cancellation. Run |cffffff00:tutorial|r to take another look."
+    )
+    return true
 end
 
 function Tutorial:SavePosition()
@@ -684,6 +722,10 @@ function Tutorial:EnterLesson(lessonId, opts)
         return false, err or "Could not start the tutorial."
     end
 
+    local db = self:GetDB()
+    if db then
+        db.revision = TOUR_REVISION
+    end
     self:SavePosition()
     self.feedbackText = nil
     self:RenderCoach()
@@ -1002,6 +1044,7 @@ function Tutorial:Reset()
     db.promptSeen = false
     db.completed = {}
     db.position = nil
+    db.revision = TOUR_REVISION
     db.version = SCHEMA_VERSION
     if self.ui and self.ui.HideTutorialAll then
         self.ui:HideTutorialAll()
@@ -1021,8 +1064,9 @@ function Tutorial:StatusLines()
         current = string.format("%s: %s", self:GetLesson(position.lesson).title, position.step)
     end
     lines[#lines + 1] = string.format(
-        "account promptSeen=%s active=%s current=%s",
+        "account promptSeen=%s revision=%s active=%s current=%s",
         tostring(db.promptSeen == true),
+        tostring(db.revision or "unset"),
         tostring(self.active == true),
         tostring(current or "none")
     )
