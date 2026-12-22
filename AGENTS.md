@@ -43,16 +43,39 @@ If the active client uses a different AddOns path, set `WOW_FOREVER_ADDONS` to
 its `Interface/AddOns` directory before running `./install.sh`. Use `/reload`
 in the client after importing.
 
-Before bumping the addon version, compare the existing working tree with
-upstream (`git fetch origin`, then inspect `git status --short`,
-`git rev-parse HEAD origin/main`, and `git diff origin/main`). Bump the version
-only when the latest upstream release matches the current version: the latest
-release tag/version on `origin/main` must match the version in `ActionHouse.toc`
-and `Core.lua`, and the checkout must be based on that release. If upstream is
-newer or the checkout is behind, sync with upstream first and do not bump yet.
-When allowed, update `CHANGELOG.md`, update all version references in
-`ActionHouse.toc` and `Core.lua`, rerun the checks, import the updated addon
-into the active client, and commit the bump.
+### Version bumps
+
+A version bump is a local metadata commit. It does not publish a release, push,
+or create a tag. Make one only when the user explicitly asks to bump the
+version; do not bump automatically when a task or tests finish.
+
+Before bumping:
+
+1. Run `git fetch origin` and inspect `git status --short`.
+2. Compare the version in `ActionHouse.toc` and `Core.lua` in the working tree
+   with the version in those files on `origin/main`.
+3. Bump only when the versions are equal and the local version is not already
+   higher than `origin/main`.
+
+The working tree may legitimately contain unpushed task commits ahead of
+`origin/main`. Being "based on the latest release" means the working tree's
+version still matches the latest released version; it does not mean `HEAD` must
+equal the release commit or `origin/main`.
+
+Examples:
+
+- `origin/main` is `0.10.2`, local files are `0.10.2`, and local has two unpushed
+  commits: bumping to `0.10.3` is allowed.
+- `origin/main` is `0.10.3` and local files are `0.10.2`: sync first; do not
+  bump.
+- `origin/main` is `0.10.2` and local files are already `0.10.3`: already
+  bumped; do not bump again.
+
+When bumping, choose the next patch version unless the user specifies another
+version. Add the relevant changelog entries under the new version, update all
+version references in `ActionHouse.toc` and `Core.lua`, rerun the required
+checks, import the updated addon into the active client, and commit the bump
+separately.
 
 Behavior changes need matching coverage. Put parsing, planning, state, and
 non-UI logic tests in `tests/run.lua`; put UI, keymap, prompt, and workflow
@@ -167,11 +190,12 @@ rather than introducing a parallel abstraction.
 - CI runs on pull requests and `main`. It never receives repository secrets.
 - Releases are cut only from annotated tags named `X.Y.Z` with no `v` prefix,
   reachable from `main`, with a matching `## X.Y.Z` section in `CHANGELOG.md`.
-- The tag is the version source of truth. Use `./release.sh X.Y.Z` for normal
-  releases; it updates release metadata in `CHANGELOG.md`, `ActionHouse.toc`,
-  and `Core.lua` as part of the release commit. Do not bump those files by hand
-  for a release; the workflow also stamps the tagged version into the build
-  workspace.
+- The tag is the version source of truth for a published release. A local
+  version bump is not a release. Use `./release.sh X.Y.Z` only when the user
+  explicitly requests a release; it updates release metadata in `CHANGELOG.md`,
+  `ActionHouse.toc`, and `Core.lua` as part of the release commit, then pushes
+  and tags it. Never use `./release.sh` merely to perform or undo a local
+  version bump, and never push, tag, or publish unless explicitly asked.
 - The release workflow verifies the commit, preflights and checks the package,
   then uses one packager run so CurseForge and the GitHub Release receive the
   same zip. The changelog section is used as release notes.
