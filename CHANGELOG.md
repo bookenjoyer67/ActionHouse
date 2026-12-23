@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.3
+
+- Allow Enter and Space to cancel owned auctions
+- Accept quantity prompts with Space
+
+
 ## 0.11.2
 
 - Remove legacy zoom keybindings
