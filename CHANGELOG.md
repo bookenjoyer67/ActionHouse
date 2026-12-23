@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.0
+
+- Pin sold Owned rows to the top
+- Cover equals key as plus adjustment
+- Adjust sell price input with plus and minus
+- Highlight selected sell price input
+- Show inline price input hint
+- Rework sell price inline input flow
+- Add gold silver copper sell price controls
+- Adjust all sell form rows with wheel and keyboard
+
+
 ## 0.10.6
 
 - Add WASD navigation aliases
