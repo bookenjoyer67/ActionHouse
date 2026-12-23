@@ -295,6 +295,13 @@ function Keymap:OnKey(token, raw, isRepeat)
                     ui:PrimaryAction("post", count)
                 end
                 return true
+            elseif state.tab == "owned" then
+                if state.demo then
+                    ui:DemoVisualAction("cancel")
+                else
+                    ui:PrimaryAction("cancel", count)
+                end
+                return true
             end
             message("Leave visual mode before buying or opening a row.")
             return true

@@ -1228,7 +1228,7 @@ function UI:SetTab(tab)
     local hints = {
         buy = "Buy: / search, Enter drill, b bid, B buyout, f favorite; right click opens or buys; visual B buys lots.",
         sell = "Sell: select a bag item, p or right click posts.",
-        owned = "Owned: v select, x or right click cancels (visual/Nx), r refresh.",
+        owned = "Owned: v select, x/Enter/Space or right click cancels (visual/Nx), r refresh.",
         bids = "Bids: Enter/b raise, B buyout, r refresh.",
         upgrades = "Upgrades: Enter searches Buy, r refreshes. Scan from /cu.",
     }
@@ -3696,7 +3696,7 @@ function UI:PrimaryAction(action, count)
     end
 
     if tab == "owned" then
-        if action == "cancel" then
+        if action == "cancel" or action == nil then
             if ns.Manage and ns.Manage.IsCancelJobActive and ns.Manage:IsCancelJobActive() then
                 self:SetMessage("A bulk cancel is already in progress.", true)
                 return
@@ -3723,7 +3723,7 @@ function UI:PrimaryAction(action, count)
             end
             self:ConfirmCancelOwned(row)
         else
-            self:SetMessage("Owned: x or right click cancels, r refreshes.", true)
+            self:SetMessage("Owned: x/Enter/Space or right click cancels, r refreshes.", true)
         end
         return
     end
