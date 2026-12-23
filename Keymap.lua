@@ -273,12 +273,6 @@ function Keymap:OnKey(token, raw, isRepeat)
     elseif token == "R" then
         ui:RefreshAll()
         return true
-    elseif token == "+" then
-        ui:AdjustTextScale(1)
-        return true
-    elseif token == "-" then
-        ui:AdjustTextScale(-1)
-        return true
     elseif token == "Backspace" then
         ui:Back()
         return true

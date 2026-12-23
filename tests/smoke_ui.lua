@@ -1036,42 +1036,25 @@ shiftDown = true
 keyDown(catcher, "=")
 shiftDown = false
 check(
-    "plus key enlarges text and saves setting",
-    ns.db.textScale == 105 and ns.UI.titleBar.title.__font.size == 22,
-    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
+    "legacy plus key no longer zooms",
+    ns.db.textScale == 100 and ns.UI.messageText == "Unknown key: +  (press ? for help)",
+    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.messageText)
 )
-check("text scale message", ns.UI.messageText == "Text size: 105%", ns.UI.messageText)
-check("text scaling leaves window size alone", ns.UI.frame:GetScale() == 1, ns.UI.frame:GetScale())
 keyDown(catcher, "-")
 check(
-    "minus key shrinks text",
-    ns.db.textScale == 100 and ns.UI.titleBar.title.__font.size == 21,
-    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
+    "legacy minus key no longer zooms",
+    ns.db.textScale == 100 and ns.UI.messageText == "Unknown key: -  (press ? for help)",
+    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.messageText)
 )
-ns.UI:SetTextScale(50)
-keyDown(catcher, "-")
-check("text scale clamps at minimum", ns.db.textScale == 50, ns.db.textScale)
-ns.UI:SetTextScale(200)
-keyDown(catcher, "+")
-check(
-    "text scale clamps at maximum with feedback",
-    ns.db.textScale == 200 and ns.UI.messageText == "Text size: 200%" and ns.UI.titleBar.title.__font.size == 42,
-    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.messageText) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
-)
-ns.UI:SetTextScale(196)
-keyDown(catcher, "+")
-check("off-step scale clamps up to maximum", ns.db.textScale == 200, ns.db.textScale)
-ns.UI:SetTextScale(52)
-keyDown(catcher, "-")
-check("off-step scale clamps down to minimum", ns.db.textScale == 50, ns.db.textScale)
 ns.UI:SetTextScale(100)
 ctrlDown = true
 keyDown(catcher, "=")
 check(
     "ctrl equals zooms in and saves setting",
-    ns.db.textScale == 105 and ns.UI.messageText == "Text size: 105%",
-    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.messageText)
+    ns.db.textScale == 105 and ns.UI.messageText == "Text size: 105%" and ns.UI.titleBar.title.__font.size == 22,
+    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.messageText) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
 )
+check("text scaling leaves window size alone", ns.UI.frame:GetScale() == 1, ns.UI.frame:GetScale())
 shiftDown = true
 keyDown(catcher, "=")
 shiftDown = false
@@ -1081,8 +1064,25 @@ check("ctrl minus zooms out", ns.db.textScale == 105, ns.db.textScale)
 shiftDown = true
 keyDown(catcher, "-")
 shiftDown = false
-ctrlDown = false
 check("ctrl shift minus zooms out", ns.db.textScale == 100, ns.db.textScale)
+ns.UI:SetTextScale(50)
+keyDown(catcher, "-")
+check("text scale clamps at minimum", ns.db.textScale == 50, ns.db.textScale)
+ns.UI:SetTextScale(200)
+keyDown(catcher, "=")
+check(
+    "text scale clamps at maximum with feedback",
+    ns.db.textScale == 200 and ns.UI.messageText == "Text size: 200%" and ns.UI.titleBar.title.__font.size == 42,
+    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.messageText) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
+)
+ns.UI:SetTextScale(196)
+keyDown(catcher, "=")
+check("off-step scale clamps up to maximum", ns.db.textScale == 200, ns.db.textScale)
+ns.UI:SetTextScale(52)
+keyDown(catcher, "-")
+check("off-step scale clamps down to minimum", ns.db.textScale == 50, ns.db.textScale)
+ctrlDown = false
+ns.UI:SetTextScale(100)
 ns.UI:ShowHelp()
 ctrlDown = true
 keyDown(catcher, "=")
