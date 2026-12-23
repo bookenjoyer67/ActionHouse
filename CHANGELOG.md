@@ -8,7 +8,7 @@
 
 ## 1.0.0
 
-- Show an Owned **MARKET** column from Auctionator's scanned low: undercut, review when a lower own listing is present, competitive, or best deals anywhere, with the compared price and scan age in row details.
+- Show an Owned **MARKET** column from Auctionator's scanned low: undercut, your undercut when the lower listing is one of yours, your low, or best deals anywhere, with the compared price and scan age in row details.
 - Remove F6 category sheet overlay
 - Add item autocomplete index and tree completion
 - Show live category tree hint during search
