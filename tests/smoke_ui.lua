@@ -2695,7 +2695,9 @@ check(
     "clicking unit price updates the form and marks it manual",
     ns.Sell:GetField(sellForm, "unitPrice").value == 1300
         and sellForm.priceTouched == true
-        and ns.UI.sellForm.fields[3].label:GetText():find("13s", 1, true) ~= nil
+        and ns.UI.sellForm.priceParts[3][1].label:GetText() == "0g"
+        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "13s"
+        and ns.UI.sellForm.priceParts[3][3].label:GetText() == "0c"
 )
 ns.Sell:SetField(sellForm, "unitPrice", 5)
 sellForm.priceTouched = false
@@ -2718,6 +2720,92 @@ ns.UI.sellForm:Key("h")
 check("h stops the price at zero", ns.Sell:GetField(sellForm, "unitPrice").value == 0)
 ns.UI.sellForm:Key("l")
 check("l raises a zero price by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 1)
+ns.Sell:SetField(sellForm, "unitPrice", 12345)
+sellForm.selected = 1
+ns.UI.sellForm:Render()
+check(
+    "sell form exposes gold silver copper price components",
+    #ns.UI.sellForm.priceParts[3] == 3
+        and ns.UI.sellForm.priceParts[3][1].label:GetText() == "1g"
+        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "23s"
+        and ns.UI.sellForm.priceParts[3][3].label:GetText() == "45c"
+        and ns.UI.sellForm.priceParts[3][1]:IsShown()
+        and not ns.UI.sellForm.priceParts[1][1]:IsShown()
+)
+ns.UI.sellForm.priceParts[3][2].__scripts.OnMouseDown(ns.UI.sellForm.priceParts[3][2], "LeftButton")
+check(
+    "clicking a price component focuses it and opens the prefilled editor",
+    sellForm.selected == 3
+        and ns.UI.sellForm.priceFocus == "silver"
+        and ns.UI:IsPromptOpen()
+        and ns.UI.prompt.edit:GetText() == "1g 23s 45c"
+)
+ns.UI.prompt:Close()
+
+sellForm.selected = 1
+ns.UI.sellForm.priceFocus = "copper"
+ns.UI.sellForm:Key("Tab")
+check("tab moves from quantity to duration", sellForm.selected == 2, sellForm.selected)
+ns.UI.sellForm:Key("Tab")
+check(
+    "tab enters the price row at gold",
+    sellForm.selected == 3 and ns.UI.sellForm.priceFocus == "gold",
+    tostring(sellForm.selected) .. "/" .. tostring(ns.UI.sellForm.priceFocus)
+)
+ns.UI.sellForm:Key("Tab")
+check("tab moves from gold to silver", ns.UI.sellForm.priceFocus == "silver", ns.UI.sellForm.priceFocus)
+ns.UI.sellForm:Key("Tab")
+check("tab moves from silver to copper", ns.UI.sellForm.priceFocus == "copper", ns.UI.sellForm.priceFocus)
+ns.UI.sellForm:Key("Tab")
+check("tab wraps to quantity", sellForm.selected == 1, sellForm.selected)
+ns.UI.sellForm:Key("S-Tab")
+check(
+    "shift-tab wraps back to copper",
+    sellForm.selected == 3 and ns.UI.sellForm.priceFocus == "copper",
+    tostring(sellForm.selected) .. "/" .. tostring(ns.UI.sellForm.priceFocus)
+)
+
+ns.Sell:SetField(sellForm, "unitPrice", 0)
+sellForm.selected = 3
+ns.UI.sellForm.priceFocus = "gold"
+ns.UI.sellForm:Render()
+ns.UI.sellForm:Key("l")
+check("l raises focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 10000)
+ns.UI.sellForm:Key("d")
+check("d raises focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 20000)
+ns.UI.sellForm:Key("h")
+check("h lowers focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 10000)
+ns.UI.sellForm:Key("a")
+check("a lowers focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 0)
+ns.UI.sellForm.priceFocus = "silver"
+ns.UI.sellForm:Key("l")
+check("l raises focused silver by 1s", ns.Sell:GetField(sellForm, "unitPrice").value == 100)
+ns.UI.sellForm.priceFocus = "copper"
+ns.UI.sellForm:Key("l")
+check("l raises focused copper by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 101)
+
+ns.Sell:SetField(sellForm, "unitPrice", 0)
+sellForm.selected = 1
+ns.UI.sellForm:Render()
+ns.UI.sellForm.priceParts[3][1].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][1], 1)
+check(
+    "wheel over gold raises by 1g without selecting it",
+    ns.Sell:GetField(sellForm, "unitPrice").value == 10000 and sellForm.selected == 1
+)
+ns.UI.sellForm.priceParts[3][2].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][2], 1)
+check("wheel over silver raises by 1s", ns.Sell:GetField(sellForm, "unitPrice").value == 10100)
+ns.UI.sellForm.priceParts[3][3].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][3], 1)
+check("wheel over copper raises by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 10101)
+ns.UI.sellForm.priceParts[3][3].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][3], -1)
+check("wheel down over copper lowers by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 10100)
+ns.Sell:SetField(sellForm, "unitPrice", 99)
+ns.UI.sellForm.priceParts[3][3].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][3], 1)
+check("copper wheel carries into silver", ns.Sell:GetField(sellForm, "unitPrice").value == 100)
+ns.UI.sellForm.priceParts[3][3].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][3], -1)
+check("copper wheel borrows from silver", ns.Sell:GetField(sellForm, "unitPrice").value == 99)
+ns.UI.sellForm.priceParts[3][1].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][1], -1)
+check("gold wheel stops at zero", ns.Sell:GetField(sellForm, "unitPrice").value == 0)
+
 ns.UI.sellForm:Render()
 do
     local fields = ns.UI.sellForm.fields
@@ -2730,6 +2818,9 @@ do
             and durationOptions[1].__mouseWheel == true
             and durationOptions[2].__mouseWheel == true
             and durationOptions[3].__mouseWheel == true
+            and ns.UI.sellForm.priceParts[3][1].__mouseWheel == true
+            and ns.UI.sellForm.priceParts[3][2].__mouseWheel == true
+            and ns.UI.sellForm.priceParts[3][3].__mouseWheel == true
     )
 
     ns.Sell:SetField(sellForm, "quantity", 5)
@@ -2822,6 +2913,9 @@ do
     fields[1].__scripts.OnMouseWheel(fields[1], 1)
     fields[2].__scripts.OnMouseWheel(fields[2], 1)
     fields[3].__scripts.OnMouseWheel(fields[3], 1)
+    ns.UI.sellForm.priceParts[3][1].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][1], 1)
+    ns.UI.sellForm.priceParts[3][2].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][2], 1)
+    ns.UI.sellForm.priceParts[3][3].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][3], 1)
     check(
         "wheel adjustments are ignored while posting",
         ns.Sell:GetField(sellForm, "quantity").value == 5
