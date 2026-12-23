@@ -432,6 +432,13 @@ function SellForm:New(parent)
     self.summary:SetJustifyH("LEFT")
     self.summary:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3])
 
+    self.priceHint = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.priceHint:SetJustifyH("LEFT")
+    self.priceHint:SetWordWrap(false)
+    self.priceHint:SetText("Type a value, then press Tab to go to the next box.")
+    self.priceHint:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
+    self.priceHint:Hide()
+
     self.progress = CreateFrame("Frame", nil, self.frame)
     self.progress:SetPoint("TOPLEFT", 22, PROGRESS_PANEL_TOP)
     self.progress:SetPoint("TOPRIGHT", -22, PROGRESS_PANEL_TOP)
@@ -572,6 +579,11 @@ function SellForm:Layout()
     self.summary:ClearAllPoints()
     self.summary:SetPoint("TOPLEFT", side, summaryY)
     self.summary:SetPoint("TOPRIGHT", -side, summaryY)
+
+    local fieldCount = self.form and self.form.fields and #self.form.fields or 3
+    self.priceHint:ClearAllPoints()
+    self.priceHint:SetPoint("TOPLEFT", side, -(fieldsTop + (fieldCount * fieldLineHeight) + S(6)))
+    self.priceHint:SetPoint("TOPRIGHT", -side, -(fieldsTop + (fieldCount * fieldLineHeight) + S(6)))
 
     self.progress:ClearAllPoints()
     self.progress:SetPoint("TOPLEFT", side, -S(216))
@@ -1039,6 +1051,12 @@ function SellForm:Render()
         else
             option:Hide()
         end
+    end
+
+    if self.input then
+        self.priceHint:Show()
+    else
+        self.priceHint:Hide()
     end
 
     local deposit = ns.Sell:GetDeposit(form)
