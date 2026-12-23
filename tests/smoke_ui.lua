@@ -9628,6 +9628,116 @@ function RunCategorySheetTests()
     CategorySheetKeyDown["F1"] = false
     ns.UI:OnUpdate(0)
     check("category sheet directory closes on release", not sheet:IsShown())
+
+    local savedDemo = ns.UI.state.demo
+    local savedLive = ns.UI.state.live
+    local savedTab = ns.UI.state.tab
+    ns.UI.state.demo = false
+    ns.UI.state.live = true
+    ns.UI.state.tab = "buy"
+    ns.Auction.category = nil
+    ns.UI:OpenSearch()
+    check(
+        "search hint opens with search prompt",
+        ns.UI:IsPromptOpen() and sheet.searchFrame:IsShown()
+    )
+    check(
+        "search hint starts at top categories",
+        sheet.searchPool[1]:GetText() == "Categories"
+            and sheet.searchPool[2]:GetText() == "@"
+            and sheet.searchPool[3]:GetText() == "Armor",
+        sheet.searchPool[3]:GetText()
+    )
+    local searchEdit = ns.UI.prompt.edit
+    local function setSearchHintText(text)
+        searchEdit:SetText(text)
+        searchEdit.__scripts.OnTextChanged(searchEdit, true)
+    end
+    setSearchHintText("@armor")
+    check(
+        "search hint shows armor children",
+        sheet.searchPool[1]:GetText() == "Armor"
+            and sheet.searchPool[2]:GetText() == "@armor"
+            and sheet.searchPool[3]:GetText() == "Mail",
+        sheet.searchPool[3]:GetText()
+    )
+    setSearchHintText("@armor/mail")
+    check(
+        "search hint expands down to mail slots",
+        sheet.searchPool[1]:GetText() == "Armor > Mail"
+            and sheet.searchPool[2]:GetText() == "@armor/mail",
+        sheet.searchPool[1]:GetText()
+    )
+    local mailChildrenText = {}
+    for index = 3, #sheet.searchPool do
+        local line = sheet.searchPool[index]
+        if line:IsShown() then
+            mailChildrenText[#mailChildrenText + 1] = line:GetText()
+        end
+    end
+    check(
+        "search hint lists mail slot names",
+        table.concat(mailChildrenText, " "):find("Feet", 1, true) ~= nil,
+        table.concat(mailChildrenText, " ")
+    )
+    setSearchHintText("@armor/mail/f")
+    check(
+        "search hint filters partial slot",
+        sheet.searchPool[2]:GetText() == "@armor/mail/f" and sheet.searchPool[3]:GetText() == "Feet",
+        sheet.searchPool[3]:GetText()
+    )
+    setSearchHintText("@armor/mail/b")
+    check(
+        "search hint filters partial boots alias",
+        sheet.searchPool[3]:GetText() == "Feet",
+        sheet.searchPool[3]:GetText()
+    )
+    setSearchHintText("@armor/mail/feet")
+    check(
+        "search hint shows selected leaf path",
+        sheet.searchPool[1]:GetText() == "Armor > Mail > Feet"
+            and sheet.searchPool[2]:GetText() == "@armor/mail/feet"
+            and sheet.searchPool[3]:GetText() == "(leaf category)",
+        sheet.searchPool[2]:GetText()
+    )
+    setSearchHintText("@armor/mail/feet boots")
+    local remainderShown = false
+    for _, line in ipairs(sheet.searchPool) do
+        if line:IsShown() and line:GetText():find('text: "boots"', 1, true) then
+            remainderShown = true
+            break
+        end
+    end
+    check("search hint shows trailing search text", remainderShown)
+    setSearchHintText("@armor/nope/x")
+    local errorShown = false
+    for _, line in ipairs(sheet.searchPool) do
+        if line:IsShown() and line:GetText():find("Unknown category 'nope'", 1, true) then
+            errorShown = true
+            break
+        end
+    end
+    check("search hint shows invalid path error", errorShown)
+    ns.UI.prompt:Close(false)
+    flushTimers()
+    check("search hint hides when prompt closes", not sheet.searchFrame:IsShown())
+
+    ns.Auction.category = ns.Categories.Resolve("@armor/mail")
+    ns.UI:OpenSearch()
+    check(
+        "search hint starts at active category",
+        sheet.searchFrame:IsShown()
+            and sheet.searchPool[1]:GetText() == "Armor > Mail"
+            and sheet.searchPool[2]:GetText() == "@armor/mail",
+        sheet.searchPool[1]:GetText()
+    )
+    ns.UI.prompt:Close(false)
+    flushTimers()
+    check("search hint hides after active category prompt", not sheet.searchFrame:IsShown())
+
+    ns.UI.state.demo = savedDemo
+    ns.UI.state.live = savedLive
+    ns.UI.state.tab = savedTab
     ns.Auction.category = savedAuctionCategory
     _G.AuctionCategories = savedCategories
     ns.UI:Hide()

@@ -51,7 +51,7 @@ local LINES = {
     "  buttons         click Confirm/Cancel or Sell Post/Close",
     "",
     "LIVE BUY",
-    "  /               server search; Enter submits",
+    "  /               server search; Enter submits (corner tree follows @ path)",
     "  @               category path from the Blizzard tree, then text",
     "  @armor/mail/feet boots   mail boots + text search",
     "  @armor/mail/boots        boots alias for the Feet slot",

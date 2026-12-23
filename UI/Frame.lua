@@ -422,6 +422,7 @@ function UI:CreateFrame()
         self:HideScanOverlay()
         if self.categorySheet then
             self.categorySheet.frame:Hide()
+            self.categorySheet:HideSearchHint()
         end
         self:SetUpdateDriver(false)
         self:ReleaseKeys()
@@ -745,6 +746,7 @@ function UI:PrepareScanLock()
     end
     if self.categorySheet then
         self.categorySheet:Hide()
+        self.categorySheet:HideSearchHint()
     end
     self.state.mode = "NORMAL"
     self.state:ClearTransient()
@@ -987,6 +989,9 @@ function UI:SetTextScale(percent)
     end
     if self.categorySheet and self.categorySheet:IsShown() then
         self.categorySheet:Layout()
+    end
+    if self.categorySheet and self.categorySheet.RefreshSearchHint then
+        self.categorySheet:RefreshSearchHint()
     end
     if self.themePicker and self.themePicker:IsShown() and self.themePicker.Render then
         self.themePicker:Render()
@@ -2495,12 +2500,28 @@ function UI:OpenSearch()
         self:ShowDefaultView()
     end
     if self:IsLive() then
-        self.prompt:Open("/", ns.Auction:GetQueryText(), "search", function(text)
+        local initialText = ns.Auction:GetQueryText()
+        local categorySheet = self.categorySheet
+        if categorySheet then
+            categorySheet:ShowSearchHint(initialText)
+        end
+        self.prompt:Open("/", initialText, "search", function(text)
             self:SubmitSearch(text)
         end, function(text)
             return self:SearchHistoryMatches(text)
-        end, true, true)
+        end, true, true, function(text)
+            if categorySheet then
+                categorySheet:UpdateSearchHint(text)
+            end
+        end, function()
+            if categorySheet then
+                categorySheet:HideSearchHint()
+            end
+        end)
         return
+    end
+    if self.categorySheet then
+        self.categorySheet:HideSearchHint()
     end
     self.prompt:Open("/", self.state.search, "search", function(text)
         self:SubmitSearch(text)
@@ -4012,6 +4033,7 @@ function UI:Hide()
     end
     if self.categorySheet then
         self.categorySheet:Hide()
+        self.categorySheet:HideSearchHint()
     end
     if self.themePicker then
         self.themePicker:Hide()

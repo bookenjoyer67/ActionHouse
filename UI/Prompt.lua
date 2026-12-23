@@ -218,6 +218,9 @@ function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, sele
     self.suggest = suggest and true or false
     self.onChange = onChange
     self.onClosed = onClosed
+    if ns.UI and ns.UI.categorySheet and not onChange then
+        ns.UI.categorySheet:HideSearchHint()
+    end
     self.suggestStack = {}
     self.historyIndex = nil
     self:ResetCompletion()
