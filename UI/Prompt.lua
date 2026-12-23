@@ -117,7 +117,9 @@ function Prompt:New(parent)
         end
     end)
     self.edit:SetScript("OnKeyDown", function(_, key)
-        if key == "UP" then
+        if key == "SPACE" and self.historyKey == "qty" then
+            self:Submit()
+        elseif key == "UP" then
             self:History(-1)
         elseif key == "DOWN" then
             self:History(1)

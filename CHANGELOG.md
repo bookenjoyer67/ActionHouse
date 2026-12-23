@@ -38,6 +38,7 @@
 
 ## Unreleased
 
+- Accept quantity prompts with `Space` as well as `Enter`.
 - Replace the legacy `+`/`-` zoom bindings with `Ctrl-=` / `Ctrl--` (including shifted variants) and expand text zoom from 80–130% to 50–200%. Sell form price adjustment still uses `+`/`-`. Panels and the Sell form now fit smaller windows at high zoom, with the Sell form scrolling to keep the selected field visible.
 - Pin sold auctions to the top of the Owned tab regardless of the active sort field or direction, while preserving the chosen sort and stable ordering within the sold and non-sold rows.
 - Rework Sell form price entry around direct gold, silver, and copper numeric inputs labelled with the in-game coin icons instead of `g`/`s`/`c` suffixes; zero amounts are left blank. Input starts at the hovered value (or the row's first non-zero value); typing replaces it, `Tab` saves and moves Gold → Silver → Copper → Gold, `Enter` saves and exits, and `Esc` discards. Outside input, `h`/`l` and `A`/`D` step the selected duration or move between price values, `+`/`-` adjust the selected value by 1g/1s/1c, and the mouse wheel adjusts the hovered value or quantity/duration row. While editing, the active value is highlighted as selected (matching Buy quantity) so the next digit overwrites it, `+`/`-` still adjust the pending value by one unit, and a hint below the fields says to type a value and press Tab for the next box.
