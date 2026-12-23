@@ -805,9 +805,8 @@ end
 
 local MARKET_LABEL = {
     undercut = "undercut",
-    ownlow = "your undercut",
-    low = "your low",
-    below = "best deals anywhere",
+    competitive = "competitive",
+    best = "best deals anywhere",
 }
 
 local function ownedMarketPrice(row)
@@ -848,21 +847,15 @@ local function marketDetailText(status, ownPrice, ageText)
             low,
             ageText
         )
-    elseif status.code == "ownlow" then
+    elseif status.code == "competitive" then
         return string.format(
-            "your undercut: Auctionator low %s is another of your listings, %s; Auctionator cannot show whether another seller also matches that price",
-            low,
-            ageText
-        )
-    elseif status.code == "low" then
-        return string.format(
-            "your low: matches Auctionator low %s, %s; Auctionator cannot show whether another seller also matches this price",
+            "competitive: lower Auctionator low %s is another of your listings, %s",
             low,
             ageText
         )
     end
     return string.format(
-        "best deals anywhere: below Auctionator low %s, %s; the scan may predate your listing",
+        "best deals anywhere: your price matches or beats Auctionator low %s, %s",
         low,
         ageText
     )
