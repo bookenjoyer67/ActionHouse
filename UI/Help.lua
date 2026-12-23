@@ -56,7 +56,7 @@ local LINES = {
     "  @armor/mail/feet boots   mail boots + text search",
     "  @armor/mail/boots        boots alias for the Feet slot",
     "  @clear          clear the category and keep the text search",
-    "  hold F6         full Blizzard category tree (rebind in Key Bindings)",
+    "  hold F6         folded Blizzard tree: Up/Down, Left/Right, Enter, PgUp/PgDn",
     "  F :filters      edit level range, Uncollected, Usable, rarity filters",
     "                  a applies staged changes, c clears, Esc cancels",
     '  "Name"          exact item name search (native exact-match filter)',

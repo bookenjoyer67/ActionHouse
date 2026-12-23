@@ -755,6 +755,59 @@ function Categories.Tree()
     return buildBlizzardTree() or buildApiTree() or buildLegacyTree()
 end
 
+function Categories.FindPath(category)
+    if type(category) ~= "table" then
+        return nil
+    end
+    if type(category.path) == "string" and category.path ~= "" then
+        return category.path
+    end
+    local classID = category.classID
+    local subClassID = category.subClassID
+    local inventoryType = category.inventoryType
+    if type(classID) ~= "number" then
+        return nil
+    end
+    local bestPath
+    local bestDepth
+    local function visit(nodes, depth)
+        for _, node in ipairs(nodes or {}) do
+            local match = false
+            if subClassID == nil then
+                if depth == 0 then
+                    for _, filter in ipairs(node.filters or {}) do
+                        if filter.classID == classID then
+                            match = true
+                            break
+                        end
+                    end
+                end
+            else
+                for _, filter in ipairs(node.filters or {}) do
+                    if filter.classID == classID and filter.subClassID == subClassID then
+                        if inventoryType == nil then
+                            if filter.inventoryType == nil then
+                                match = true
+                                break
+                            end
+                        elseif filter.inventoryType == inventoryType then
+                            match = true
+                            break
+                        end
+                    end
+                end
+            end
+            if match and (bestDepth == nil or depth > bestDepth) then
+                bestPath = node.path
+                bestDepth = depth
+            end
+            visit(node.children, depth + 1)
+        end
+    end
+    visit(Categories.Tree(), 0)
+    return bestPath
+end
+
 function Categories.GuideLines()
     return {
         "Syntax: @path from the Blizzard category tree, then optional text",
