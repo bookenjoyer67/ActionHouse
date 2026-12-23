@@ -421,7 +421,6 @@ function UI:CreateFrame()
         end
         self:HideScanOverlay()
         if self.categorySheet then
-            self.categorySheet.frame:Hide()
             self.categorySheet:HideSearchHint()
         end
         self:SetUpdateDriver(false)
@@ -745,7 +744,6 @@ function UI:PrepareScanLock()
         self.help:Hide()
     end
     if self.categorySheet then
-        self.categorySheet:Hide()
         self.categorySheet:HideSearchHint()
     end
     self.state.mode = "NORMAL"
@@ -923,10 +921,6 @@ function UI:CreateKeyCatcher()
         if self.__heldKeys then
             self.__heldKeys[key] = nil
         end
-        if ns.UI and ns.UI.HandleCategorySheetKeyUp then
-            local token = ns.Keys and ns.Keys.FromEvent and ns.Keys.FromEvent(key) or key
-            ns.UI:HandleCategorySheetKeyUp(token)
-        end
     end)
     catcher:SetScript("OnChar", function(self)
         self:SetText("")
@@ -986,9 +980,6 @@ function UI:SetTextScale(percent)
     end
     if self.help and self.help:IsShown() and self.help.Render then
         self.help:Render()
-    end
-    if self.categorySheet and self.categorySheet:IsShown() then
-        self.categorySheet:Layout()
     end
     if self.categorySheet and self.categorySheet.RefreshSearchHint then
         self.categorySheet:RefreshSearchHint()
@@ -2255,9 +2246,6 @@ function UI:IsUpdateDriverNeeded()
     if self.scanOverlay and self.scanOverlay:IsShown() then
         return true
     end
-    if self.categorySheet and self.categorySheet:IsShown() then
-        return true
-    end
     if not self.state or self.state.demo then
         return false
     end
@@ -2319,11 +2307,6 @@ function UI:RefreshUpgradesIfChanged()
 end
 
 function UI:OnUpdate(elapsed)
-    if self.categorySheet and self.categorySheet:IsShown() then
-        if not self.categorySheet:IsTriggerHeld() and not self.categorySheet:HasDirectKey() then
-            self:HideCategorySheet()
-        end
-    end
     if self.themeGag then
         self:UpdateThemeGag(elapsed)
     end
@@ -2801,61 +2784,6 @@ function UI:ShowHelp()
         self:ShowDefaultView()
     end
     self.help:Show()
-end
-
-function UI:HandleCategorySheetKeyDown(token)
-    if not self.categorySheet then
-        return false
-    end
-    return self.categorySheet:HandleKeyDown(token)
-end
-
-function UI:HandleCategorySheetRawKeyDown(rawKey)
-    local token = ns.Keys and ns.Keys.FromEvent and ns.Keys.FromEvent(rawKey) or rawKey
-    return self:HandleCategorySheetKeyDown(token)
-end
-
-function UI:HandleCategorySheetKeyUp(token)
-    if not self.categorySheet then
-        return false
-    end
-    return self.categorySheet:HandleKeyUp(token)
-end
-
-function UI:HandleCategorySheetScroll(token)
-    if not self.categorySheet then
-        return false
-    end
-    return self.categorySheet:HandleScrollToken(token)
-end
-
-function UI:HandleCategorySheetRawScroll(rawKey)
-    local token = ns.Keys and ns.Keys.FromEvent and ns.Keys.FromEvent(rawKey) or rawKey
-    if token == "Left" or token == "Right" or token == "Enter" then
-        return false
-    end
-    return self:HandleCategorySheetScroll(token)
-end
-
-function UI:ShowCategorySheetHold()
-    if not self.frame or not self.frame:IsShown() then
-        return false
-    end
-    if not self.categorySheet then
-        return false
-    end
-    local shown = self.categorySheet:ShowHeld()
-    if shown then
-        self:RefreshUpdateDriver()
-    end
-    return shown
-end
-
-function UI:HideCategorySheet()
-    if self.categorySheet and self.categorySheet:IsShown() then
-        self.categorySheet:Hide()
-        self:RefreshUpdateDriver()
-    end
 end
 
 function UI:OpenBoard(kind, opts)
@@ -4046,7 +3974,6 @@ function UI:Hide()
         self.help:Hide()
     end
     if self.categorySheet then
-        self.categorySheet:Hide()
         self.categorySheet:HideSearchHint()
     end
     if self.themePicker then

@@ -381,12 +381,3 @@ function ActionHouse_Help()
     end
     ns.UI:ShowHelp()
 end
-
-function ActionHouse_CategorySheet()
-    if not ns.db or ns.disabled then
-        return
-    end
-    if ns.UI and ns.UI.ShowCategorySheetHold then
-        ns.UI:ShowCategorySheetHold()
-    end
-end

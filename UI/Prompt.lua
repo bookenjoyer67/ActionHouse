@@ -117,24 +117,12 @@ function Prompt:New(parent)
         end
     end)
     self.edit:SetScript("OnKeyDown", function(_, key)
-        if ns.UI and ns.UI.HandleCategorySheetRawKeyDown and ns.UI:HandleCategorySheetRawKeyDown(key) then
-            return
-        end
-        if ns.UI and ns.UI.HandleCategorySheetRawScroll and ns.UI:HandleCategorySheetRawScroll(key) then
-            return
-        end
         if key == "SPACE" and self.historyKey == "qty" then
             self:Submit()
         elseif key == "UP" then
             self:History(-1)
         elseif key == "DOWN" then
             self:History(1)
-        end
-    end)
-    self.edit:SetScript("OnKeyUp", function(_, key)
-        if ns.UI and ns.UI.HandleCategorySheetKeyUp then
-            local token = ns.Keys and ns.Keys.FromEvent and ns.Keys.FromEvent(key) or key
-            ns.UI:HandleCategorySheetKeyUp(token)
         end
     end)
     self.edit:SetScript("OnEditFocusGained", function()
