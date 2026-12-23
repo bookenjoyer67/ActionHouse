@@ -2782,6 +2782,10 @@ check(
     "escape discards plus/minus input adjustments",
     ns.Sell:GetField(sellForm, "unitPrice").value == 12345
 )
+ns.UI.sellForm:BeginInput(3, "silver")
+ns.UI.sellForm:Key("=")
+check("equals adjusts selected input like plus", ns.UI.sellForm.input.text == "24")
+ns.UI.sellForm:Key("Esc")
 ns.Sell:SetField(sellForm, "unitPrice", 9999)
 ns.UI.sellForm:BeginInput(3, "silver")
 ns.UI.sellForm:Key("+")
