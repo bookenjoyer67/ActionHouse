@@ -1583,6 +1583,20 @@ do
     )
 end
 
+do
+    local file = assert(io.open("Bindings.xml", "r"))
+    local xml = file:read("*a")
+    file:close()
+    check(
+        "category sheet binding has default key",
+        xml:find('name="ACTIONHOUSE_CATEGORY_SHEET".-defaultKey="F6"') ~= nil
+    )
+    check(
+        "category sheet binding calls handler",
+        xml:find('ACTIONHOUSE_CATEGORY_SHEET.-ActionHouse_CategorySheet()') ~= nil
+    )
+end
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
     os.exit(1)

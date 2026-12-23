@@ -49,7 +49,7 @@
 
 ## Unreleased
 
-- Add a hold-to-view **Category Search Cheat Sheet (hold)** key binding under Key Bindings → ActionHouse; while held it overlays the full `@class`/`@class/subclass` tree and the `@armor/mail boots` example, and it hides on release.
+- Add a hold-to-view **Category Search Cheat Sheet (hold)** key binding, default `F6` and rebindable under Key Bindings → ActionHouse; while held it overlays the full `@class`/`@class/subclass` tree and the `@armor/mail boots` example, and it hides on release.
 - Add `Ctrl` + mouse wheel zoom across the main list and panels without scrolling or adjusting values.
 - Allow `Enter` and `Space` to cancel selected owned auctions, including visual selections, through the same Blizzard confirmation flow as `x`.
 - Accept quantity prompts with `Space` as well as `Enter`.
