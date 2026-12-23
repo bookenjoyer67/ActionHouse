@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1
+
+- Allow duration adjustment with h/l and a/d
+- Use coin icons for sell price inputs
+
+
 ## 0.11.0
 
 - Pin sold Owned rows to the top
