@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+
+- Run subtle Auctionator scan when Owned opens
+- Simplify owned market status rules
+- Distinguish own listings in owned market status
+
+
 ## 1.0.1
 
 - Rename owned market statuses
