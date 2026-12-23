@@ -2796,6 +2796,9 @@ end
 
 function UI:HandleCategorySheetRawScroll(rawKey)
     local token = ns.Keys and ns.Keys.FromEvent and ns.Keys.FromEvent(rawKey) or rawKey
+    if token == "Left" or token == "Right" or token == "Enter" then
+        return false
+    end
     return self:HandleCategorySheetScroll(token)
 end
 
