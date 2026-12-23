@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0
+
+- Remove F6 category sheet overlay
+- Add item autocomplete index and tree completion
+- Show live category tree hint during search
+- Fold category tree and preview selected syntax
+- Import full Blizzard category tree
+- Handle category sheet binding while editing
+- Default category sheet binding to F6
+- Add hold-to-view category search cheat sheet
+
+
 ## 0.11.4
 
 - Add Ctrl wheel zoom
