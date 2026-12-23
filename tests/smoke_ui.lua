@@ -2695,17 +2695,28 @@ check(
         and ns.UI.sellForm.input ~= nil
         and ns.UI.sellForm.input.part == "silver"
         and ns.UI.sellForm.input.text == "13"
-        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "13_"
+        and ns.UI.sellForm.input.replace == true
+        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "13"
+        and ns.UI.sellForm.priceParts[3][2].selection:IsShown()
+        and ns.UI.sellForm.priceParts[3][2].selection:GetWidth() > 0
         and ns.UI.sellForm.priceHint:IsShown()
         and ns.UI.sellForm.priceHint:GetText() == "Type a value, then press Tab to go to the next box."
 )
 ns.UI.sellForm:Key("4")
+check(
+    "first digit overwrites the selected value",
+    ns.UI.sellForm.input.text == "4"
+        and ns.UI.sellForm.input.replace == false
+        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "4_"
+        and not ns.UI.sellForm.priceParts[3][2].selection:IsShown()
+)
 ns.UI.sellForm:Key("5")
 ns.UI.sellForm:Key("6")
 check(
     "typing replaces and limits silver to two digits",
     ns.UI.sellForm.input.text == "45"
         and ns.UI.sellForm.priceParts[3][2].label:GetText() == "45_"
+        and not ns.UI.sellForm.priceParts[3][2].selection:IsShown()
 )
 ns.UI.sellForm:Key("Tab")
 check(
@@ -2714,6 +2725,10 @@ check(
         and ns.UI.sellForm.input ~= nil
         and ns.UI.sellForm.input.part == "copper"
         and ns.UI.sellForm.input.text == "0"
+        and ns.UI.sellForm.input.replace == true
+        and ns.UI.sellForm.priceParts[3][3].label:GetText() == "0"
+        and ns.UI.sellForm.priceParts[3][3].selection:IsShown()
+        and not ns.UI.sellForm.priceParts[3][2].selection:IsShown()
 )
 ns.UI.sellForm:Key("7")
 ns.UI.sellForm:Key("Tab")
@@ -2733,6 +2748,7 @@ check(
         and ns.UI.sellForm.priceParts[3][1].label:GetText() == "2g"
         and ns.UI.sellForm.priceParts[3][2].label:GetText() == "45s"
         and ns.UI.sellForm.priceParts[3][3].label:GetText() == "7c"
+        and not ns.UI.sellForm.priceParts[3][1].selection:IsShown()
         and not ns.UI.sellForm.priceHint:IsShown()
 )
 

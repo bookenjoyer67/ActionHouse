@@ -93,6 +93,7 @@ function SellForm:StylePricePart(part, rowIndex)
     local selected = form and form.selected == rowIndex
     local focused = selected and self.priceFocus == part.key
     local editing = self.input and self.input.row == rowIndex and self.input.part == part.key
+    local selectedText = editing and self.input.replace
     local color
     local alpha
     if posting then
@@ -100,7 +101,7 @@ function SellForm:StylePricePart(part, rowIndex)
         alpha = 0.08
     elseif editing then
         color = COLORS.gold
-        alpha = 0.36
+        alpha = selectedText and 0.18 or 0.36
     elseif focused then
         color = COLORS.gold
         alpha = part.hover and 0.36 or 0.26
@@ -112,7 +113,19 @@ function SellForm:StylePricePart(part, rowIndex)
         alpha = selected and 0.12 or 0.06
     end
     part.bg:SetColorTexture(color[1], color[2], color[3], alpha)
-    part.label:SetTextColor(color[1], color[2], color[3])
+    if selectedText then
+        local width = part.label.GetStringWidth and part.label:GetStringWidth() or (#part.label:GetText() * 6)
+        local height = math.max(10, (part:GetHeight() or 18) - 4)
+        part.selection:ClearAllPoints()
+        part.selection:SetPoint("CENTER", part, "CENTER", 0, 0)
+        part.selection:SetSize(math.min(math.max(8, (part:GetWidth() or 58) - 4), width + 4), height)
+        part.selection:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.78)
+        part.selection:Show()
+        part.label:SetTextColor(COLORS.bg[1], COLORS.bg[2], COLORS.bg[3])
+    else
+        part.selection:Hide()
+        part.label:SetTextColor(color[1], color[2], color[3])
+    end
 end
 
 function SellForm:StyleDurationOption(option)
@@ -310,6 +323,8 @@ function SellForm:New(parent)
             end
             part.bg = part:CreateTexture(nil, "BACKGROUND")
             part.bg:SetAllPoints()
+            part.selection = part:CreateTexture(nil, "BORDER")
+            part.selection:Hide()
             part.label = ns.Fonts:Create(part, "ARTWORK", "ChatFontNormal")
             part.label:SetAllPoints()
             part.label:SetJustifyH("CENTER")
@@ -1008,7 +1023,11 @@ function SellForm:Render()
                 local values = moneyParts(field.value)
                 for _, part in ipairs(self.priceParts[index] or {}) do
                     if self.input and self.input.row == index and self.input.part == part.key then
-                        part.label:SetText(self.input.text ~= "" and (self.input.text .. "_") or "_")
+                        if self.input.replace then
+                            part.label:SetText(self.input.text ~= "" and self.input.text or "0")
+                        else
+                            part.label:SetText(self.input.text ~= "" and (self.input.text .. "_") or "_")
+                        end
                     else
                         part.label:SetText(tostring(values[part.key] or 0) .. part.unit)
                     end
