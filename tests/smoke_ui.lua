@@ -1993,6 +1993,42 @@ check(
 )
 check("category armor query label", ns.Auction:GetQueryLabel() == "@armor/plate /copper", ns.Auction:GetQueryLabel())
 
+CategoryTestSavedAuctionCategories = rawget(_G, "AuctionCategories")
+_G.AuctionCategories = {
+    {
+        name = "Armor",
+        filters = { { classID = 4, subClassID = 3 } },
+        subCategories = {
+            {
+                name = "Mail",
+                filters = { { classID = 4, subClassID = 3 } },
+                subCategories = {
+                    { name = "Feet", filters = { { classID = 4, subClassID = 3, inventoryType = 7 } } },
+                },
+            },
+        },
+    },
+}
+calls.browse = nil
+ns.UI:SetSearch("@armor/mail/feet")
+check(
+    "blizzard category path sends imported filter",
+    calls.browse ~= nil
+        and calls.browse.searchString == "copper"
+        and calls.browse.itemClassFilters ~= nil
+        and #calls.browse.itemClassFilters == 1
+        and calls.browse.itemClassFilters[1].classID == 4
+        and calls.browse.itemClassFilters[1].subClassID == 3
+        and calls.browse.itemClassFilters[1].inventoryType == 7,
+    calls.browse and calls.browse.itemClassFilters and calls.browse.itemClassFilters[1]
+)
+check(
+    "blizzard category path query label",
+    ns.Auction:GetQueryLabel() == "@armor/mail/feet /copper",
+    ns.Auction:GetQueryLabel()
+)
+_G.AuctionCategories = CategoryTestSavedAuctionCategories
+
 calls.browse = nil
 ns.UI:SetSearch("@clear")
 check(
@@ -9335,20 +9371,22 @@ function RunCategorySheetTests()
     )
     check(
         "category sheet shows mail boots guide",
-        ns.UI.categorySheet.guideLines[2]:GetText() == '@armor/mail boots    mail armor matching "boots"',
+        ns.UI.categorySheet.guideLines[2]:GetText()
+            == '@armor/mail/feet boots    mail boots matching "boots"',
         ns.UI.categorySheet.guideLines[2]:GetText()
     )
     local poolText = {}
-    for _, line in ipairs(ns.UI.categorySheet.pool) do
-        poolText[#poolText + 1] = line:GetText()
+    for _, entry in ipairs(ns.UI.categorySheet.treeLines) do
+        poolText[#poolText + 1] = entry.text
     end
     local categoryText = table.concat(poolText, "\n")
     check("category sheet lists armor class", categoryText:find("@armor", 1, true) ~= nil)
     check("category sheet lists mail subclass", categoryText:find("mail", 1, true) ~= nil)
     check("category sheet lists weapon class", categoryText:find("@weapon", 1, true) ~= nil)
     check(
-        "category sheet lists no-subclass marker",
-        categoryText:find("(no subclasses)", 1, true) ~= nil
+        "category sheet indents mail subclass",
+        categoryText:find("  mail  @armor/mail", 1, true) ~= nil,
+        categoryText
     )
 
     ns.UI:OnUpdate(0)
@@ -9469,6 +9507,82 @@ function RunCategorySheetTests()
     CategorySheetKeyDown["F1"] = false
     ns.UI:OnUpdate(0)
     check("category sheet closes after scale test", not ns.UI.categorySheet:IsShown())
+
+    local savedCategories = rawget(_G, "AuctionCategories")
+    local mailChildren = {
+        { name = "Feet", filters = { { classID = 4, subClassID = 3, inventoryType = 7 } } },
+    }
+    for index = 1, 40 do
+        mailChildren[#mailChildren + 1] = {
+            name = string.format("Slot %02d", index),
+            filters = { { classID = 4, subClassID = 3, inventoryType = 100 + index } },
+        }
+    end
+    _G.AuctionCategories = {
+        {
+            name = "Armor",
+            filters = { { classID = 4 } },
+            subCategories = {
+                {
+                    name = "Mail",
+                    filters = { { classID = 4, subClassID = 3 } },
+                    subCategories = mailChildren,
+                },
+            },
+        },
+    }
+    CategorySheetBindingKeys = { "F1" }
+    CategorySheetKeyDown["F1"] = true
+    ActionHouse_CategorySheet()
+    local sheet = ns.UI.categorySheet
+    check(
+        "category sheet imports complete blizzard directory",
+        sheet:IsShown() and #sheet.treeLines >= 42,
+        tostring(#sheet.treeLines)
+    )
+    local directoryText = {}
+    for _, entry in ipairs(sheet.treeLines) do
+        directoryText[#directoryText + 1] = entry.text
+    end
+    local directory = table.concat(directoryText, "\n")
+    check(
+        "category sheet renders nested armor mail feet",
+        directory:find("Armor  @armor", 1, true) ~= nil
+            and directory:find("  Mail  @armor/mail", 1, true) ~= nil
+            and directory:find("    Feet  @armor/mail/feet", 1, true) ~= nil,
+        directory
+    )
+    check(
+        "category sheet tree exceeds visible rows",
+        #sheet.treeLines > sheet.visibleRows,
+        tostring(#sheet.treeLines) .. "/" .. tostring(sheet.visibleRows)
+    )
+    local scrollBefore = sheet.scroll
+    keyDown(catcher, "PAGEDOWN")
+    check("category sheet pagedown scrolls", sheet.scroll > scrollBefore, tostring(sheet.scroll))
+    local pageScroll = sheet.scroll
+    keyDown(catcher, "UP")
+    check("category sheet up scrolls", sheet.scroll < pageScroll, tostring(sheet.scroll))
+    local wheelScroll = sheet.scroll
+    sheet.frame.__scripts.OnMouseWheel(sheet.frame, -1)
+    check("category sheet wheel scrolls", sheet.scroll > wheelScroll, tostring(sheet.scroll))
+    keyDown(catcher, "HOME")
+    check("category sheet home scrolls to top", sheet.scroll == 0, tostring(sheet.scroll))
+    ns.UI:OpenSearch()
+    local promptEdit2 = ns.UI.prompt.edit
+    local promptScroll = sheet.scroll
+    promptEdit2.__scripts.OnKeyDown(promptEdit2, "PAGEDOWN")
+    check(
+        "category sheet prompt pagedown scrolls",
+        sheet.scroll > promptScroll and ns.UI:IsPromptOpen(),
+        tostring(sheet.scroll)
+    )
+    ns.UI.prompt:Close(false)
+    flushTimers()
+    CategorySheetKeyDown["F1"] = false
+    ns.UI:OnUpdate(0)
+    check("category sheet directory closes on release", not sheet:IsShown())
+    _G.AuctionCategories = savedCategories
     ns.UI:Hide()
 end
 

@@ -2787,6 +2787,18 @@ function UI:HandleCategorySheetKeyUp(token)
     return self.categorySheet:HandleKeyUp(token)
 end
 
+function UI:HandleCategorySheetScroll(token)
+    if not self.categorySheet then
+        return false
+    end
+    return self.categorySheet:HandleScrollToken(token)
+end
+
+function UI:HandleCategorySheetRawScroll(rawKey)
+    local token = ns.Keys and ns.Keys.FromEvent and ns.Keys.FromEvent(rawKey) or rawKey
+    return self:HandleCategorySheetScroll(token)
+end
+
 function UI:ShowCategorySheetHold()
     if not self.frame or not self.frame:IsShown() then
         return false

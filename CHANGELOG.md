@@ -49,7 +49,7 @@
 
 ## Unreleased
 
-- Add a hold-to-view **Category Search Cheat Sheet (hold)** key binding, default `F6` and rebindable under Key Bindings → ActionHouse; while held it overlays the full `@class`/`@class/subclass` tree and the `@armor/mail boots` example, and it hides on release. It works from the normal key catcher and while typing in the `/` or `:` prompt, even if the client cached the binding as unbound.
+- Add a hold-to-view **Category Search Cheat Sheet (hold)** key binding, default `F6` and rebindable under Key Bindings → ActionHouse; while held it overlays Blizzard's complete auction category directory tree (imported from `AuctionCategories`), including nested inventory slots such as Armor → Mail → Feet, and hides on release. Scroll it with the mouse wheel or `Up`/`Down`/`PageUp`/`PageDown`. Category search now accepts full Blizzard tree paths with inventory filters (`@armor/mail/feet boots`, alias `@armor/mail/boots`) while preserving legacy aliases. It works from the normal key catcher and while typing in the `/` or `:` prompt, even if the client cached the binding as unbound.
 - Add `Ctrl` + mouse wheel zoom across the main list and panels without scrolling or adjusting values.
 - Allow `Enter` and `Space` to cancel selected owned auctions, including visual selections, through the same Blizzard confirmation flow as `x`.
 - Accept quantity prompts with `Space` as well as `Enter`.
