@@ -9408,6 +9408,55 @@ function RunCategorySheetTests()
 
     ns.UI:ShowDemo("buy")
     flushTimers()
+    CategorySheetBindingKeys = {}
+    CategorySheetKeyDown = {}
+    ns.UI.messageText = ""
+    keyDown(catcher, "F6")
+    check("category sheet catcher default opens", ns.UI.categorySheet:IsShown())
+    check(
+        "category sheet catcher default consumes key",
+        not tostring(ns.UI.messageText):find("Unknown key: F6", 1, true),
+        ns.UI.messageText
+    )
+    catcher.__scripts.OnKeyUp(catcher, "F6")
+    check("category sheet catcher release hides", not ns.UI.categorySheet:IsShown())
+
+    ns.UI:OpenSearch()
+    local promptEdit = ns.UI.prompt.edit
+    local promptTextBefore = promptEdit:GetText()
+    promptEdit.__scripts.OnKeyDown(promptEdit, "F6")
+    check("category sheet prompt default opens", ns.UI.categorySheet:IsShown() and ns.UI:IsPromptOpen())
+    check(
+        "category sheet prompt binding leaves text unchanged",
+        promptEdit:GetText() == promptTextBefore,
+        promptEdit:GetText()
+    )
+    promptEdit.__scripts.OnKeyUp(promptEdit, "F6")
+    check("category sheet prompt release hides", not ns.UI.categorySheet:IsShown())
+    check("category sheet prompt stays open after release", ns.UI:IsPromptOpen())
+    ns.UI.prompt:Close(false)
+    flushTimers()
+
+    CategorySheetKeyDown["F6"] = true
+    keyDown(catcher, "F6")
+    check("category sheet direct hold opens", ns.UI.categorySheet:IsShown())
+    ns.UI:OnUpdate(0)
+    check("category sheet direct hold survives update", ns.UI.categorySheet:IsShown())
+    CategorySheetKeyDown["F6"] = false
+    catcher.__scripts.OnKeyUp(catcher, "F6")
+    check("category sheet direct hold release hides", not ns.UI.categorySheet:IsShown())
+
+    CategorySheetBindingKeys = { "CTRL-L" }
+    ctrlDown = true
+    keyDown(catcher, "L")
+    check("category sheet custom chord opens", ns.UI.categorySheet:IsShown())
+    ctrlDown = false
+    catcher.__scripts.OnKeyUp(catcher, "L")
+    check("category sheet custom chord release hides", not ns.UI.categorySheet:IsShown())
+
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    CategorySheetBindingKeys = { "F1" }
     ns.UI:SetTextScale(200)
     CategorySheetKeyDown["F1"] = true
     ActionHouse_CategorySheet()

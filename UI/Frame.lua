@@ -921,6 +921,10 @@ function UI:CreateKeyCatcher()
         if self.__heldKeys then
             self.__heldKeys[key] = nil
         end
+        if ns.UI and ns.UI.HandleCategorySheetKeyUp then
+            local token = ns.Keys and ns.Keys.FromEvent and ns.Keys.FromEvent(key) or key
+            ns.UI:HandleCategorySheetKeyUp(token)
+        end
     end)
     catcher:SetScript("OnChar", function(self)
         self:SetText("")
@@ -2308,7 +2312,7 @@ end
 
 function UI:OnUpdate(elapsed)
     if self.categorySheet and self.categorySheet:IsShown() then
-        if not self.categorySheet:IsTriggerHeld() then
+        if not self.categorySheet:IsTriggerHeld() and not self.categorySheet:HasDirectKey() then
             self:HideCategorySheet()
         end
     end
@@ -2762,6 +2766,25 @@ function UI:ShowHelp()
         self:ShowDefaultView()
     end
     self.help:Show()
+end
+
+function UI:HandleCategorySheetKeyDown(token)
+    if not self.categorySheet then
+        return false
+    end
+    return self.categorySheet:HandleKeyDown(token)
+end
+
+function UI:HandleCategorySheetRawKeyDown(rawKey)
+    local token = ns.Keys and ns.Keys.FromEvent and ns.Keys.FromEvent(rawKey) or rawKey
+    return self:HandleCategorySheetKeyDown(token)
+end
+
+function UI:HandleCategorySheetKeyUp(token)
+    if not self.categorySheet then
+        return false
+    end
+    return self.categorySheet:HandleKeyUp(token)
 end
 
 function UI:ShowCategorySheetHold()

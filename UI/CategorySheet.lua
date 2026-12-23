@@ -7,6 +7,7 @@ ns.UI.CategorySheet = CategorySheet
 
 local COLORS = ns.Theme:Current()
 local BINDING_COMMAND = "ACTIONHOUSE_CATEGORY_SHEET"
+local DEFAULT_BINDING = "F6"
 local GUIDE_LINE_COUNT = 5
 local MIN_TREE_FONT = 8
 
@@ -102,11 +103,11 @@ end
 local function boundKeys()
     local getBindingKey = rawget(_G, "GetBindingKey")
     if type(getBindingKey) ~= "function" then
-        return {}
+        return { DEFAULT_BINDING }
     end
     local packed = { pcall(getBindingKey, BINDING_COMMAND) }
     if not packed[1] then
-        return {}
+        return { DEFAULT_BINDING }
     end
     local keys = {}
     for index = 2, #packed do
@@ -115,7 +116,26 @@ local function boundKeys()
             keys[#keys + 1] = key
         end
     end
+    if #keys == 0 then
+        keys[1] = DEFAULT_BINDING
+    end
     return keys
+end
+
+local function bindingToken(binding)
+    local parsed = parseBinding(binding)
+    if not parsed or not parsed.base then
+        return nil
+    end
+    if ns.Keys and ns.Keys.Normalize then
+        return ns.Keys.Normalize(
+            parsed.base,
+            parsed.modifiers.SHIFT == true,
+            parsed.modifiers.CTRL == true,
+            parsed.modifiers.ALT == true
+        )
+    end
+    return parsed.base
 end
 
 local function wrapTokens(tokens, maxChars)
@@ -253,14 +273,50 @@ function CategorySheet:IsShown()
 end
 
 function CategorySheet:IsTriggerHeld()
-    local keys = boundKeys()
-    if #keys == 0 then
-        return false
-    end
-    for _, binding in ipairs(keys) do
+    for _, binding in ipairs(boundKeys()) do
         if bindingHeld(binding) then
             return true
         end
+    end
+    return false
+end
+
+function CategorySheet:MatchesToken(token)
+    if type(token) ~= "string" or token == "" then
+        return false
+    end
+    for _, binding in ipairs(boundKeys()) do
+        if bindingToken(binding) == token then
+            return true
+        end
+    end
+    return false
+end
+
+function CategorySheet:HandleKeyDown(token)
+    if not self.frame or not self:MatchesToken(token) then
+        return false
+    end
+    if not ns.UI or not ns.UI.frame or not ns.UI.frame:IsShown() then
+        return false
+    end
+    self.directToken = token
+    self:ShowHeld()
+    return true
+end
+
+function CategorySheet:HasDirectKey()
+    return self.directToken ~= nil
+end
+
+function CategorySheet:HandleKeyUp(token)
+    if not self:IsShown() then
+        return false
+    end
+    if self.directToken ~= nil and (self.directToken == token or not self:IsTriggerHeld()) then
+        self.directToken = nil
+        self:Hide()
+        return true
     end
     return false
 end
@@ -283,6 +339,7 @@ function CategorySheet:Hide()
     if not self.frame then
         return
     end
+    self.directToken = nil
     local wasShown = self.frame:IsShown()
     self.frame:Hide()
     if wasShown and ns.UI and ns.UI.RefreshUpdateDriver then
