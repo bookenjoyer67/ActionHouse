@@ -31,6 +31,10 @@ local function S(value)
     return ns.Fonts:Scale(value)
 end
 
+local function zoomWheel(delta)
+    return ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta)
+end
+
 local function moneyParts(copper)
     copper = math.max(0, math.floor(tonumber(copper) or 0))
     return {
@@ -250,6 +254,9 @@ function SellForm:New(parent)
         self.viewport:EnableMouseWheel(true)
     end
     self.viewport:SetScript("OnMouseWheel", function(_, delta)
+        if zoomWheel(delta) then
+            return
+        end
         self:ScrollViewport(-(tonumber(delta) or 0) * S(20))
     end)
     if ns.UI and ns.UI.BindKeyFocus then
@@ -305,6 +312,9 @@ function SellForm:New(parent)
             row:EnableMouseWheel(true)
         end
         row:SetScript("OnMouseWheel", function(_, delta)
+            if zoomWheel(delta) then
+                return
+            end
             local form = self.form
             local field = form and form.fields and form.fields[index]
             if self.input then
@@ -383,6 +393,9 @@ function SellForm:New(parent)
                 part:EnableMouseWheel(true)
             end
             part:SetScript("OnMouseWheel", function(_, delta)
+                if zoomWheel(delta) then
+                    return
+                end
                 if self.input then
                     self:ApplyInput()
                     self.input = nil
@@ -443,6 +456,9 @@ function SellForm:New(parent)
             option:EnableMouseWheel(true)
         end
         option:SetScript("OnMouseWheel", function(_, delta)
+            if zoomWheel(delta) then
+                return
+            end
             local form = self.form
             if not form or not form.fields or not form.fields[2] or form.fields[2].kind ~= "duration" then
                 return

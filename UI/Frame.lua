@@ -142,8 +142,12 @@ function UI:CreateFrame()
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)
+    frame:EnableMouseWheel(true)
     frame:SetScript("OnMouseDown", function()
         self:FocusKeys()
+    end)
+    frame:SetScript("OnMouseWheel", function(_, delta)
+        self:HandleZoomWheel(delta)
     end)
     frame:Hide()
 
@@ -990,6 +994,22 @@ function UI:AdjustTextScale(delta)
     local target = ns.Fonts:GetPercent() + (delta or 0) * ns.Fonts.STEP
     target = math.max(ns.Fonts.MIN, math.min(ns.Fonts.MAX, target))
     return self:SetTextScale(target)
+end
+
+function UI:HandleZoomWheel(delta)
+    local isControl = rawget(_G, "IsControlKeyDown")
+    if type(isControl) ~= "function" then
+        return false
+    end
+    local ok, down = pcall(isControl)
+    if not ok or not down then
+        return false
+    end
+    local wheel = tonumber(delta) or 0
+    if wheel ~= 0 then
+        self:AdjustTextScale(wheel > 0 and 1 or -1)
+    end
+    return true
 end
 
 function UI:IsShown()
