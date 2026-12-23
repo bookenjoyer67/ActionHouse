@@ -835,25 +835,39 @@ local function completeTree(lower)
         prefixParts[#prefixParts + 1] = parts[index]
     end
     local nodes = Categories.Tree()
-    local parentPath = nil
     for _, part in ipairs(prefixParts) do
         local node = findNode(nodes, part)
         if not node then
             return {}
         end
-        parentPath = node.path
         nodes = node.children
     end
+    local typedPrefix = "@"
+    if #prefixParts > 0 then
+        typedPrefix = "@" .. table.concat(prefixParts, "/") .. "/"
+    end
     local results = {}
-    local typedPrefix = parentPath and (parentPath .. "/" .. partial) or partial
-    for _, node in ipairs(nodes) do
-        local canonical = "@" .. node.path
-        if canonical:sub(1, #lower) == lower then
-            results[#results + 1] = canonical
-        elseif typedPrefix ~= "" and node.path:sub(1, #typedPrefix) == typedPrefix then
-            results[#results + 1] = canonical
+    local seen = {}
+    for _, node in ipairs(nodes or {}) do
+        local forms = {}
+        if type(node.slug) == "string" and node.slug ~= "" then
+            forms[#forms + 1] = node.slug
+        end
+        for _, alias in ipairs(node.aliases or {}) do
+            forms[#forms + 1] = alias
+        end
+        for _, form in ipairs(forms) do
+            if form:sub(1, #partial) == partial then
+                appendUnique(results, seen, typedPrefix .. form)
+            end
         end
     end
+    table.sort(results, function(left, right)
+        if #left == #right then
+            return left < right
+        end
+        return #left < #right
+    end)
     return results
 end
 
@@ -865,6 +879,9 @@ function Categories.Complete(text)
     local lower = raw:lower()
     local results = {}
     local seen = {}
+    for _, candidate in ipairs(completeTree(lower)) do
+        appendUnique(results, seen, candidate)
+    end
     local slash = lower:find("/", 1, true)
     if slash then
         local classPart = lower:sub(2, slash - 1)
@@ -878,11 +895,6 @@ function Categories.Complete(text)
                 end
             end
         end
-        if #results == 0 then
-            for _, candidate in ipairs(completeTree(lower)) do
-                appendUnique(results, seen, candidate)
-            end
-        end
         return results
     end
 
@@ -891,9 +903,6 @@ function Categories.Complete(text)
         if candidate:sub(1, #lower) == lower then
             appendUnique(results, seen, candidate)
         end
-    end
-    for _, candidate in ipairs(completeTree(lower)) do
-        appendUnique(results, seen, candidate)
     end
     local clear = "@clear"
     if clear:sub(1, #lower) == lower then

@@ -243,6 +243,9 @@ function History:Record(itemID, sample, opts)
     elseif not record.name then
         record.name = nameForItem(record.itemID)
     end
+    if ns.ItemIndex and record.itemID and record.name then
+        ns.ItemIndex:Observe(record.itemID, record.name)
+    end
     if not tonumber(record.updated) or t > (tonumber(record.updated) or 0) then
         record.updated = t
     end

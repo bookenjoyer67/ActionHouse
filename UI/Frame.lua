@@ -1358,6 +1358,9 @@ function UI:LoadRows(reset)
         self.state.live = false
         self.state:SetRows(ns.Upgrades and ns.Upgrades:GetRows() or {}, reset)
     end
+    if ns.ItemIndex and self.state.rows and not self.state.demo then
+        ns.ItemIndex:ObserveRows(self.state.rows)
+    end
 end
 
 function UI:SetTutorialInset(active)
@@ -2431,13 +2434,26 @@ function UI:SearchHistoryMatches(text)
     local needle = current:gsub("^%s+", ""):gsub("%s+$", ""):lower()
     local results = {}
     local seen = {}
+    local function add(candidate)
+        if type(candidate) ~= "string" or candidate == "" then
+            return false
+        end
+        local key = candidate:lower()
+        if candidate == current or seen[key] or #results >= SEARCH_HISTORY_LIMIT then
+            return false
+        end
+        seen[key] = true
+        results[#results + 1] = candidate
+        return true
+    end
     if ns.Categories then
         for _, candidate in ipairs(ns.Categories.Complete(text) or {}) do
-            local key = candidate:lower()
-            if candidate ~= current and not seen[key] then
-                seen[key] = true
-                results[#results + 1] = candidate
-            end
+            add(candidate)
+        end
+    end
+    if ns.ItemIndex and needle ~= "" and needle:sub(1, 1) ~= "@" then
+        for _, candidate in ipairs(ns.ItemIndex:Complete(text, SEARCH_HISTORY_LIMIT) or {}) do
+            add(candidate)
         end
     end
     for index = #history, 1, -1 do
@@ -2445,9 +2461,7 @@ function UI:SearchHistoryMatches(text)
         local key = entry:lower()
         if entry ~= "" and entry ~= current and not seen[key] then
             if needle == "" or key:sub(1, #needle) == needle then
-                seen[key] = true
-                results[#results + 1] = entry
-                if #results >= SEARCH_HISTORY_LIMIT then
+                if add(entry) and #results >= SEARCH_HISTORY_LIMIT then
                     break
                 end
             end

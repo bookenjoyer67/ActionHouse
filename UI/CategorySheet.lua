@@ -614,6 +614,16 @@ function CategorySheet:BuildSearchHint(text)
         remainder = raw
     end
     if not qualifier then
+        if raw ~= "" then
+            local matches = ns.ItemIndex and ns.ItemIndex:Complete(raw, 8) or {}
+            return {
+                mode = "items",
+                breadcrumb = "Items",
+                syntax = "",
+                itemMatches = matches,
+                error = #matches == 0 and "No matching items" or nil,
+            }
+        end
         local category = ns.Auction and ns.Auction.category
         local path = category and ns.Categories and ns.Categories.FindPath and ns.Categories.FindPath(category)
         if type(path) == "string" and path ~= "" then
@@ -740,27 +750,41 @@ function CategorySheet:RenderSearchHint(hint)
     local maxChars = math.max(10, math.floor(innerWidth / charWidth))
 
     local display = {}
-    display[#display + 1] = { text = hint.breadcrumb or "Categories", kind = "title" }
-    display[#display + 1] = { text = hint.syntax or "@", kind = "syntax" }
-    if hint.error then
-        display[#display + 1] = { text = hint.error, kind = "error" }
-    end
-    local children = hint.children or {}
-    if #children > 0 then
-        local names = {}
-        for _, node in ipairs(children) do
-            names[#names + 1] = tostring(node.name or node.slug or "?")
+    if hint.mode == "items" then
+        local matches = hint.itemMatches or {}
+        local label = string.format("Items (%d match%s)", #matches, #matches == 1 and "" or "es")
+        display[#display + 1] = { text = label, kind = "title" }
+        if hint.error then
+            display[#display + 1] = { text = hint.error, kind = "error" }
+        else
+            for _, text in ipairs(wrapHintTokens(matches, maxChars)) do
+                display[#display + 1] = { text = text, kind = "body" }
+            end
+            display[#display + 1] = { text = "Tab to complete", kind = "dim" }
         end
-        for _, text in ipairs(wrapHintTokens(names, maxChars)) do
-            display[#display + 1] = { text = text, kind = "body" }
+    else
+        display[#display + 1] = { text = hint.breadcrumb or "Categories", kind = "title" }
+        display[#display + 1] = { text = hint.syntax or "@", kind = "syntax" }
+        if hint.error then
+            display[#display + 1] = { text = hint.error, kind = "error" }
         end
-    elseif hint.leaf then
-        display[#display + 1] = { text = "(leaf category)", kind = "dim" }
-    elseif not hint.error then
-        display[#display + 1] = { text = "(no subcategories)", kind = "dim" }
-    end
-    if hint.remainder and hint.remainder ~= "" then
-        display[#display + 1] = { text = 'text: "' .. hint.remainder .. '"', kind = "dim" }
+        local children = hint.children or {}
+        if #children > 0 then
+            local names = {}
+            for _, node in ipairs(children) do
+                names[#names + 1] = tostring(node.name or node.slug or "?")
+            end
+            for _, text in ipairs(wrapHintTokens(names, maxChars)) do
+                display[#display + 1] = { text = text, kind = "body" }
+            end
+        elseif hint.leaf then
+            display[#display + 1] = { text = "(leaf category)", kind = "dim" }
+        elseif not hint.error then
+            display[#display + 1] = { text = "(no subcategories)", kind = "dim" }
+        end
+        if hint.remainder and hint.remainder ~= "" then
+            display[#display + 1] = { text = 'text: "' .. hint.remainder .. '"', kind = "dim" }
+        end
     end
 
     local height = pad * 2 + #display * lineHeight

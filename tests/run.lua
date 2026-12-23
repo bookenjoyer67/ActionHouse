@@ -35,6 +35,7 @@ loadModule("Actions.lua")
 loadModule("Demo.lua")
 loadModule("Tutorial.lua")
 loadModule("Categories.lua")
+loadModule("ItemIndex.lua")
 loadModule("Filters.lua")
 loadModule("Scan.lua")
 
@@ -1596,6 +1597,12 @@ do
     )
     local nestedComplete = Categories.Complete("@armor/mail/")
     eq("blizzard category nested completion", nestedComplete[1], "@armor/mail/feet")
+    local bootsComplete = Categories.Complete("@armor/mail/b")
+    eq("blizzard category alias completion", bootsComplete[1], "@armor/mail/boots")
+    local weaponAliasComplete = Categories.Complete("@weapon/one")
+    eq("blizzard category preserves typed alias prefix", weaponAliasComplete[1], "@weapon/one-handed")
+    local weaponCanonicalComplete = Categories.Complete("@weapons/one")
+    eq("blizzard category canonical path completion", weaponCanonicalComplete[1], "@weapons/one-handed")
     _G.AuctionCategories = savedAuctionCategories
 
     local guideLines = Categories.GuideLines()
@@ -1672,6 +1679,64 @@ do
             and summary:find("usable", 1, true) ~= nil,
         summary
     )
+end
+
+do
+    local ItemIndex = ns.ItemIndex
+    check("item index module loaded", ItemIndex ~= nil)
+    local oldDB = ns.db
+    ns.db = { itemIndex = { version = 1, items = {} } }
+    check("item index observe adds item", ItemIndex:Observe(2770, "Copper Ore") == true)
+    check("item index observe duplicate is no-op", ItemIndex:Observe(2770, "Copper Ore") == false)
+    check("item index observe second item", ItemIndex:Observe(123, "Copper Bar") == true)
+    check("item index observe no id item", ItemIndex:Observe(0, "Zebra Hide") == true)
+    check("item index ignores placeholder names", ItemIndex:Observe(999, "Item 999") == false)
+
+    local prefix = ItemIndex:Complete("copp")
+    check("item index prefix completion returns matches", #prefix == 2, #prefix)
+    eq("item index prefix completion sorted", prefix[1], "Copper Bar")
+    eq("item index prefix completion second", prefix[2], "Copper Ore")
+    eq("item index completion is case insensitive", ItemIndex:Complete("COPP")[1], "Copper Bar")
+    local quoted = ItemIndex:Complete('"copp')
+    eq("item index quoted completion", quoted[1], '"Copper Bar"')
+    eq("item index completion skips category queries", #ItemIndex:Complete("@copp"), 0)
+    eq("item index completion respects limit", #ItemIndex:Complete("co", 1), 1)
+    check("item index allows same name under another id", ItemIndex:Observe(9999, "Copper Bar") == true)
+    eq("item index deduped completion count", #ItemIndex:Complete("copper"), 2)
+
+    ns.db.priceHistory = {
+        items = {
+            ["Test|2770"] = { itemID = 2770, name = "Copper Ore" },
+            ["Test|500"] = { itemID = 500, name = "Fel Lotus" },
+        },
+    }
+    ns.db.targets = { byRealm = { TestRealm = { ["TestRealm|600"] = { itemID = 600, name = "Linen Cloth" } } } }
+    ns.db.kits = { list = { flask = { components = { { itemID = 700, name = "Flask of Wisdom" } } } } }
+    ns.db.postRules = { items = { [800] = { name = "Arcane Powder" } } }
+    ItemIndex:RefreshFromDB()
+    eq("item index seeds price history", ItemIndex:Complete("fel l")[1], "Fel Lotus")
+    eq("item index seeds targets", ItemIndex:Complete("linen")[1], "Linen Cloth")
+    eq("item index seeds kits", ItemIndex:Complete("flask of")[1], "Flask of Wisdom")
+    eq("item index seeds post rules", ItemIndex:Complete("arcane")[1], "Arcane Powder")
+
+    local oldAuctionatorKeys = ns.Auctionator.AllHistoryKeys
+    local oldCItem = rawget(_G, "C_Item")
+    ns.Auctionator.AllHistoryKeys = function()
+        return { { itemID = 900 } }
+    end
+    _G.C_Item = {
+        GetItemInfo = function(itemID)
+            if itemID == 900 then
+                return "Ghost Mushroom"
+            end
+            return nil
+        end,
+    }
+    eq("item index refreshes from auctionator keys", ItemIndex:RefreshFromAuctionator(), 1)
+    eq("item index auctionator item completes", ItemIndex:Complete("ghost")[1], "Ghost Mushroom")
+    ns.Auctionator.AllHistoryKeys = oldAuctionatorKeys
+    _G.C_Item = oldCItem
+    ns.db = oldDB
 end
 
 do

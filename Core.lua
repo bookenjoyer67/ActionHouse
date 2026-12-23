@@ -39,6 +39,10 @@ local DEFAULTS = {
         version = 1,
         items = {},
     },
+    itemIndex = {
+        version = 1,
+        items = {},
+    },
     tutorial = {
         version = 1,
         promptSeen = false,
@@ -185,6 +189,9 @@ events:SetScript("OnEvent", function(_, event, ...)
             if ns.History then
                 ns.History:Init()
             end
+            if ns.ItemIndex then
+                ns.ItemIndex:Init()
+            end
         end
         return
     end
@@ -195,6 +202,9 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
         if ns.History then
             ns.History:Init()
+        end
+        if ns.ItemIndex then
+            ns.ItemIndex:Init()
         end
         if not ns.Compat:IsForever() then
             ns.disabled = true
