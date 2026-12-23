@@ -481,7 +481,7 @@ local COMMANDS = {
     {
         name = "set",
         usage = "set <key>=<value>",
-        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, update, theme, text, lens, postrules, ator, autoscan.",
+        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, update, theme, text, lens, postrules, ator, autoscan, ownedscan.",
         complete = function()
             return {
                 "auto=",
@@ -496,6 +496,7 @@ local COMMANDS = {
                 "postrules=",
                 "ator=",
                 "autoscan=",
+                "ownedscan=",
             }
         end,
         run = function(rest)
@@ -607,6 +608,13 @@ local COMMANDS = {
                 end
                 ns.db.auctionatorAutoScan = value == "on" or value == "true"
                 ns.UI:SetMessage("autoscan = " .. (ns.db.auctionatorAutoScan and "on" or "off"))
+            elseif key == "ownedscan" then
+                if value ~= "on" and value ~= "off" and value ~= "true" and value ~= "false" then
+                    ns.UI:SetMessage("ownedscan must be on or off.", true)
+                    return
+                end
+                ns.db.auctionatorOwnedScan = value == "on" or value == "true"
+                ns.UI:SetMessage("ownedscan = " .. (ns.db.auctionatorOwnedScan and "on" or "off"))
             elseif key == "theme" then
                 if not ns.Theme or not ns.Theme:IsValid(value) then
                     ns.UI:SetMessage(

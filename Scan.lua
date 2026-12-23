@@ -101,7 +101,7 @@ local function notify(text, isError)
     end
 end
 
-local function beginSession(kind)
+local function beginSession(kind, subtle)
     if state.active then
         if not state.kind and kind then
             state.kind = kind
@@ -113,11 +113,19 @@ local function beginSession(kind)
     state.revision = (state.revision or 0) + 1
     state.active = true
     state.kind = kind or "incremental"
+    state.subtle = subtle and true or false
     state.progress = 0
     state.hasProgress = false
     state.startedAt = stamp
     state.progressAt = stamp
     return true
+end
+
+local function sessionNotify(text, isError)
+    if state.subtle then
+        return
+    end
+    notify(text, isError)
 end
 
 local function finishSession(kind, outcome)
@@ -134,19 +142,20 @@ local function finishSession(kind, outcome)
         state.hasProgress = false
     end
     if outcome == "complete" then
-        notify("Auctionator " .. labelFor(state.kind) .. " complete.")
+        sessionNotify("Auctionator " .. labelFor(state.kind) .. " complete.")
         if ns.History and type(ns.History.RecordScan) == "function" then
             local ok, count = pcall(ns.History.RecordScan, ns.History)
             if ok and type(count) == "number" and count > 0 then
-                notify(string.format("Price history: %d samples updated.", count))
+                sessionNotify(string.format("Price history: %d samples updated.", count))
             end
         end
         if ns.Auctionator and type(ns.Auctionator.OnDatabaseUpdate) == "function" then
             pcall(ns.Auctionator.OnDatabaseUpdate, ns.Auctionator)
         end
     elseif outcome == "failed" then
-        notify("Auctionator " .. labelFor(state.kind) .. " failed.", true)
+        sessionNotify("Auctionator " .. labelFor(state.kind) .. " failed.", true)
     end
+    state.subtle = false
     return true
 end
 
@@ -194,12 +203,12 @@ function listener:ReceiveEvent(eventName, ...)
     if suffix == "start" then
         local created = beginSession(kind)
         if created and not state.starting then
-            notify("Auctionator " .. labelFor(kind) .. " started.")
+            sessionNotify("Auctionator " .. labelFor(kind) .. " started.")
         end
     elseif suffix == "progress" then
         local created = beginSession(kind)
         if created and not state.starting then
-            notify("Auctionator " .. labelFor(kind) .. " started.")
+            sessionNotify("Auctionator " .. labelFor(kind) .. " started.")
         end
         local progress = tonumber((...))
         if progress then
@@ -335,9 +344,78 @@ function Scan:ScheduleAutoStart()
     return true
 end
 
+function Scan:ScheduleOwnedStart()
+    local db = ns.db
+    if type(db) ~= "table" or db.auctionatorOwnedScan == false then
+        return false
+    end
+    if state.ownedAutoPending then
+        return true
+    end
+    if state.ownedAutoAt and now() - state.ownedAutoAt < 120 then
+        return false
+    end
+    if not self:Available() then
+        return false
+    end
+    if ns.Auctionator and type(ns.Auctionator.ShouldUsePrices) == "function" and not ns.Auctionator:ShouldUsePrices() then
+        return false
+    end
+    state.ownedAutoPending = true
+    local function run()
+        state.ownedAutoPending = false
+        if type(ns.db) ~= "table" or ns.db.auctionatorOwnedScan == false then
+            return
+        end
+        if not ns.Compat or not ns.Compat:IsAuctionHouseOpen() then
+            return
+        end
+        local UI = ns.UI
+        if not UI or not UI.state or UI.state.demo or UI.state.tab ~= "owned" then
+            return
+        end
+        if type(UI.IsPromptOpen) == "function" and UI:IsPromptOpen() then
+            return
+        end
+        if UI.confirm and UI.confirm:IsShown() then
+            return
+        end
+        if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
+            return
+        end
+        if ns.Manage and ns.Manage.pendingKind then
+            return
+        end
+        if ns.Auction and type(ns.Auction.IsQueryPending) == "function" and ns.Auction:IsQueryPending() then
+            return
+        end
+        if ns.Sell and type(ns.Sell.IsPriceQueryPending) == "function" and ns.Sell:IsPriceQueryPending() then
+            return
+        end
+        if self:IsScanning() then
+            return
+        end
+        local ok = self:Start("incremental", { subtle = true })
+        if ok then
+            state.ownedAutoAt = now()
+        end
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, 1, run)
+        if ok then
+            return true
+        end
+    end
+    run()
+    return true
+end
+
 function Scan:OnAuctionHouseClosed()
     state.closed = true
     state.autoPending = false
+    state.ownedAutoPending = false
+    state.ownedAutoAt = nil
     if state.active then
         local kind = state.kind
         if finishSession(kind, "failed") then
@@ -366,6 +444,7 @@ function Scan:GetSnapshot()
         session = state.session or 0,
         kind = state.kind,
         kindLabel = kindLabel(state.kind),
+        subtle = state.subtle and true or false,
         progress = state.progress or 0,
         hasProgress = state.hasProgress and true or false,
         startedAt = state.startedAt or 0,
@@ -403,7 +482,8 @@ function Scan:Status()
     return "Auctionator ready | no scan running"
 end
 
-function Scan:Start(mode)
+function Scan:Start(mode, opts)
+    opts = type(opts) == "table" and opts or {}
     mode = tostring(mode or "auto"):lower()
     if mode == "" then
         mode = "auto"
@@ -469,7 +549,9 @@ function Scan:Start(mode)
     end
 
     if not state.active then
-        beginSession(kind)
+        beginSession(kind, opts.subtle)
+    else
+        state.subtle = opts.subtle and true or false
     end
     state.progress = state.progress or 0
     return true, "Auctionator " .. labelFor(kind) .. " started."

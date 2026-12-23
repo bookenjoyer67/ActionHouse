@@ -113,7 +113,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 - **History import:** Auctionator's daily price history can be imported into ActionHouse history as `auctionator` samples. `:auctionator history [itemID|name]` imports the selected or named item and opens the panel; completed scans also enrich tracked items; `:auctionator sync [tracked|all]` batch-imports known items or the whole Auctionator database.
 - **Shopping lists:** `:auctionator lists` lists Auctionator lists; `:auctionator import <list> [as <kit>] [markup <pct>]` imports one as a kit (resolving item names through normal auction searches); `:auctionator export <kit> [as <name>]` writes a kit to an Auctionator list. Replacing an existing kit or Auctionator list asks for confirmation.
 - **Navigation and search:** press `A` on a selected Buy, Sell, Owned, Bids, Upgrades, target, kit, or kit-component row to hide ActionHouse and send that item to Auctionator's search UI. On a kit list, `A` sends all kit components. `:auctionator` switches to Auctionator's UI; `:auctionator search <terms>` / `:auctionator exact <terms>` hand searches off to Auctionator. `:auctionator status` reports API availability, price fallback, shopping lists, and scan state.
-- **Scan automation:** `:set autoscan=on` starts one incremental Auctionator scan after the auction house opens when no scan or modal action is already running (default off). Database updates from completed scans refresh ActionHouse rows, boards, and fallback prices.
+- **Scan automation:** `:set autoscan=on` starts one incremental Auctionator scan after the auction house opens when no scan or modal action is already running (default off). Opening Owned starts one subtle incremental scan with no overlay, lock, notification, or focus change, and a two-minute cooldown; toggle with `:set ownedscan=on|off` (default on). Database updates from completed scans refresh ActionHouse rows, boards, and fallback prices.
 - **Diagnostics:** `:probe` reports the Auctionator API functions and integration status.
 
 ### Market actions and repeat
@@ -271,6 +271,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 :set postrules=on|off     remember relative posting rules after success (default on)
 :set ator=on|off          use Auctionator fallback prices (default on)
 :set autoscan=on|off      start one incremental Auctionator scan when the AH opens (default off)
+:set ownedscan=on|off     subtly scan when the Owned tab opens (default on)
 :set theme=<name>         switch theme, including WoW, joke, Gosling, and custom themes
 :theme                    open the theme picker
 :theme <name>             switch theme directly; aliases such as gosling and drive work

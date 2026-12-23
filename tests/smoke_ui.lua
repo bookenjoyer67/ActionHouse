@@ -9442,7 +9442,41 @@ do
     end
     ns.Scan:Poll()
     check("autoscan cleanup clears running state", (ns.Scan:IsScanning()) == false)
+
+    -- Opening Owned starts one subtle incremental scan without a lock or overlay.
+    ns.UI.state.tab = "owned"
+    ns.UI.state.demo = false
+    ns.Manage.pendingKind = nil
+    ns.Auction:ClearPending()
+    scanFrame.doingFullScan = false
+    ns.Scan:OnAuctionHouseClosed()
+    ns.Scan:OnAuctionHouseShow()
+    ns.Commands:Run("set ownedscan=on")
+    local ownedCallsBefore = mock.incrementalCalls
+    check("owned scan schedules when enabled", ns.Scan:ScheduleOwnedStart() == true)
+    flushTimers(1.1)
+    check("owned scan starts incrementally", mock.incrementalCalls == ownedCallsBefore + 1, mock.incrementalCalls)
+    local ownedSnapshot = ns.Scan:GetSnapshot()
+    check("owned scan is subtle", ownedSnapshot.running and ownedSnapshot.subtle == true)
+    ns.UI:SyncScanState()
+    check("subtle scan has no overlay", not ns.UI.scanOverlay:IsShown())
+    check("subtle scan does not lock actions", ns.UI:IsScanLocked() == false)
+    ns.UI:UpdateStatus()
+    check(
+        "subtle scan shows low-key title progress",
+        ns.UI.titleBar.badge:GetText():find("^scan", 1) ~= nil,
+        ns.UI.titleBar.badge:GetText()
+    )
+    check("owned scan obeys cooldown", ns.Scan:ScheduleOwnedStart() == false)
+    ns.Commands:Run("set ownedscan=off")
+    check("owned scan off disables scheduling", ns.Scan:ScheduleOwnedStart() == false)
+    scanFrame.doingFullScan = false
+    if scanListener then
+        scanListener:ReceiveEvent("full_incremental_scan_complete")
+    end
+    ns.Scan:Poll()
     ns.db.auctionatorAutoScan = false
+    ns.db.auctionatorOwnedScan = true
     ns.History.clock = nil
     ns.Kits:Delete("AuctionatorImport")
     ns.Targets:ClearAll()
