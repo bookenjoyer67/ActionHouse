@@ -77,7 +77,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 - Lists auctionable items from your bags.
 - Searching the bag list with no matches automatically switches to Buy and searches the auction house for the same text.
-- Posting form for quantity, duration, starting bid, buyout, and unit price. Use `j`/`k` or `W`/`S` to select a field, click or use `i`/`e` to edit quantity and prices, and choose duration from the clickable `2h`/`8h`/`24h` options. Price rows show separate gold, silver, and copper values: `Tab`/`Shift-Tab` move through them, and `h`/`l` or `A`/`D`—or scrolling over a value—adjusts that unit by 1, carrying or borrowing across units. Scrolling over quantity or duration adjusts those fields too. `+`/`-` still adjust prices by 1s.
+- Posting form for quantity, duration, starting bid, buyout, and unit price. Use `j`/`k` or `W`/`S`/`Tab` to select a field, and choose duration from the clickable `2h`/`8h`/`24h` options. Price rows show separate gold, silver, and copper numeric inputs without requiring `g`/`s`/`c` suffixes. `h`/`l` or `A`/`D` move left/right between price values, `+`/`-` adjust the selected value by one unit, and the mouse wheel adjusts the hovered value or quantity/duration row. Entering price input starts at the hovered value—or the row's first non-zero value—then typing replaces the number directly: `Tab` saves and moves Gold → Silver → Copper → Gold, `Enter` saves and exits, and `Esc` discards.
 - Auto-price from the lowest matching listing minus 1c when Blizzard's auto-price is available.
 - Shows deposit, expected total, and the price source.
 - Handles both item and commodity posting, including Blizzard's post-confirmation dialog.
