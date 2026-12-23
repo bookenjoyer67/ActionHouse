@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.6
+
+- Add WASD navigation aliases
+
+
 ## 0.10.5
 
 - Improved integration with auctionator (meant to compliment not replace).
