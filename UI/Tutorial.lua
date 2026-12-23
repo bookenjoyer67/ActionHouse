@@ -140,9 +140,7 @@ function TutorialPanel:Layout()
     local coach = self.coachFrame
     local parent = self.parent
     local parentWidth = parent and parent.GetWidth and parent:GetWidth() or 0
-    coach:ClearAllPoints()
-    coach:SetPoint("TOPLEFT", parent, "TOPLEFT", S(12), -S(COACH_TOP))
-    coach:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -S(12), -S(COACH_TOP))
+    local parentHeight = parent and parent.GetHeight and parent:GetHeight() or 0
     coach.border:SetHeight(S(2))
 
     local coachWidth = parentWidth > 0 and (parentWidth - S(12) * 2) or 0
@@ -186,8 +184,16 @@ function TutorialPanel:Layout()
     coach.feedback:SetHeight(feedbackHeight)
 
     local coachHeight = math.max(S(COACH_HEIGHT), feedbackTop + feedbackHeight + S(2) + buttonHeight + buttonBottom)
+    local coachTop = S(COACH_TOP)
+    if parentHeight > 0 then
+        coachTop = math.min(coachTop, math.max(S(12), parentHeight - S(12) - coachHeight))
+    end
+    coach:ClearAllPoints()
+    coach:SetPoint("TOPLEFT", parent, "TOPLEFT", S(12), -coachTop)
+    coach:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -S(12), -coachTop)
     coach:SetHeight(coachHeight)
     self.coachHeight = coachHeight
+    self.coachTop = coachTop
 
     local anchor = coach.exitButton
     coach.exitButton:SetSize(S(48), buttonHeight)
@@ -218,7 +224,7 @@ function TutorialPanel:Layout()
     local baseWidth = S(HUB_WIDTH)
     local width = baseWidth
     if parentWidth > 0 then
-        width = math.min(width, math.max(S(320), parentWidth - S(20)))
+        width = math.min(width, math.max(1, parentWidth - S(20)))
     end
     local widthFactor = width / math.max(1, baseWidth)
     local function W(value)
@@ -290,7 +296,7 @@ function TutorialPanel:Layout()
     local desiredHeight = contentBottom + closeGap + closeHeight + closeBottom
     local maxHeight = desiredHeight
     if parentHeight > 0 then
-        maxHeight = math.max(S(140), parentHeight - S(20))
+        maxHeight = math.max(1, parentHeight - S(20))
     end
     local height = math.min(desiredHeight, maxHeight)
     hub:SetSize(width, height)
@@ -366,7 +372,7 @@ function TutorialPanel:Layout()
 end
 
 function TutorialPanel:GetContentInset()
-    return S(COACH_TOP) + (self.coachHeight or S(COACH_HEIGHT)) + S(6)
+    return (self.coachTop or S(COACH_TOP)) + (self.coachHeight or S(COACH_HEIGHT)) + S(6)
 end
 
 function TutorialPanel:CreateCoach(parent)

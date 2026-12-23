@@ -123,6 +123,7 @@ function ThemePicker:New(parent)
     self.names = {}
     self.editorSlots = {}
     self.editorSelected = 1
+    self.visibleRows = MAX_ROWS
     self:Layout()
     return self
 end
@@ -133,17 +134,29 @@ function ThemePicker:Layout()
     end
     local parent = self.frame:GetParent()
     local parentWidth = parent and parent.GetWidth and parent:GetWidth() or 0
+    local parentHeight = parent and parent.GetHeight and parent:GetHeight() or 0
     local width = S(540)
     if parentWidth and parentWidth > 0 then
-        width = math.min(width, math.max(S(340), parentWidth - S(20)))
+        width = math.min(width, math.max(1, parentWidth - S(20)))
     end
-    self.frame:SetSize(width, S(390))
-    self.title:ClearAllPoints()
-    self.title:SetPoint("TOPLEFT", S(16), -S(14))
     local rowHeight = S(ROW_HEIGHT)
     local rowStart = S(48)
+    local footerReserve = S(36)
+    local maxHeight = S(390)
+    if parentHeight and parentHeight > 0 then
+        maxHeight = math.min(maxHeight, math.max(1, parentHeight - S(20)))
+    end
+    local visibleRows = math.max(1, math.min(MAX_ROWS, math.floor((maxHeight - rowStart - footerReserve) / rowHeight)))
+    local height = maxHeight
+    if visibleRows < MAX_ROWS then
+        height = math.min(maxHeight, rowStart + (visibleRows * rowHeight) + footerReserve)
+    end
+    self.visibleRows = visibleRows
+    self.frame:SetSize(width, height)
+    self.title:ClearAllPoints()
+    self.title:SetPoint("TOPLEFT", S(16), -S(14))
     local markerWidth = S(16)
-    local nameWidth = math.max(S(120), width - S(32) - S(150))
+    local nameWidth = math.max(S(80), width - S(32) - S(150))
     for index, row in ipairs(self.rows) do
         local y = -(rowStart + (index - 1) * rowHeight)
         row:ClearAllPoints()
@@ -215,7 +228,7 @@ function ThemePicker:RenderThemes()
     if self.selected < 1 then
         self.selected = 1
     end
-    local visible = math.min(total, MAX_ROWS)
+    local visible = math.min(total, self.visibleRows or MAX_ROWS)
     local top = 1
     if total > visible then
         top = math.max(1, math.min(total - visible + 1, self.selected - math.floor(visible / 2)))
@@ -263,7 +276,7 @@ function ThemePicker:RenderEditor()
     if self.editorSelected < 1 then
         self.editorSelected = 1
     end
-    local visible = math.min(total, MAX_ROWS)
+    local visible = math.min(total, self.visibleRows or MAX_ROWS)
     local top = 1
     if total > visible then
         top = math.max(1, math.min(total - visible + 1, self.editorSelected - math.floor(visible / 2)))

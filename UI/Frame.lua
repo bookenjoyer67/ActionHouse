@@ -593,6 +593,11 @@ function UI:LayoutTextScale()
         if self.tutorialPanel and self.tutorialPanel.GetContentInset then
             insetTop = self.tutorialPanel:GetContentInset()
         end
+        local frameHeight = self.frame and self.frame.GetHeight and self.frame:GetHeight() or 0
+        if self.tutorialInset and frameHeight > 0 then
+            local maxInset = math.max(S(77), frameHeight - S(86) - S(30))
+            insetTop = math.min(insetTop, maxInset)
+        end
         local contentTop = self.tutorialInset and -insetTop or -S(77)
         self.content:ClearAllPoints()
         self.content:SetPoint("TOPLEFT", S(10), contentTop)
@@ -1327,6 +1332,11 @@ function UI:SetTutorialInset(active)
         local insetTop = S(225)
         if self.tutorialPanel and self.tutorialPanel.GetContentInset then
             insetTop = self.tutorialPanel:GetContentInset()
+        end
+        local frameHeight = self.frame and self.frame.GetHeight and self.frame:GetHeight() or 0
+        if active and frameHeight > 0 then
+            local maxInset = math.max(S(77), frameHeight - S(86) - S(30))
+            insetTop = math.min(insetTop, maxInset)
         end
         local top = active and -insetTop or -S(77)
         self.content:ClearAllPoints()

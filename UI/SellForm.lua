@@ -12,11 +12,9 @@ local PROGRESS_ROW_HEIGHT = 17
 local PROGRESS_ROW_START = -34
 local PROGRESS_PANEL_TOP = -216
 local PROGRESS_PANEL_HEIGHT = 124
-local DURATION_OPTION_X = 100
 local DURATION_OPTION_WIDTH = 48
 local DURATION_OPTION_HEIGHT = 18
 local DURATION_OPTION_GAP = 4
-local PRICE_PART_X = 130
 local PRICE_PART_WIDTH = 58
 local PRICE_PART_HEIGHT = 18
 local PRICE_PART_GAP = 4
@@ -243,9 +241,25 @@ function SellForm:New(parent)
     self.itemLine:SetWordWrap(false)
     self.itemLine:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3])
 
+    self.viewport = CreateFrame("Frame", nil, self.frame)
+    self.viewport:EnableMouse(true)
+    if self.viewport.SetClipsChildren then
+        self.viewport:SetClipsChildren(true)
+    end
+    if self.viewport.EnableMouseWheel then
+        self.viewport:EnableMouseWheel(true)
+    end
+    self.viewport:SetScript("OnMouseWheel", function(_, delta)
+        self:ScrollViewport(-(tonumber(delta) or 0) * S(20))
+    end)
+    if ns.UI and ns.UI.BindKeyFocus then
+        ns.UI:BindKeyFocus(self.viewport)
+    end
+    self.scroll = 0
+
     self.fields = {}
     for index = 1, MAX_FIELDS do
-        local row = CreateFrame("Frame", nil, self.frame)
+        local row = CreateFrame("Frame", nil, self.viewport)
         row:SetPoint("TOPLEFT", 22, -70 - ((index - 1) * FIELD_LINE_HEIGHT))
         row:SetPoint("TOPRIGHT", -22, -70 - ((index - 1) * FIELD_LINE_HEIGHT))
         row:SetHeight(FIELD_LINE_HEIGHT)
@@ -275,6 +289,7 @@ function SellForm:New(parent)
                 self.input = nil
             end
             form.selected = index
+            self.ensureSelected = true
             self:Render()
             self:EditSelected()
         end)
@@ -444,20 +459,20 @@ function SellForm:New(parent)
         self.durationOptions[value] = option
     end
 
-    self.summary = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.summary = ns.Fonts:Create(self.viewport, "ARTWORK", "GameFontHighlightSmall")
     self.summary:SetPoint("TOPLEFT", 22, -70 - (MAX_FIELDS * FIELD_LINE_HEIGHT) - 4)
     self.summary:SetPoint("TOPRIGHT", -22, -70 - (MAX_FIELDS * FIELD_LINE_HEIGHT) - 4)
     self.summary:SetJustifyH("LEFT")
     self.summary:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3])
 
-    self.priceHint = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.priceHint = ns.Fonts:Create(self.viewport, "ARTWORK", "GameFontHighlightSmall")
     self.priceHint:SetJustifyH("LEFT")
     self.priceHint:SetWordWrap(false)
     self.priceHint:SetText("Type a value, then press Tab to go to the next box.")
     self.priceHint:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3])
     self.priceHint:Hide()
 
-    self.progress = CreateFrame("Frame", nil, self.frame)
+    self.progress = CreateFrame("Frame", nil, self.viewport)
     self.progress:SetPoint("TOPLEFT", 22, PROGRESS_PANEL_TOP)
     self.progress:SetPoint("TOPRIGHT", -22, PROGRESS_PANEL_TOP)
     self.progress:SetHeight(PROGRESS_PANEL_HEIGHT)
@@ -531,16 +546,16 @@ function SellForm:Layout()
     local width = S(620)
     local height = S(410)
     if parentWidth and parentWidth > 0 then
-        width = math.min(width, math.max(S(360), parentWidth - S(20)))
+        width = math.min(width, math.max(1, parentWidth - S(20)))
     end
     if parentHeight and parentHeight > 0 then
-        height = math.min(height, math.max(S(260), parentHeight - S(20)))
+        height = math.min(height, math.max(1, parentHeight - S(20)))
     end
     self.frame:SetSize(width, height)
 
     local side = S(22)
     local innerWidth = math.max(1, width - side * 2)
-    local rowTextWidth = math.max(S(120), innerWidth)
+    local rowTextWidth = math.max(1, innerWidth)
 
     self.title:ClearAllPoints()
     self.title:SetPoint("TOPLEFT", S(16), -S(14))
@@ -548,22 +563,54 @@ function SellForm:Layout()
     self.itemLine:SetPoint("TOPLEFT", S(16), -S(42))
     self.itemLine:SetPoint("TOPRIGHT", -S(16), -S(42))
 
+    local viewportTop = S(66)
+    local viewportBottom = S(62)
+    local viewportHeight = math.max(1, height - viewportTop - viewportBottom)
+    self.viewport:ClearAllPoints()
+    self.viewport:SetPoint("TOPLEFT", 0, -viewportTop)
+    self.viewport:SetPoint("TOPRIGHT", 0, -viewportTop)
+    self.viewport:SetPoint("BOTTOMLEFT", 0, viewportBottom)
+    self.viewport:SetPoint("BOTTOMRIGHT", 0, viewportBottom)
+
     local fieldLineHeight = S(FIELD_LINE_HEIGHT)
-    local fieldsTop = S(70)
+    local contentHeight = S(274)
+    self.maxScroll = math.max(0, contentHeight - viewportHeight)
+    self.scroll = math.max(0, math.min(self.maxScroll, self.scroll or 0))
+    local form = self.form
+    local selected = form and form.fields and tonumber(form.selected) or 0
+    local resized = self.lastViewportHeight and math.abs(self.lastViewportHeight - viewportHeight) > 0.01
+    if self.ensureSelected or resized then
+        if selected and selected > 0 then
+            local rowTop = (selected - 1) * fieldLineHeight
+            local rowBottom = rowTop + fieldLineHeight
+            if rowTop < self.scroll then
+                self.scroll = rowTop
+            elseif rowBottom > self.scroll + viewportHeight then
+                self.scroll = rowBottom - viewportHeight
+            end
+            self.scroll = math.max(0, math.min(self.maxScroll, self.scroll))
+        end
+        self.ensureSelected = false
+    end
+    self.lastViewportHeight = viewportHeight
+    local scroll = self.scroll
+
     for index, row in ipairs(self.fields) do
-        local y = -(fieldsTop + (index - 1) * fieldLineHeight)
+        local y = -((index - 1) * fieldLineHeight + scroll)
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", self.frame, "TOPLEFT", side, y)
-        row:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", -side, y)
+        row:SetPoint("TOPLEFT", self.viewport, "TOPLEFT", side, y)
+        row:SetPoint("TOPRIGHT", self.viewport, "TOPRIGHT", -side, y)
         row:SetHeight(fieldLineHeight)
         row.label:ClearAllPoints()
         row.label:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
         row.label:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
         row.label:SetHeight(fieldLineHeight)
     end
-    local partWidth = S(PRICE_PART_WIDTH)
+
+    local labelArea = math.min(S(120), innerWidth * 0.45)
     local partHeight = S(PRICE_PART_HEIGHT)
     local partGap = S(PRICE_PART_GAP)
+    local partWidth = math.min(S(PRICE_PART_WIDTH), math.max(1, (innerWidth - labelArea - (2 * partGap)) / 3))
     for index, row in ipairs(self.fields) do
         for partIndex, part in ipairs(self.priceParts[index] or {}) do
             part:SetSize(partWidth, partHeight)
@@ -571,44 +618,35 @@ function SellForm:Layout()
                 part.icon:SetSize(S(12), S(12))
             end
             part:ClearAllPoints()
-            part:SetPoint(
-                "LEFT",
-                row,
-                "LEFT",
-                S(PRICE_PART_X) + ((partIndex - 1) * (partWidth + partGap)),
-                0
-            )
+            part:SetPoint("LEFT", row, "LEFT", labelArea + ((partIndex - 1) * (partWidth + partGap)), 0)
         end
     end
 
     local durationRow = self.fields[2]
-    local optionWidth = S(DURATION_OPTION_WIDTH)
     local optionHeight = S(DURATION_OPTION_HEIGHT)
     local optionGap = S(DURATION_OPTION_GAP)
+    local optionWidth = math.min(S(DURATION_OPTION_WIDTH), math.max(1, (innerWidth - labelArea - (2 * optionGap)) / 3))
     for value, option in ipairs(self.durationOptions or {}) do
         option:SetSize(optionWidth, optionHeight)
         option:ClearAllPoints()
-        option:SetPoint(
-            "LEFT",
-            durationRow,
-            "LEFT",
-            S(DURATION_OPTION_X) + ((value - 1) * (optionWidth + optionGap)),
-            0
-        )
+        option:SetPoint("LEFT", durationRow, "LEFT", labelArea + ((value - 1) * (optionWidth + optionGap)), 0)
     end
-    local summaryY = -(fieldsTop + (MAX_FIELDS * fieldLineHeight) + S(4))
+
+    local summaryY = -((MAX_FIELDS * fieldLineHeight) + S(4) + scroll)
     self.summary:ClearAllPoints()
     self.summary:SetPoint("TOPLEFT", side, summaryY)
     self.summary:SetPoint("TOPRIGHT", -side, summaryY)
 
-    local fieldCount = self.form and self.form.fields and #self.form.fields or 3
+    local fieldCount = form and form.fields and #form.fields or 3
+    local hintY = -((fieldCount * fieldLineHeight) + S(6) + scroll)
     self.priceHint:ClearAllPoints()
-    self.priceHint:SetPoint("TOPLEFT", side, -(fieldsTop + (fieldCount * fieldLineHeight) + S(6)))
-    self.priceHint:SetPoint("TOPRIGHT", -side, -(fieldsTop + (fieldCount * fieldLineHeight) + S(6)))
+    self.priceHint:SetPoint("TOPLEFT", side, hintY)
+    self.priceHint:SetPoint("TOPRIGHT", -side, hintY)
 
+    local progressY = -(S(150) + scroll)
     self.progress:ClearAllPoints()
-    self.progress:SetPoint("TOPLEFT", side, -S(216))
-    self.progress:SetPoint("TOPRIGHT", -side, -S(216))
+    self.progress:SetPoint("TOPLEFT", side, progressY)
+    self.progress:SetPoint("TOPRIGHT", -side, progressY)
     self.progress:SetHeight(S(PROGRESS_PANEL_HEIGHT))
     self.progressTitle:ClearAllPoints()
     self.progressTitle:SetPoint("TOPLEFT", 0, 0)
@@ -645,6 +683,18 @@ function SellForm:IsShown()
     return self.frame and self.frame:IsShown()
 end
 
+function SellForm:ScrollViewport(delta)
+    if not self.frame or not self.frame:IsShown() then
+        return
+    end
+    local maxScroll = self.maxScroll or 0
+    if maxScroll <= 0 then
+        return
+    end
+    self.scroll = math.max(0, math.min(maxScroll, (self.scroll or 0) + (tonumber(delta) or 0)))
+    self:Layout()
+end
+
 function SellForm:GetForm()
     return self.form
 end
@@ -658,6 +708,8 @@ function SellForm:Show(form)
     self.priceFocusManual = false
     self.hoveredPart = nil
     self.input = nil
+    self.scroll = 0
+    self.ensureSelected = true
     self:Layout()
     self:Render()
     self.frame:Show()
@@ -679,6 +731,9 @@ function SellForm:Hide()
     self.form = nil
     self.input = nil
     self.hoveredPart = nil
+    self.scroll = 0
+    self.lastViewportHeight = nil
+    self.maxScroll = 0
     self.progressSnapshot = nil
     self.progressState = nil
     if self.progress then
@@ -988,6 +1043,7 @@ function SellForm:Render()
     if not form then
         return
     end
+    self:Layout()
 
     if form.stacks then
         self.itemLine:SetText(
@@ -1111,6 +1167,7 @@ function SellForm:Select(delta)
     while form.selected > #form.fields do
         form.selected = form.selected - #form.fields
     end
+    self.ensureSelected = true
     local field = form.fields[form.selected]
     if field and field.kind == "money" then
         self.priceFocus = firstPricePart(field.value)
@@ -1293,6 +1350,7 @@ function SellForm:BeginInput(index, partKey)
     form.selected = index
     self.priceFocus = partKey
     self.priceFocusManual = true
+    self.ensureSelected = true
     self:Render()
 end
 

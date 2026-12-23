@@ -1,5 +1,6 @@
 local keyboardFocus = nil
 local shiftDown = false
+ctrlDown = false
 local mouseLeftDown = false
 local autoPopulatePrice = true
 local postItemNeedsConfirmation = false
@@ -352,7 +353,7 @@ function IsMouseButtonDown(button)
 end
 
 function IsControlKeyDown()
-    return false
+    return ctrlDown
 end
 
 function IsAltKeyDown()
@@ -1047,22 +1048,53 @@ check(
     ns.db.textScale == 100 and ns.UI.titleBar.title.__font.size == 21,
     tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
 )
-ns.UI:SetTextScale(80)
+ns.UI:SetTextScale(50)
 keyDown(catcher, "-")
-check("text scale clamps at minimum", ns.db.textScale == 80, ns.db.textScale)
-ns.UI:SetTextScale(130)
+check("text scale clamps at minimum", ns.db.textScale == 50, ns.db.textScale)
+ns.UI:SetTextScale(200)
 keyDown(catcher, "+")
 check(
     "text scale clamps at maximum with feedback",
-    ns.db.textScale == 130 and ns.UI.messageText == "Text size: 130%" and ns.UI.titleBar.title.__font.size == 27,
+    ns.db.textScale == 200 and ns.UI.messageText == "Text size: 200%" and ns.UI.titleBar.title.__font.size == 42,
+    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.messageText) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
+)
+ns.UI:SetTextScale(196)
+keyDown(catcher, "+")
+check("off-step scale clamps up to maximum", ns.db.textScale == 200, ns.db.textScale)
+ns.UI:SetTextScale(52)
+keyDown(catcher, "-")
+check("off-step scale clamps down to minimum", ns.db.textScale == 50, ns.db.textScale)
+ns.UI:SetTextScale(100)
+ctrlDown = true
+keyDown(catcher, "=")
+check(
+    "ctrl equals zooms in and saves setting",
+    ns.db.textScale == 105 and ns.UI.messageText == "Text size: 105%",
     tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.messageText)
 )
-ns.UI:SetTextScale(129)
-keyDown(catcher, "+")
-check("off-step scale clamps up to maximum", ns.db.textScale == 130, ns.db.textScale)
-ns.UI:SetTextScale(82)
+shiftDown = true
+keyDown(catcher, "=")
+shiftDown = false
+check("ctrl shift equals zooms in", ns.db.textScale == 110, ns.db.textScale)
 keyDown(catcher, "-")
-check("off-step scale clamps down to minimum", ns.db.textScale == 80, ns.db.textScale)
+check("ctrl minus zooms out", ns.db.textScale == 105, ns.db.textScale)
+shiftDown = true
+keyDown(catcher, "-")
+shiftDown = false
+ctrlDown = false
+check("ctrl shift minus zooms out", ns.db.textScale == 100, ns.db.textScale)
+ns.UI:ShowHelp()
+ctrlDown = true
+keyDown(catcher, "=")
+ctrlDown = false
+check(
+    "ctrl zoom works while help is open",
+    ns.UI.state.mode == "HELP" and ns.UI.help:IsShown() and ns.db.textScale == 105,
+    tostring(ns.UI.state.mode) .. "/" .. tostring(ns.db.textScale)
+)
+keyDown(catcher, "q")
+check("help closes after zoom", ns.UI.state.mode ~= "HELP" and not ns.UI.help:IsShown(), ns.UI.state.mode)
+ns.UI:SetTextScale(100)
 ns.Commands:Run("set text=110")
 check(
     "set text command",
@@ -1080,9 +1112,27 @@ check(
 )
 ns.Commands:Run("set text=200")
 check(
-    "set text rejects out of range",
-    ns.UI.messageText == "text must be 80-130." and ns.db.textScale == 110,
-    ns.UI.messageText
+    "set text accepts expanded maximum",
+    ns.db.textScale == 200 and ns.UI.titleBar.title.__font.size == 42,
+    tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.titleBar.title.__font.size)
+)
+ns.Commands:Run("set text=205")
+check(
+    "set text rejects above expanded range",
+    ns.UI.messageText == "text must be 50-200." and ns.db.textScale == 200,
+    ns.UI.messageText .. "/" .. tostring(ns.db.textScale)
+)
+ns.Commands:Run("set text=50")
+check(
+    "set text accepts expanded minimum",
+    ns.db.textScale == 50,
+    tostring(ns.db.textScale)
+)
+ns.Commands:Run("set text=45")
+check(
+    "set text rejects below expanded range",
+    ns.UI.messageText == "text must be 50-200." and ns.db.textScale == 50,
+    ns.UI.messageText .. "/" .. tostring(ns.db.textScale)
 )
 ns.UI:SetTextScale(100)
 check(
@@ -1098,6 +1148,44 @@ check(
         and math.abs(ns.UI.confirm.text:GetHeight() - (48 * 1.3)) < 0.01
         and math.abs(ns.UI.sellForm.progressRows[1]:GetHeight() - (15 * 1.3)) < 0.01
 )
+do
+    local oldWidth, oldHeight = UIParent.__width, UIParent.__height
+    UIParent.__width = 760
+    UIParent.__height = 520
+    ns.UI:SetTextScale(200)
+    local maxWidth = 760 - ns.Fonts:Scale(20) + 0.01
+    local maxHeight = 520 - ns.Fonts:Scale(20) + 0.01
+    check(
+        "max zoom panels fit a narrow parent",
+        ns.UI.confirm.frame:GetWidth() <= maxWidth
+            and ns.UI.sellForm.frame:GetWidth() <= maxWidth
+            and ns.UI.sellForm.frame:GetHeight() <= maxHeight
+            and ns.UI.themePicker.frame:GetWidth() <= maxWidth
+            and ns.UI.themePicker.frame:GetHeight() <= maxHeight
+            and ns.UI.historyPanel.frame:GetWidth() <= maxWidth
+            and ns.UI.historyPanel.frame:GetHeight() <= maxHeight
+            and ns.UI.tutorialPanel.hubFrame:GetWidth() <= maxWidth
+            and ns.UI.tutorialPanel.hubFrame:GetHeight() <= maxHeight,
+        tostring(ns.UI.sellForm.frame:GetWidth())
+            .. "x"
+            .. tostring(ns.UI.sellForm.frame:GetHeight())
+            .. "/"
+            .. tostring(ns.UI.themePicker.frame:GetHeight())
+    )
+    check(
+        "max zoom theme picker reduces visible rows",
+        ns.UI.themePicker.visibleRows >= 1 and ns.UI.themePicker.visibleRows < 10,
+        ns.UI.themePicker.visibleRows
+    )
+    check(
+        "max zoom sell form enables scrolling",
+        (ns.UI.sellForm.maxScroll or 0) > 0,
+        ns.UI.sellForm.maxScroll
+    )
+    UIParent.__width = oldWidth
+    UIParent.__height = oldHeight
+    ns.UI:SetTextScale(100)
+end
 do
     local region = {
         SetFont = function(self, path, size, flags)
@@ -2574,6 +2662,71 @@ check("sell form shown", ns.UI.sellForm:IsShown())
 check("sell form mode", ns.UI.state.mode == "SELLFORM", ns.UI.state.mode)
 local sellForm = ns.Sell:GetForm()
 check("sell form item", sellForm ~= nil and sellForm.itemID == 2770)
+do
+    local scaleBefore = ns.db.textScale
+    ctrlDown = true
+    keyDown(catcher, "=")
+    ctrlDown = false
+    check(
+        "ctrl equals zooms while sell form is open",
+        ns.db.textScale == scaleBefore + 5 and ns.UI.state.mode == "SELLFORM",
+        tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.state.mode)
+    )
+    ns.UI:SetTextScale(scaleBefore)
+
+    local oldWidth, oldHeight = UIParent.__width, UIParent.__height
+    local initialSelected = sellForm.selected
+    UIParent.__width = 760
+    UIParent.__height = 520
+    ns.UI:SetTextScale(200)
+    check(
+        "sell form fits and scrolls at max zoom",
+        ns.UI.sellForm.frame:GetWidth() <= 760 - ns.Fonts:Scale(20) + 0.01
+            and ns.UI.sellForm.frame:GetHeight() <= 520 - ns.Fonts:Scale(20) + 0.01
+            and (ns.UI.sellForm.maxScroll or 0) > 0,
+        tostring(ns.UI.sellForm.frame:GetWidth())
+            .. "x"
+            .. tostring(ns.UI.sellForm.frame:GetHeight())
+            .. "/"
+            .. tostring(ns.UI.sellForm.maxScroll)
+    )
+    sellForm.selected = 1
+    ns.UI.sellForm.ensureSelected = true
+    ns.UI.sellForm:Render()
+    local fieldCount = #sellForm.fields
+    check("sell form starts scrolled to top", ns.UI.sellForm.scroll == 0, ns.UI.sellForm.scroll)
+    ns.UI.sellForm:Select(fieldCount - 1)
+    check(
+        "sell form scrolls to keep the selected field visible",
+        ns.UI.sellForm.scroll > 0 and ns.UI.sellForm.scroll <= ns.UI.sellForm.maxScroll,
+        ns.UI.sellForm.scroll
+    )
+    local selectedScroll = ns.UI.sellForm.scroll
+    ns.UI.sellForm:ScrollViewport(-ns.Fonts:Scale(20))
+    check(
+        "sell form manual scroll is not snapped back",
+        ns.UI.sellForm.scroll < selectedScroll,
+        tostring(ns.UI.sellForm.scroll) .. "/" .. tostring(selectedScroll)
+    )
+    ns.UI.sellForm:Render()
+    check(
+        "sell form render keeps manual scroll position",
+        ns.UI.sellForm.scroll < selectedScroll,
+        ns.UI.sellForm.scroll
+    )
+    ns.UI.sellForm:ScrollViewport(ns.UI.sellForm.maxScroll)
+    check(
+        "sell form scroll clamps to content bottom",
+        ns.UI.sellForm.scroll == ns.UI.sellForm.maxScroll,
+        ns.UI.sellForm.scroll
+    )
+    UIParent.__width = oldWidth
+    UIParent.__height = oldHeight
+    ns.UI:SetTextScale(100)
+    sellForm.selected = initialSelected
+    ns.UI.sellForm.ensureSelected = true
+    ns.UI.sellForm:Render()
+end
 check("auto price starts at vendor", sellForm and sellForm.priceSource == "vendor")
 check(
     "vendor default is silver rounded",
@@ -2655,8 +2808,15 @@ do
     )
     durationOptions[1].__scripts.OnMouseDown(durationOptions[1], "LeftButton")
     check("clicking 2h updates the form", ns.Sell:GetField(sellForm, "duration").value == 1)
-    ns.UI.sellForm:Key("-")
-    check("minus stops at the first duration option", ns.Sell:GetField(sellForm, "duration").value == 1)
+    do
+        local scaleBefore = ns.db.textScale
+        keyDown(catcher, "-")
+        check(
+            "minus adjusts sell duration without zooming",
+            ns.Sell:GetField(sellForm, "duration").value == 1 and ns.db.textScale == scaleBefore,
+            tostring(ns.Sell:GetField(sellForm, "duration").value) .. "/" .. tostring(ns.db.textScale)
+        )
+    end
     ns.UI.sellForm:Key("+")
     check(
         "plus moves to 8h and keeps duration selected",

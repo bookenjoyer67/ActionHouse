@@ -620,7 +620,10 @@ local COMMANDS = {
             elseif key == "text" or key == "textscale" then
                 local percent = tonumber(value)
                 if not percent or percent < ns.Fonts.MIN or percent > ns.Fonts.MAX then
-                    ns.UI:SetMessage("text must be 80-130.", true)
+                    ns.UI:SetMessage(
+                        string.format("text must be %d-%d.", ns.Fonts.MIN, ns.Fonts.MAX),
+                        true
+                    )
                     return
                 end
                 ns.UI:SetTextScale(percent)
