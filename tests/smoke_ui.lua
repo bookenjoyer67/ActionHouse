@@ -2765,6 +2765,34 @@ check(
     "escape discards the pending value and exits input",
     ns.UI.sellForm.input == nil and ns.Sell:GetField(sellForm, "unitPrice").value == 12345
 )
+ns.UI.sellForm:BeginInput(3, "silver")
+ns.UI.sellForm:Key("+")
+check(
+    "plus adjusts selected input by one unit and clears selection",
+    ns.UI.sellForm.input ~= nil
+        and ns.UI.sellForm.input.text == "24"
+        and ns.UI.sellForm.input.replace == false
+        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "24_"
+        and not ns.UI.sellForm.priceParts[3][2].selection:IsShown()
+)
+ns.UI.sellForm:Key("-")
+check("minus adjusts pending input by one unit", ns.UI.sellForm.input.text == "23")
+ns.UI.sellForm:Key("Esc")
+check(
+    "escape discards plus/minus input adjustments",
+    ns.Sell:GetField(sellForm, "unitPrice").value == 12345
+)
+ns.Sell:SetField(sellForm, "unitPrice", 9999)
+ns.UI.sellForm:BeginInput(3, "silver")
+ns.UI.sellForm:Key("+")
+check("input plus clamps silver at 99", ns.UI.sellForm.input.text == "99")
+ns.UI.sellForm:Key("Esc")
+ns.Sell:SetField(sellForm, "unitPrice", 9900)
+ns.UI.sellForm:BeginInput(3, "copper")
+ns.UI.sellForm:Key("-")
+check("input minus clamps copper at zero", ns.UI.sellForm.input.text == "0")
+ns.UI.sellForm:Key("Esc")
+ns.Sell:SetField(sellForm, "unitPrice", 12345)
 ns.UI.sellForm:BeginInput(3, "gold")
 ns.UI.sellForm:Key("Backspace")
 ns.UI.sellForm:Key("Enter")

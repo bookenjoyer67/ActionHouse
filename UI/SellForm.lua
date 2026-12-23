@@ -1382,6 +1382,17 @@ function SellForm:DeleteInputDigit()
     self:Render()
 end
 
+function SellForm:AdjustInput(delta)
+    local input = self.input
+    if not input then
+        return
+    end
+    local current = pricePartValue(input.part, input.text)
+    input.text = tostring(pricePartValue(input.part, tostring(current + (delta or 0))))
+    input.replace = false
+    self:Render()
+end
+
 function SellForm:EditSelected()
     local form = self.form
     if not form then
@@ -1490,6 +1501,10 @@ function SellForm:Key(token)
             self:EndInput(false)
         elseif token == "Backspace" then
             self:DeleteInputDigit()
+        elseif token == "+" or token == "=" then
+            self:AdjustInput(1)
+        elseif token == "-" then
+            self:AdjustInput(-1)
         elseif #token == 1 and token:match("^%d$") then
             self:InputDigit(token)
         end
