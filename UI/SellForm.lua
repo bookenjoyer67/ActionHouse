@@ -17,7 +17,7 @@ local DURATION_OPTION_WIDTH = 48
 local DURATION_OPTION_HEIGHT = 18
 local DURATION_OPTION_GAP = 4
 local DEFAULT_FOOTER =
-    "j/k select   h/l duration or 1c price   i/e click edit   +/- adjust   Enter/Space post   Esc back"
+    "j/k select   h/l/a/d or wheel adjust   i/e click edit   +/- step   Enter/Space post   Esc back"
 local COLORS = ns.Theme:Current()
 
 local function S(value)
@@ -198,6 +198,12 @@ function SellForm:New(parent)
             row.hover = nil
             self:StyleFieldRow(row, index)
         end)
+        if row.EnableMouseWheel then
+            row:EnableMouseWheel(true)
+        end
+        row:SetScript("OnMouseWheel", function(_, delta)
+            self:AdjustRow(index, delta)
+        end)
         row:Hide()
         if ns.UI and ns.UI.BindKeyFocus then
             ns.UI:BindKeyFocus(row)
@@ -245,6 +251,16 @@ function SellForm:New(parent)
         option:SetScript("OnLeave", function()
             option.hover = nil
             self:StyleDurationOption(option)
+        end)
+        if option.EnableMouseWheel then
+            option:EnableMouseWheel(true)
+        end
+        option:SetScript("OnMouseWheel", function(_, delta)
+            local form = self.form
+            if not form or not form.fields or not form.fields[2] or form.fields[2].kind ~= "duration" then
+                return
+            end
+            self:AdjustRow(2, delta)
         end)
         if ns.UI and ns.UI.BindKeyFocus then
             ns.UI:BindKeyFocus(option)
@@ -883,34 +899,51 @@ function SellForm:StepDuration(delta)
     return self:SetDuration(value)
 end
 
-function SellForm:Horizontal(delta)
+function SellForm:AdjustRow(index, delta)
     local form = self.form
     if not form then
-        return
+        return false
     end
     if ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting() then
-        return
+        return false
     end
-    local field = form.fields and form.fields[form.selected]
+    local field = form.fields and form.fields[index]
     if not field then
-        return
+        return false
+    end
+    delta = tonumber(delta) or 0
+    if delta == 0 then
+        return false
     end
     if field.kind == "duration" then
-        self:StepDuration(delta)
-        return
+        return self:StepDuration(delta)
     end
-    if field.kind ~= "money" then
-        return
+    local value
+    if field.kind == "quantity" then
+        local maximum = math.max(1, tonumber(field.max) or 1)
+        value = math.max(1, math.min(maximum, (tonumber(field.value) or 1) + delta))
+    elseif field.kind == "money" then
+        value = math.max(0, (tonumber(field.value) or 0) + delta)
+    else
+        return false
     end
-    local value = math.max(0, (tonumber(field.value) or 0) + (tonumber(delta) or 0))
     if value == field.value then
-        return
+        return false
     end
     local ok, err = ns.Sell:SetField(form, field.key, value)
     if not ok and err then
         ns.UI:SetMessage(err, true)
     end
     self:Render()
+    return ok
+end
+
+function SellForm:Horizontal(delta)
+    local form = self.form
+    if not form then
+        return
+    end
+    self:AdjustRow(form.selected, delta)
 end
 
 function SellForm:EditSelected()
@@ -999,12 +1032,14 @@ function SellForm:Key(token)
     end
     if token == "Esc" or token == "q" or token == "Backspace" then
         self:Hide()
-    elseif token == "j" or token == "Down" or token == "Tab" then
+    elseif token == "j" or token == "s" or token == "Down" or token == "Tab" then
         self:Select(1)
-    elseif token == "k" or token == "Up" or token == "S-Tab" then
+    elseif token == "k" or token == "w" or token == "Up" or token == "S-Tab" then
         self:Select(-1)
-    elseif token == "h" or token == "l" then
-        self:Horizontal(token == "l" and 1 or -1)
+    elseif token == "h" or token == "a" then
+        self:Horizontal(-1)
+    elseif token == "l" or token == "d" then
+        self:Horizontal(1)
     elseif token == "i" or token == "e" then
         self:EditSelected()
     elseif token == "+" or token == "=" then

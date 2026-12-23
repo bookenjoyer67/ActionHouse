@@ -82,6 +82,9 @@ local function newObject(kind, name)
         RegisterForClicks = function(self, ...)
             self.__clicks = { ... }
         end,
+        EnableMouseWheel = function(self, enabled)
+            self.__mouseWheel = enabled
+        end,
         SetAttribute = function(self, key, value)
             self.__attributes[key] = value
         end,
@@ -2715,20 +2718,119 @@ ns.UI.sellForm:Key("h")
 check("h stops the price at zero", ns.Sell:GetField(sellForm, "unitPrice").value == 0)
 ns.UI.sellForm:Key("l")
 check("l raises a zero price by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 1)
-sellForm.selected = 1
 ns.UI.sellForm:Render()
 do
-    local quantityBeforeHorizontal = ns.Sell:GetField(sellForm, "quantity").value
-    local priceBeforeHorizontal = ns.Sell:GetField(sellForm, "unitPrice").value
-    local durationBeforeHorizontal = ns.Sell:GetField(sellForm, "duration").value
-    ns.UI.sellForm:Key("l")
-    ns.UI.sellForm:Key("h")
+    local fields = ns.UI.sellForm.fields
+    local durationOptions = ns.UI.sellForm.durationOptions
     check(
-        "h and l do nothing when a quantity row is selected",
-        ns.Sell:GetField(sellForm, "quantity").value == quantityBeforeHorizontal
-            and ns.Sell:GetField(sellForm, "unitPrice").value == priceBeforeHorizontal
-            and ns.Sell:GetField(sellForm, "duration").value == durationBeforeHorizontal
+        "sell form rows and duration options enable mouse wheel",
+        fields[1].__mouseWheel == true
+            and fields[2].__mouseWheel == true
+            and fields[3].__mouseWheel == true
+            and durationOptions[1].__mouseWheel == true
+            and durationOptions[2].__mouseWheel == true
+            and durationOptions[3].__mouseWheel == true
     )
+
+    ns.Sell:SetField(sellForm, "quantity", 5)
+    ns.Sell:SetField(sellForm, "duration", 1)
+    ns.Sell:SetField(sellForm, "unitPrice", 5)
+    sellForm.selected = 1
+    ns.UI.sellForm:Render()
+    ns.UI.sellForm:Key("l")
+    check("l raises selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 6)
+    ns.UI.sellForm:Key("d")
+    check("d raises selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 7)
+    ns.UI.sellForm:Key("h")
+    check("h lowers selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 6)
+    ns.UI.sellForm:Key("a")
+    check("a lowers selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 5)
+    ns.Sell:SetField(sellForm, "quantity", 1)
+    ns.UI.sellForm:Key("h")
+    check("quantity stops at one", ns.Sell:GetField(sellForm, "quantity").value == 1)
+    local maximumQuantity = ns.Sell:GetField(sellForm, "quantity").max
+    ns.Sell:SetField(sellForm, "quantity", maximumQuantity)
+    ns.UI.sellForm:Key("l")
+    check("quantity stops at the available amount", ns.Sell:GetField(sellForm, "quantity").value == maximumQuantity)
+
+    sellForm.selected = 1
+    ns.Sell:SetField(sellForm, "quantity", 5)
+    ns.UI.sellForm:Render()
+    fields[1].__scripts.OnMouseWheel(fields[1], 1)
+    check(
+        "wheel over quantity adjusts the hovered row without selecting it",
+        ns.Sell:GetField(sellForm, "quantity").value == 6 and sellForm.selected == 1
+    )
+    fields[1].__scripts.OnMouseWheel(fields[1], -1)
+    check("wheel down over quantity lowers by one", ns.Sell:GetField(sellForm, "quantity").value == 5)
+    ns.Sell:SetField(sellForm, "quantity", 1)
+    fields[1].__scripts.OnMouseWheel(fields[1], -1)
+    check("wheel quantity stops at one", ns.Sell:GetField(sellForm, "quantity").value == 1)
+    ns.Sell:SetField(sellForm, "quantity", maximumQuantity)
+    fields[1].__scripts.OnMouseWheel(fields[1], 1)
+    check("wheel quantity stops at available", ns.Sell:GetField(sellForm, "quantity").value == maximumQuantity)
+
+    sellForm.selected = 1
+    ns.Sell:SetField(sellForm, "duration", 1)
+    ns.UI.sellForm:Render()
+    fields[2].__scripts.OnMouseWheel(fields[2], 1)
+    check(
+        "wheel over duration steps up without selecting it",
+        ns.Sell:GetField(sellForm, "duration").value == 2 and sellForm.selected == 1
+    )
+    durationOptions[2].__scripts.OnMouseWheel(durationOptions[2], 1)
+    check("wheel over duration option steps to 24h", ns.Sell:GetField(sellForm, "duration").value == 3)
+    durationOptions[3].__scripts.OnMouseWheel(durationOptions[3], 1)
+    check("wheel duration stops at 24h", ns.Sell:GetField(sellForm, "duration").value == 3)
+    durationOptions[1].__scripts.OnMouseWheel(durationOptions[1], -1)
+    durationOptions[1].__scripts.OnMouseWheel(durationOptions[1], -1)
+    check("wheel duration steps down to 2h", ns.Sell:GetField(sellForm, "duration").value == 1)
+    durationOptions[1].__scripts.OnMouseWheel(durationOptions[1], -1)
+    check("wheel duration stops at 2h", ns.Sell:GetField(sellForm, "duration").value == 1)
+
+    ns.Sell:SetField(sellForm, "unitPrice", 5)
+    sellForm.priceTouched = false
+    sellForm.priceSource = "vendor"
+    ns.UI.sellForm:Render()
+    fields[3].__scripts.OnMouseWheel(fields[3], 1)
+    check(
+        "wheel over price raises by 1c and marks it manual without selecting it",
+        ns.Sell:GetField(sellForm, "unitPrice").value == 6
+            and sellForm.priceTouched == true
+            and sellForm.priceSource == "manual"
+            and sellForm.selected == 1
+    )
+    fields[3].__scripts.OnMouseWheel(fields[3], -1)
+    check("wheel down over price lowers by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 5)
+    ns.Sell:SetField(sellForm, "unitPrice", 0)
+    fields[3].__scripts.OnMouseWheel(fields[3], -1)
+    check("wheel price stops at zero", ns.Sell:GetField(sellForm, "unitPrice").value == 0)
+    fields[3].__scripts.OnMouseWheel(fields[3], 1)
+    check("wheel raises zero price by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 1)
+
+    sellForm.selected = 1
+    ns.UI.sellForm:Key("s")
+    check("s selects the next sell field", sellForm.selected == 2, sellForm.selected)
+    ns.UI.sellForm:Key("w")
+    check("w selects the previous sell field", sellForm.selected == 1, sellForm.selected)
+
+    ns.Sell:SetField(sellForm, "quantity", 5)
+    ns.Sell:SetField(sellForm, "duration", 2)
+    ns.Sell:SetField(sellForm, "unitPrice", 5)
+    local savedPosting = ns.Sell.posting
+    ns.Sell.posting = true
+    fields[1].__scripts.OnMouseWheel(fields[1], 1)
+    fields[2].__scripts.OnMouseWheel(fields[2], 1)
+    fields[3].__scripts.OnMouseWheel(fields[3], 1)
+    check(
+        "wheel adjustments are ignored while posting",
+        ns.Sell:GetField(sellForm, "quantity").value == 5
+            and ns.Sell:GetField(sellForm, "duration").value == 2
+            and ns.Sell:GetField(sellForm, "unitPrice").value == 5
+    )
+    ns.Sell.posting = savedPosting
+    ns.Sell:SetField(sellForm, "quantity", maximumQuantity)
+    ns.Sell:SetField(sellForm, "duration", 3)
 end
 ns.Sell:SetField(sellForm, "unitPrice", 1200)
 sellForm.selected = 3
