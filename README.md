@@ -173,12 +173,12 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 
 | Key | Action |
 | --- | --- |
-| `j` / `k` | down / up (counts work) |
+| `j` / `k`, `s` / `w` | down / up (counts work; unbind movement keys to use `s` / `w`) |
 | `gg` / `G` | first / last row |
 | `Ctrl-d` / `Ctrl-u` | half page |
 | `Ctrl-f` / `Ctrl-b` | full page |
 | `H` / `M` / `L` | top / middle / bottom of the screen |
-| `gt` / `gT`, `Tab` / `Shift-Tab` | next / previous tab |
+| `gt` / `gT`, `Tab` / `Shift-Tab`, `d` / `a` | next / previous tab |
 | `/` | search |
 | `?` | help |
 | `:` | command line |
