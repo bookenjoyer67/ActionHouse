@@ -21,9 +21,9 @@ local PRICE_PART_WIDTH = 58
 local PRICE_PART_HEIGHT = 18
 local PRICE_PART_GAP = 4
 local PRICE_PARTS = {
-    { key = "gold", unit = "g", copper = 10000 },
-    { key = "silver", unit = "s", copper = 100 },
-    { key = "copper", unit = "c", copper = 1 },
+    { key = "gold", copper = 10000, icon = "Interface\\MoneyFrame\\UI-GoldIcon" },
+    { key = "silver", copper = 100, icon = "Interface\\MoneyFrame\\UI-SilverIcon" },
+    { key = "copper", copper = 1, icon = "Interface\\MoneyFrame\\UI-CopperIcon" },
 }
 local DEFAULT_FOOTER =
     "j/k select   h/l price value   +/- adjust   i/e type price   Enter save/post   Esc back"
@@ -117,8 +117,8 @@ function SellForm:StylePricePart(part, rowIndex)
         local width = part.label.GetStringWidth and part.label:GetStringWidth() or (#part.label:GetText() * 6)
         local height = math.max(10, (part:GetHeight() or 18) - 4)
         part.selection:ClearAllPoints()
-        part.selection:SetPoint("CENTER", part, "CENTER", 0, 0)
-        part.selection:SetSize(math.min(math.max(8, (part:GetWidth() or 58) - 4), width + 4), height)
+        part.selection:SetPoint("CENTER", part.label, "CENTER", 0, 0)
+        part.selection:SetSize(math.min(math.max(8, (part:GetWidth() or 58) - 18), width + 4), height)
         part.selection:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.78)
         part.selection:Show()
         part.label:SetTextColor(COLORS.bg[1], COLORS.bg[2], COLORS.bg[3])
@@ -315,7 +315,6 @@ function SellForm:New(parent)
         for _, definition in ipairs(PRICE_PARTS) do
             local part = CreateFrame("Frame", nil, row)
             part.key = definition.key
-            part.unit = definition.unit
             part.copper = definition.copper
             part:EnableMouse(true)
             if part.SetFrameLevel then
@@ -325,9 +324,13 @@ function SellForm:New(parent)
             part.bg:SetAllPoints()
             part.selection = part:CreateTexture(nil, "BORDER")
             part.selection:Hide()
+            part.icon = part:CreateTexture(nil, "ARTWORK")
+            part.icon:SetTexture(definition.icon)
+            part.icon:SetPoint("RIGHT", part, "RIGHT", -3, 0)
             part.label = ns.Fonts:Create(part, "ARTWORK", "ChatFontNormal")
-            part.label:SetAllPoints()
-            part.label:SetJustifyH("CENTER")
+            part.label:SetPoint("LEFT", part, "LEFT", 4, 0)
+            part.label:SetPoint("RIGHT", part, "RIGHT", -15, 0)
+            part.label:SetJustifyH("RIGHT")
             part.label:SetJustifyV("MIDDLE")
             part:SetScript("OnMouseDown", function(_, button)
                 if button ~= nil and button ~= "LeftButton" and button ~= 1 then
@@ -564,6 +567,9 @@ function SellForm:Layout()
     for index, row in ipairs(self.fields) do
         for partIndex, part in ipairs(self.priceParts[index] or {}) do
             part:SetSize(partWidth, partHeight)
+            if part.icon then
+                part.icon:SetSize(S(12), S(12))
+            end
             part:ClearAllPoints()
             part:SetPoint(
                 "LEFT",
@@ -1029,7 +1035,8 @@ function SellForm:Render()
                             part.label:SetText(self.input.text ~= "" and (self.input.text .. "_") or "_")
                         end
                     else
-                        part.label:SetText(tostring(values[part.key] or 0) .. part.unit)
+                        local value = values[part.key] or 0
+                        part.label:SetText(value > 0 and tostring(value) or "")
                     end
                     part:Show()
                     self:StylePricePart(part, index)

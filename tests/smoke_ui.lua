@@ -195,6 +195,10 @@ local function newObject(kind, name)
             self.__color = { r, g, b, a }
             return self
         end,
+        SetTexture = function(self, path)
+            self.__texture = path
+            return self
+        end,
         SetCursorPosition = function(self, position)
             self.__cursor = position
         end,
@@ -2696,7 +2700,9 @@ check(
         and ns.UI.sellForm.input.part == "silver"
         and ns.UI.sellForm.input.text == "13"
         and ns.UI.sellForm.input.replace == true
+        and ns.UI.sellForm.priceParts[3][1].label:GetText() == ""
         and ns.UI.sellForm.priceParts[3][2].label:GetText() == "13"
+        and ns.UI.sellForm.priceParts[3][3].label:GetText() == ""
         and ns.UI.sellForm.priceParts[3][2].selection:IsShown()
         and ns.UI.sellForm.priceParts[3][2].selection:GetWidth() > 0
         and ns.UI.sellForm.priceHint:IsShown()
@@ -2745,9 +2751,15 @@ check(
         and ns.UI.sellForm.input == nil
         and sellForm.priceTouched == true
         and sellForm.priceSource == "manual"
-        and ns.UI.sellForm.priceParts[3][1].label:GetText() == "2g"
-        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "45s"
-        and ns.UI.sellForm.priceParts[3][3].label:GetText() == "7c"
+        and ns.UI.sellForm.priceParts[3][1].label:GetText() == "2"
+        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "45"
+        and ns.UI.sellForm.priceParts[3][3].label:GetText() == "7"
+        and ns.UI.sellForm.priceParts[3][1].icon.__texture == "Interface\\MoneyFrame\\UI-GoldIcon"
+        and ns.UI.sellForm.priceParts[3][2].icon.__texture == "Interface\\MoneyFrame\\UI-SilverIcon"
+        and ns.UI.sellForm.priceParts[3][3].icon.__texture == "Interface\\MoneyFrame\\UI-CopperIcon"
+        and ns.UI.sellForm.priceParts[3][1].icon:IsShown()
+        and ns.UI.sellForm.priceParts[3][2].icon:IsShown()
+        and ns.UI.sellForm.priceParts[3][3].icon:IsShown()
         and not ns.UI.sellForm.priceParts[3][1].selection:IsShown()
         and not ns.UI.sellForm.priceHint:IsShown()
 )
