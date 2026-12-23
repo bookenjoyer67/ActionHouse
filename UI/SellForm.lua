@@ -16,12 +16,30 @@ local DURATION_OPTION_X = 100
 local DURATION_OPTION_WIDTH = 48
 local DURATION_OPTION_HEIGHT = 18
 local DURATION_OPTION_GAP = 4
+local PRICE_PART_X = 130
+local PRICE_PART_WIDTH = 58
+local PRICE_PART_HEIGHT = 18
+local PRICE_PART_GAP = 4
+local PRICE_PARTS = {
+    { key = "gold", unit = "g", copper = 10000 },
+    { key = "silver", unit = "s", copper = 100 },
+    { key = "copper", unit = "c", copper = 1 },
+}
 local DEFAULT_FOOTER =
-    "j/k select   h/l/a/d or wheel adjust   i/e click edit   +/- step   Enter/Space post   Esc back"
+    "j/k select   Tab price parts   h/l/a/d or wheel adjust   i/e edit   Enter/Space post   Esc back"
 local COLORS = ns.Theme:Current()
 
 local function S(value)
     return ns.Fonts:Scale(value)
+end
+
+local function moneyParts(copper)
+    copper = math.max(0, math.floor(tonumber(copper) or 0))
+    return {
+        gold = math.floor(copper / 10000),
+        silver = math.floor((copper % 10000) / 100),
+        copper = copper % 100,
+    }
 end
 local STATUS_COLORS = {
     pending = COLORS.dim,
@@ -46,6 +64,33 @@ function SellForm:StyleButton(button)
     end
     button.bg:SetColorTexture(color[1], color[2], color[3], alpha)
     button.label:SetTextColor(color[1], color[2], color[3])
+end
+
+function SellForm:StylePricePart(part, rowIndex)
+    if not part then
+        return
+    end
+    local form = self.form
+    local posting = ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting()
+    local selected = form and form.selected == rowIndex
+    local focused = selected and self.priceFocus == part.key
+    local color
+    local alpha
+    if posting then
+        color = COLORS.dim
+        alpha = 0.08
+    elseif focused then
+        color = COLORS.gold
+        alpha = part.hover and 0.36 or 0.26
+    elseif part.hover then
+        color = COLORS.gold
+        alpha = 0.18
+    else
+        color = COLORS.text
+        alpha = selected and 0.12 or 0.06
+    end
+    part.bg:SetColorTexture(color[1], color[2], color[3], alpha)
+    part.label:SetTextColor(color[1], color[2], color[3])
 end
 
 function SellForm:StyleDurationOption(option)
@@ -136,6 +181,7 @@ function SellForm:New(parent)
     self.frame:SetFrameLevel(parent:GetFrameLevel() + 50)
     self.frame:EnableMouse(true)
     self.frame:Hide()
+    self.priceFocus = "copper"
 
     self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
     self.bg:SetAllPoints()
@@ -202,13 +248,79 @@ function SellForm:New(parent)
             row:EnableMouseWheel(true)
         end
         row:SetScript("OnMouseWheel", function(_, delta)
-            self:AdjustRow(index, delta)
+            local form = self.form
+            local field = form and form.fields and form.fields[index]
+            if field and field.kind == "money" then
+                self:AdjustPart(index, "copper", delta)
+            else
+                self:AdjustRow(index, delta)
+            end
         end)
         row:Hide()
         if ns.UI and ns.UI.BindKeyFocus then
             ns.UI:BindKeyFocus(row)
         end
         self.fields[index] = row
+    end
+
+    self.priceParts = {}
+    for index, row in ipairs(self.fields) do
+        local parts = {}
+        for _, definition in ipairs(PRICE_PARTS) do
+            local part = CreateFrame("Frame", nil, row)
+            part.key = definition.key
+            part.unit = definition.unit
+            part.copper = definition.copper
+            part:EnableMouse(true)
+            if part.SetFrameLevel then
+                part:SetFrameLevel(row:GetFrameLevel() + 1)
+            end
+            part.bg = part:CreateTexture(nil, "BACKGROUND")
+            part.bg:SetAllPoints()
+            part.label = ns.Fonts:Create(part, "ARTWORK", "ChatFontNormal")
+            part.label:SetAllPoints()
+            part.label:SetJustifyH("CENTER")
+            part.label:SetJustifyV("MIDDLE")
+            part:SetScript("OnMouseDown", function(_, button)
+                if button ~= nil and button ~= "LeftButton" and button ~= 1 then
+                    return
+                end
+                local form = self.form
+                if not form or not form.fields or not form.fields[index] then
+                    return
+                end
+                if form.fields[index].kind ~= "money" then
+                    return
+                end
+                if ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting() then
+                    return
+                end
+                form.selected = index
+                self.priceFocus = part.key
+                self:Render()
+                self:EditSelected()
+            end)
+            part:SetScript("OnEnter", function()
+                part.hover = true
+                self:StylePricePart(part, index)
+            end)
+            part:SetScript("OnLeave", function()
+                part.hover = nil
+                self:StylePricePart(part, index)
+            end)
+            if part.EnableMouseWheel then
+                part:EnableMouseWheel(true)
+            end
+            part:SetScript("OnMouseWheel", function(_, delta)
+                self:AdjustPart(index, part.key, delta)
+            end)
+            if ns.UI and ns.UI.BindKeyFocus then
+                ns.UI:BindKeyFocus(part)
+            end
+            parts[#parts + 1] = part
+            part:Hide()
+        end
+        self.priceParts[index] = parts
     end
 
     self.durationOptions = {}
@@ -378,6 +490,23 @@ function SellForm:Layout()
         row.label:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
         row.label:SetHeight(fieldLineHeight)
     end
+    local partWidth = S(PRICE_PART_WIDTH)
+    local partHeight = S(PRICE_PART_HEIGHT)
+    local partGap = S(PRICE_PART_GAP)
+    for index, row in ipairs(self.fields) do
+        for partIndex, part in ipairs(self.priceParts[index] or {}) do
+            part:SetSize(partWidth, partHeight)
+            part:ClearAllPoints()
+            part:SetPoint(
+                "LEFT",
+                row,
+                "LEFT",
+                S(PRICE_PART_X) + ((partIndex - 1) * (partWidth + partGap)),
+                0
+            )
+        end
+    end
+
     local durationRow = self.fields[2]
     local optionWidth = S(DURATION_OPTION_WIDTH)
     local optionHeight = S(DURATION_OPTION_HEIGHT)
@@ -446,6 +575,7 @@ function SellForm:Show(form)
         return
     end
     self.form = form
+    self.priceFocus = "copper"
     self:Layout()
     self:Render()
     self.frame:Show()
@@ -803,16 +933,34 @@ function SellForm:Render()
         local field = form.fields and form.fields[index]
         if field then
             local prefix = index == form.selected and "> " or "  "
-            if field.kind == "duration" then
+            if field.kind == "money" then
                 row.label:SetText(prefix .. ns.Sell:FieldLabel(field))
+                local values = moneyParts(field.value)
+                for _, part in ipairs(self.priceParts[index] or {}) do
+                    part.label:SetText(tostring(values[part.key] or 0) .. part.unit)
+                    part:Show()
+                    self:StylePricePart(part, index)
+                end
             else
-                row.label:SetText(
-                    string.format("%s%-12s %s", prefix, ns.Sell:FieldLabel(field), ns.Sell:FieldDisplay(field))
-                )
+                for _, part in ipairs(self.priceParts[index] or {}) do
+                    part.hover = nil
+                    part:Hide()
+                end
+                if field.kind == "duration" then
+                    row.label:SetText(prefix .. ns.Sell:FieldLabel(field))
+                else
+                    row.label:SetText(
+                        string.format("%s%-12s %s", prefix, ns.Sell:FieldLabel(field), ns.Sell:FieldDisplay(field))
+                    )
+                end
             end
             self:StyleFieldRow(row, index)
             row:Show()
         else
+            for _, part in ipairs(self.priceParts[index] or {}) do
+                part.hover = nil
+                part:Hide()
+            end
             row.hover = nil
             row:Hide()
         end
@@ -856,6 +1004,40 @@ function SellForm:Select(delta)
     end
     while form.selected > #form.fields do
         form.selected = form.selected - #form.fields
+    end
+    self:Render()
+end
+
+function SellForm:Tab(delta)
+    local form = self.form
+    if not form or not form.fields or #form.fields == 0 then
+        return
+    end
+    local controls = {}
+    for index, field in ipairs(form.fields) do
+        if field.kind == "money" then
+            for _, definition in ipairs(PRICE_PARTS) do
+                controls[#controls + 1] = { row = index, part = definition.key }
+            end
+        else
+            controls[#controls + 1] = { row = index }
+        end
+    end
+    if #controls == 0 then
+        return
+    end
+    local focus = self.priceFocus or "copper"
+    local current = 1
+    for position, control in ipairs(controls) do
+        if control.row == form.selected and (not control.part or control.part == focus) then
+            current = position
+            break
+        end
+    end
+    local target = controls[((current - 1 + (delta or 1)) % #controls) + 1]
+    form.selected = target.row
+    if target.part then
+        self.priceFocus = target.part
     end
     self:Render()
 end
@@ -938,12 +1120,52 @@ function SellForm:AdjustRow(index, delta)
     return ok
 end
 
+function SellForm:AdjustPart(index, partKey, delta)
+    local form = self.form
+    if not form then
+        return false
+    end
+    if ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting() then
+        return false
+    end
+    local field = form.fields and form.fields[index]
+    if not field or field.kind ~= "money" then
+        return false
+    end
+    local definition
+    for _, entry in ipairs(PRICE_PARTS) do
+        if entry.key == partKey then
+            definition = entry
+            break
+        end
+    end
+    delta = tonumber(delta) or 0
+    if not definition or delta == 0 then
+        return false
+    end
+    local value = math.max(0, (tonumber(field.value) or 0) + (delta * definition.copper))
+    if value == field.value then
+        return false
+    end
+    local ok, err = ns.Sell:SetField(form, field.key, value)
+    if not ok and err then
+        ns.UI:SetMessage(err, true)
+    end
+    self:Render()
+    return ok
+end
+
 function SellForm:Horizontal(delta)
     local form = self.form
     if not form then
         return
     end
-    self:AdjustRow(form.selected, delta)
+    local field = form.fields and form.fields[form.selected]
+    if field and field.kind == "money" then
+        self:AdjustPart(form.selected, self.priceFocus or "copper", delta)
+    else
+        self:AdjustRow(form.selected, delta)
+    end
 end
 
 function SellForm:EditSelected()
@@ -1032,9 +1254,13 @@ function SellForm:Key(token)
     end
     if token == "Esc" or token == "q" or token == "Backspace" then
         self:Hide()
-    elseif token == "j" or token == "s" or token == "Down" or token == "Tab" then
+    elseif token == "Tab" then
+        self:Tab(1)
+    elseif token == "S-Tab" then
+        self:Tab(-1)
+    elseif token == "j" or token == "s" or token == "Down" then
         self:Select(1)
-    elseif token == "k" or token == "w" or token == "Up" or token == "S-Tab" then
+    elseif token == "k" or token == "w" or token == "Up" then
         self:Select(-1)
     elseif token == "h" or token == "a" then
         self:Horizontal(-1)

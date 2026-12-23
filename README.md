@@ -77,7 +77,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 - Lists auctionable items from your bags.
 - Searching the bag list with no matches automatically switches to Buy and searches the auction house for the same text.
-- Posting form for quantity, duration, starting bid, buyout, and unit price. Use `j`/`k` or `W`/`S` to select a field, click or use `i`/`e` to edit quantity and prices, and choose duration from the clickable `2h`/`8h`/`24h` options. Use `h`/`l` or `A`/`D`—or scroll the mouse wheel over a row—to adjust quantity by 1, step duration, or lower/raise the price by 1c. `+`/`-` still adjust prices by 1s.
+- Posting form for quantity, duration, starting bid, buyout, and unit price. Use `j`/`k` or `W`/`S` to select a field, click or use `i`/`e` to edit quantity and prices, and choose duration from the clickable `2h`/`8h`/`24h` options. Price rows show separate gold, silver, and copper values: `Tab`/`Shift-Tab` move through them, and `h`/`l` or `A`/`D`—or scrolling over a value—adjusts that unit by 1, carrying or borrowing across units. Scrolling over quantity or duration adjusts those fields too. `+`/`-` still adjust prices by 1s.
 - Auto-price from the lowest matching listing minus 1c when Blizzard's auto-price is available.
 - Shows deposit, expected total, and the price source.
 - Handles both item and commodity posting, including Blizzard's post-confirmation dialog.
