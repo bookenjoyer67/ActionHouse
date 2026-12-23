@@ -315,13 +315,9 @@ function Auctionator:MarketStatus(ownPrice, info, ownPrices)
         return nil
     end
 
-    local code
+    local code = "best"
     if lowPrice < ownPrice then
-        code = ownPrices and ownPrices[lowPrice] and "ownlow" or "undercut"
-    elseif lowPrice == ownPrice then
-        code = "low"
-    else
-        code = "below"
+        code = ownPrices and ownPrices[lowPrice] and "competitive" or "undercut"
     end
 
     return {

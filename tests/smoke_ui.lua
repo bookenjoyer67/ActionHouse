@@ -4170,7 +4170,7 @@ do
     flushTimers()
     check(
         "Auctionator update refreshes owned market status",
-        ns.UI.state.rows[marketIndex or 1].marketCode == "below"
+        ns.UI.state.rows[marketIndex or 1].marketCode == "best"
             and marketFrame.texts[8]:GetText() == "best deals anywhere",
         tostring(ns.UI.state.rows[marketIndex or 1].marketCode) .. "/" .. marketFrame.texts[8]:GetText()
     )
@@ -4200,19 +4200,18 @@ do
         end
     end
     check(
-        "owned market identifies lower own listing",
+        "owned market is competitive when a lower own listing exists",
         possibleRow
-            and possibleRow.marketCode == "ownlow"
-            and possibleRow.marketLabel == "your undercut"
+            and possibleRow.marketCode == "competitive"
+            and possibleRow.marketLabel == "competitive"
             and tostring(possibleRow.marketDetail):find("another of your listings", 1, true) ~= nil,
         possibleRow and possibleRow.marketCode
     )
     check(
-        "owned market identifies own low",
+        "owned market is best deal at scanned low",
         atLowRow
-            and atLowRow.marketCode == "low"
-            and atLowRow.marketLabel == "your low"
-            and tostring(atLowRow.marketDetail):find("your low", 1, true) ~= nil,
+            and atLowRow.marketCode == "best"
+            and atLowRow.marketLabel == "best deals anywhere",
         atLowRow and atLowRow.marketCode
     )
     table.remove(ownedResults, 1)

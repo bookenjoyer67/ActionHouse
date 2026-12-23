@@ -578,11 +578,11 @@ do
     eq("auctionator market undercut", market and market.code, "undercut")
     eq("auctionator market undercut price", market and market.price, 1000)
     market = A:MarketStatus(1200, { price = 1000, age = 2 }, { [1000] = true })
-    eq("auctionator market own undercut", market and market.code, "ownlow")
+    eq("auctionator market competitive from own listing", market and market.code, "competitive")
     market = A:MarketStatus(1200, { price = 1200, age = 0 }, { [1200] = true })
-    eq("auctionator market own low", market and market.code, "low")
+    eq("auctionator market best deal at low", market and market.code, "best")
     market = A:MarketStatus(1200, { price = 1300, age = 1 }, { [1200] = true })
-    eq("auctionator market below low", market and market.code, "below")
+    eq("auctionator market best deal below low", market and market.code, "best")
     eq("auctionator market ignores missing price", A:MarketStatus(1200, nil, {}), nil)
 
     mock.priceID = 1300
