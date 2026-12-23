@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Rename owned market statuses
+- Show Auctionator market status on owned auctions
+
+
 ## 1.0.0
 
 - Show an Owned **MARKET** column from Auctionator's scanned low: undercut, review when a lower own listing is present, competitive, or best deals anywhere, with the compared price and scan age in row details.
