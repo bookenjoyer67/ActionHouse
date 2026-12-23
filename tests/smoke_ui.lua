@@ -8106,7 +8106,7 @@ do
     ns.Auction:ClearPending()
     ns.UI.state.search = ""
     ns.UI.state.filter = ""
-    local function sharedInfo(auctionID, quantity, buyout, status)
+    local function sharedInfo(auctionID, quantity, buyout, status, timeLeftSeconds)
         return {
             auctionID = auctionID,
             itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
@@ -8114,7 +8114,7 @@ do
             quantity = quantity,
             bidAmount = buyout,
             buyoutAmount = buyout,
-            timeLeftSeconds = 3000,
+            timeLeftSeconds = timeLeftSeconds or 3000,
             status = status,
             bidder = nil,
         }
@@ -8130,11 +8130,23 @@ do
     ownedResults = {
         sharedInfo(4001, 12, 936, 1),
         sharedInfo(4001, 31, 2294, 1),
-        sharedInfo(4001, 208, 78, 0),
+        sharedInfo(4001, 208, 78, 0, 60),
     }
     ns.UI:SetTab("owned")
     ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
     flushTimers()
+    check(
+        "owned sold rows pin above sooner active rows",
+        ns.UI.state.rows[1]
+            and ns.UI.state.rows[1].status == "sold"
+            and ns.UI.state.rows[2]
+            and ns.UI.state.rows[2].status == "sold"
+            and ns.UI.state.rows[3]
+            and ns.UI.state.rows[3].qty == 208,
+        tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].status)
+            .. "/"
+            .. tostring(ns.UI.state.rows[3] and ns.UI.state.rows[3].qty)
+    )
     check(
         "shared auction id renders sold and active rows separately",
         ns.UI.state:GetRowCount() == 3

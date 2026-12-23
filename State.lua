@@ -276,7 +276,15 @@ function State:SortRows(rows)
             order = index,
         }
     end
+    local ownedTab = self.tab == "owned"
     table.sort(entries, function(left, right)
+        if ownedTab then
+            local leftSold = left.row.status == "sold"
+            local rightSold = right.row.status == "sold"
+            if leftSold ~= rightSold then
+                return leftSold
+            end
+        end
         local a = left.key
         local b = right.key
         if a == nil and b ~= nil then

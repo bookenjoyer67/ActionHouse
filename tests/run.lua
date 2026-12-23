@@ -211,6 +211,32 @@ sorted:SetRows(fixtureRows(3), true)
 eq("sorted first", sorted.rows[1].name, "Item 003")
 eq("sorted last", sorted.rows[3].name, "Item 001")
 
+local ownedSorted = State.New()
+ownedSorted.tab = "owned"
+ownedSorted.sort = { field = "time", asc = true }
+ownedSorted:SetRows({
+    { name = "ActiveSoon", view = "owned", status = "active", timeValue = 10 },
+    { name = "SoldLate", view = "owned", status = "sold", timeValue = 300 },
+    { name = "Expired", view = "owned", status = "expired", timeValue = 5 },
+    { name = "SoldEarly", view = "owned", status = "sold", timeValue = 100 },
+}, true)
+eq("owned sold sort pins sold first", ownedSorted.rows[1].name, "SoldEarly")
+eq("owned sold sort orders sold group", ownedSorted.rows[2].name, "SoldLate")
+eq("owned sold sort keeps non-sold order", ownedSorted.rows[3].name, "Expired")
+eq("owned sold sort leaves active last", ownedSorted.rows[4].name, "ActiveSoon")
+ownedSorted.sort = { field = "time", asc = false }
+ownedSorted:SetRows(ownedSorted.rawRows, true)
+eq("owned sold desc keeps sold first", ownedSorted.rows[1].name, "SoldLate")
+eq("owned sold desc orders sold group", ownedSorted.rows[2].name, "SoldEarly")
+eq("owned sold desc keeps active before expired", ownedSorted.rows[3].name, "ActiveSoon")
+eq("owned sold desc leaves expired last", ownedSorted.rows[4].name, "Expired")
+ownedSorted.sort = { field = "name", asc = true }
+ownedSorted:SetRows(ownedSorted.rawRows, true)
+eq("owned name sort pins sold first", ownedSorted.rows[1].name, "SoldEarly")
+eq("owned name sort orders sold group", ownedSorted.rows[2].name, "SoldLate")
+eq("owned name sort orders non-sold", ownedSorted.rows[3].name, "ActiveSoon")
+eq("owned name sort leaves expired last", ownedSorted.rows[4].name, "Expired")
+
 local buyoutSorted = State.New()
 buyoutSorted.sort = { field = "buyout", asc = true }
 buyoutSorted:SetRows({
