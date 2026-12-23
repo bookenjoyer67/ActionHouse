@@ -1718,6 +1718,9 @@ function UI:RefreshDetails()
     if row.status and row.status ~= "active" then
         bits[#bits + 1] = row.status
     end
+    if row.marketDetail and row.marketDetail ~= "" then
+        bits[#bits + 1] = row.marketDetail
+    end
     if row.view == "sell" then
         bits[#bits + 1] = string.format("bag %s slot %s", tostring(row.bag), tostring(row.slot))
         if row.available then
