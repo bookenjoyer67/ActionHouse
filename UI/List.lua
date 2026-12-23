@@ -262,9 +262,9 @@ local function cellColor(key, row, highlighted)
         local code = tostring(row.marketCode or "")
         if code == "undercut" then
             return COLORS.red[1], COLORS.red[2], COLORS.red[3]
-        elseif code == "possible" or code == "atlow" then
+        elseif code == "ownlow" then
             return COLORS.gold[1], COLORS.gold[2], COLORS.gold[3]
-        elseif code == "below" then
+        elseif code == "low" or code == "below" then
             return COLORS.green[1], COLORS.green[2], COLORS.green[3]
         end
         return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]

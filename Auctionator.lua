@@ -317,9 +317,9 @@ function Auctionator:MarketStatus(ownPrice, info, ownPrices)
 
     local code
     if lowPrice < ownPrice then
-        code = ownPrices and ownPrices[lowPrice] and "possible" or "undercut"
+        code = ownPrices and ownPrices[lowPrice] and "ownlow" or "undercut"
     elseif lowPrice == ownPrice then
-        code = "atlow"
+        code = "low"
     else
         code = "below"
     end

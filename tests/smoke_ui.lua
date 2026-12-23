@@ -4200,13 +4200,19 @@ do
         end
     end
     check(
-        "owned market review when another own listing is lower",
-        possibleRow and possibleRow.marketCode == "possible" and possibleRow.marketLabel == "review",
+        "owned market identifies lower own listing",
+        possibleRow
+            and possibleRow.marketCode == "ownlow"
+            and possibleRow.marketLabel == "your undercut"
+            and tostring(possibleRow.marketDetail):find("another of your listings", 1, true) ~= nil,
         possibleRow and possibleRow.marketCode
     )
     check(
-        "owned market competitive matches own price",
-        atLowRow and atLowRow.marketCode == "atlow" and atLowRow.marketLabel == "competitive",
+        "owned market identifies own low",
+        atLowRow
+            and atLowRow.marketCode == "low"
+            and atLowRow.marketLabel == "your low"
+            and tostring(atLowRow.marketDetail):find("your low", 1, true) ~= nil,
         atLowRow and atLowRow.marketCode
     )
     table.remove(ownedResults, 1)
