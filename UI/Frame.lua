@@ -388,6 +388,7 @@ function UI:CreateFrame()
 
     self.prompt = ns.UI.Prompt:New(frame)
     self.help = ns.UI.Help:New(frame)
+    self.categorySheet = ns.UI.CategorySheet and ns.UI.CategorySheet:New(frame)
     self.confirm = ns.UI.Confirm:New(frame)
     self.sellForm = ns.UI.SellForm:New(frame)
     self.themePicker = ns.UI.ThemePicker:New(frame)
@@ -419,6 +420,9 @@ function UI:CreateFrame()
             self.blocker:Hide()
         end
         self:HideScanOverlay()
+        if self.categorySheet then
+            self.categorySheet.frame:Hide()
+        end
         self:SetUpdateDriver(false)
         self:ReleaseKeys()
     end)
@@ -739,6 +743,9 @@ function UI:PrepareScanLock()
     if self.help and self.help:IsShown() then
         self.help:Hide()
     end
+    if self.categorySheet then
+        self.categorySheet:Hide()
+    end
     self.state.mode = "NORMAL"
     self.state:ClearTransient()
     self.state:StopVisual()
@@ -973,6 +980,9 @@ function UI:SetTextScale(percent)
     end
     if self.help and self.help:IsShown() and self.help.Render then
         self.help:Render()
+    end
+    if self.categorySheet and self.categorySheet:IsShown() then
+        self.categorySheet:Layout()
     end
     if self.themePicker and self.themePicker:IsShown() and self.themePicker.Render then
         self.themePicker:Render()
@@ -1995,6 +2005,9 @@ function UI:ApplyTheme()
     if self.help and self.help.ApplyTheme then
         self.help:ApplyTheme()
     end
+    if self.categorySheet and self.categorySheet.ApplyTheme then
+        self.categorySheet:ApplyTheme()
+    end
     if self.confirm and self.confirm.ApplyTheme then
         self.confirm:ApplyTheme()
     end
@@ -2230,6 +2243,9 @@ function UI:IsUpdateDriverNeeded()
     if self.scanOverlay and self.scanOverlay:IsShown() then
         return true
     end
+    if self.categorySheet and self.categorySheet:IsShown() then
+        return true
+    end
     if not self.state or self.state.demo then
         return false
     end
@@ -2291,6 +2307,11 @@ function UI:RefreshUpgradesIfChanged()
 end
 
 function UI:OnUpdate(elapsed)
+    if self.categorySheet and self.categorySheet:IsShown() then
+        if not self.categorySheet:IsTriggerHeld() then
+            self:HideCategorySheet()
+        end
+    end
     if self.themeGag then
         self:UpdateThemeGag(elapsed)
     end
@@ -2741,6 +2762,27 @@ function UI:ShowHelp()
         self:ShowDefaultView()
     end
     self.help:Show()
+end
+
+function UI:ShowCategorySheetHold()
+    if not self.frame or not self.frame:IsShown() then
+        return false
+    end
+    if not self.categorySheet then
+        return false
+    end
+    local shown = self.categorySheet:ShowHeld()
+    if shown then
+        self:RefreshUpdateDriver()
+    end
+    return shown
+end
+
+function UI:HideCategorySheet()
+    if self.categorySheet and self.categorySheet:IsShown() then
+        self.categorySheet:Hide()
+        self:RefreshUpdateDriver()
+    end
 end
 
 function UI:OpenBoard(kind, opts)
@@ -3929,6 +3971,9 @@ function UI:Hide()
     end
     if self.help then
         self.help:Hide()
+    end
+    if self.categorySheet then
+        self.categorySheet:Hide()
     end
     if self.themePicker then
         self.themePicker:Hide()

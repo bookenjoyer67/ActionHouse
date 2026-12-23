@@ -1468,6 +1468,50 @@ do
     local clearMatches = Categories.Complete("@cl")
     eq("category completion clear", clearMatches[1], "@clear")
     eq("category completion ignores plain text", #Categories.Complete("copper"), 0)
+
+    local tree = Categories.Tree()
+    check("category tree loaded", type(tree) == "table" and #tree >= 10, tree and #tree)
+    local armorTree
+    local classCount = 0
+    for _, class in ipairs(tree) do
+        classCount = classCount + 1
+        check("category tree class has slug", type(class.slug) == "string" and class.slug ~= "")
+        check("category tree class has subclasses", type(class.subclasses) == "table")
+        if class.slug == "armor" then
+            armorTree = class
+        end
+    end
+    eq("category tree class count", classCount, 17)
+    check("category tree armor has mail", armorTree ~= nil)
+    local armorHasMail = false
+    local armorHasBoots = false
+    for _, subclass in ipairs(armorTree and armorTree.subclasses or {}) do
+        if subclass == "mail" then
+            armorHasMail = true
+        elseif subclass == "boots" then
+            armorHasBoots = true
+        end
+    end
+    check("category tree armor includes mail", armorHasMail)
+    check("category tree has no boots subclass", not armorHasBoots)
+
+    local mailBoots = Categories.ParseInput("@armor/mail boots")
+    check(
+        "category mail boots is subclass plus text",
+        mailBoots ~= nil
+            and mailBoots.action == "category"
+            and mailBoots.category.label == "@armor/mail"
+            and mailBoots.remainder == "boots",
+        mailBoots and mailBoots.remainder
+    )
+    local badBoots = Categories.ParseInput("@armor/mail/boots")
+    check("category third level boots rejected", badBoots == nil)
+
+    local guideLines = Categories.GuideLines()
+    check("category guide lines loaded", type(guideLines) == "table" and #guideLines >= 4)
+    local guideText = table.concat(guideLines, "\n")
+    check("category guide shows mail boots example", guideText:find("@armor/mail boots", 1, true) ~= nil)
+    check("category guide explains two levels", guideText:find("max 2 levels", 1, true) ~= nil)
 end
 
 do

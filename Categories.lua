@@ -429,6 +429,31 @@ function Categories.ToFilter(category)
     return filter
 end
 
+function Categories.Tree()
+    local tree = {}
+    for _, def in ipairs(CLASS_DEFS) do
+        local subclasses = {}
+        for _, sub in ipairs(def.subclasses) do
+            subclasses[#subclasses + 1] = sub.slug
+        end
+        tree[#tree + 1] = {
+            slug = def.slug,
+            subclasses = subclasses,
+        }
+    end
+    return tree
+end
+
+function Categories.GuideLines()
+    return {
+        "Syntax: @class or @class/subclass, then optional text (max 2 levels)",
+        '@armor/mail boots    mail armor matching "boots"',
+        "@armor/mail          all mail armor",
+        "@armor/mail/boots    invalid: only one subclass level",
+        "@clear boots         remove category, keep text",
+    }
+end
+
 function Categories.Complete(text)
     local raw = stripInput(text)
     if raw:sub(1, 1) ~= "@" or raw:find("%s") then

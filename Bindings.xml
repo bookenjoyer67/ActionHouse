@@ -5,4 +5,7 @@
     <Binding name="ACTIONHOUSE_HELP" category="ActionHouse" defaultKey="">
         ActionHouse_Help()
     </Binding>
+    <Binding name="ACTIONHOUSE_CATEGORY_SHEET" category="ActionHouse" defaultKey="">
+        ActionHouse_CategorySheet()
+    </Binding>
 </Bindings>

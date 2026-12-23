@@ -43,6 +43,7 @@ Scan.lua
 UI/List.lua
 UI/Prompt.lua
 UI/Help.lua
+UI/CategorySheet.lua
 UI/Confirm.lua
 UI/SellForm.lua
 UI/ThemePicker.lua
