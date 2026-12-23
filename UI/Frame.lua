@@ -761,7 +761,7 @@ function UI:IsScanLocked()
     end
     ns.Scan:Poll()
     local snapshot = ns.Scan:GetSnapshot()
-    return snapshot.running and snapshot.session ~= self.scanDismissedSession
+    return snapshot.running and not snapshot.subtle and snapshot.session ~= self.scanDismissedSession
 end
 
 function UI:BlockScanAction()
@@ -861,7 +861,7 @@ function UI:SyncScanState()
         end
     end
     local running = snapshot and snapshot.running and not self.state.demo
-    local locked = running and snapshot.session ~= self.scanDismissedSession
+    local locked = running and not snapshot.subtle and snapshot.session ~= self.scanDismissedSession
     if locked then
         if self.scanLockSession ~= snapshot.session then
             self.scanLockSession = snapshot.session
@@ -1910,11 +1910,16 @@ function UI:UpdateStatus()
         local percent = scanSnapshot.hasProgress
                 and string.format(" %d%%", math.floor(scanSnapshot.progress * 100 + 0.5))
             or ""
-        badge = "SCANNING" .. percent
-        if scanSnapshot.session == self.scanDismissedSession then
-            badge = badge .. " (UNLOCKED)"
+        if scanSnapshot.subtle then
+            badge = "scan" .. percent
+            badgeColor = COLORS.dim
+        else
+            badge = "SCANNING" .. percent
+            if scanSnapshot.session == self.scanDismissedSession then
+                badge = badge .. " (UNLOCKED)"
+            end
+            badgeColor = COLORS.gold
         end
-        badgeColor = COLORS.gold
     end
     self.titleBar.badge:SetText(badge)
     self.titleBar.badge:SetShown(badge ~= "")

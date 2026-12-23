@@ -18,6 +18,7 @@ local DEFAULTS = {
     valueLens = true,
     auctionatorPrices = true,
     auctionatorAutoScan = false,
+    auctionatorOwnedScan = true,
     postRulesEnabled = true,
     targets = {
         version = 1,
@@ -166,7 +167,7 @@ local function showUsage()
     ns:Print("  :search <text>  :filter <expr>  :sort <field> [asc|desc]  :set <key>=<value>")
     ns:Print("  :buy [qty]  :bid [money]  :messages  :version  :refresh  :more")
     ns:Print("  :scan [incremental|replicate|status]  :auctionator [lists|import|export|history|sync|status]")
-    ns:Print("  :history [itemID|name|clear]  :set ator=on|off  :set autoscan=on|off")
+    ns:Print("  :history [itemID|name|clear]  :set ator=on|off  :set autoscan=on|off  :set ownedscan=on|off")
     ns:Print("  :back  :tab <name>  :b / :blizzard  :q  :reload")
 end
 

@@ -1880,6 +1880,9 @@ function Manage:ApplyOwnedRows(wasPending, tab)
         if clearPin then
             self.cancelPin = nil
         end
+        if tab == "owned" and ns.Scan and type(ns.Scan.ScheduleOwnedStart) == "function" then
+            ns.Scan:ScheduleOwnedStart()
+        end
     end
     self:Touch()
 end
