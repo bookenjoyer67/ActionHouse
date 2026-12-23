@@ -4046,6 +4046,49 @@ check(
 )
 SimulatePopupCancel()
 check("cancelling Blizzard popup closes it without addon cancel", __securePopups.CANCEL_AUCTION == nil)
+do
+    local expectedID = ns.UI.state.rows[activeOwned or 1] and ns.UI.state.rows[activeOwned or 1].auctionID
+    ns.Keymap:OnKey("Enter", "ENTER")
+    check(
+        "Enter in Owned opens Blizzard cancel popup",
+        __securePopups.CANCEL_AUCTION ~= nil and __securePopups.CANCEL_AUCTION.data.auctionID == expectedID,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
+    )
+    SimulatePopupCancel()
+    ns.Keymap:OnKey("Space", "SPACE")
+    check(
+        "Space in Owned opens Blizzard cancel popup",
+        __securePopups.CANCEL_AUCTION ~= nil and __securePopups.CANCEL_AUCTION.data.auctionID == expectedID,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
+    )
+    SimulatePopupCancel()
+    ns.UI.state:SetCursor(1)
+    ns.UI.state:StartVisual()
+    ns.UI.state:SetCursor(2)
+    ns.UI:Refresh()
+    ns.Keymap:OnKey("Enter", "ENTER")
+    check(
+        "Enter cancels a visual Owned selection through the popup",
+        __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == expectedID
+            and ns.UI.state.visualAnchor == nil,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
+    )
+    SimulatePopupCancel()
+    ns.UI.state:SetCursor(1)
+    ns.UI.state:StartVisual()
+    ns.UI.state:SetCursor(2)
+    ns.UI:Refresh()
+    ns.Keymap:OnKey("Space", "SPACE")
+    check(
+        "Space cancels a visual Owned selection through the popup",
+        __securePopups.CANCEL_AUCTION ~= nil
+            and __securePopups.CANCEL_AUCTION.data.auctionID == expectedID
+            and ns.UI.state.visualAnchor == nil,
+        tostring(__securePopups.CANCEL_AUCTION and __securePopups.CANCEL_AUCTION.data.auctionID)
+    )
+    SimulatePopupCancel()
+end
 ns.UI.state:SetCursor(activeOwned or 1)
 ns.UI:Refresh()
 ns.UI:PrimaryAction("cancel")

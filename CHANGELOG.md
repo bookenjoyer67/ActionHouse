@@ -38,6 +38,7 @@
 
 ## Unreleased
 
+- Allow `Enter` and `Space` to cancel selected owned auctions, including visual selections, through the same Blizzard confirmation flow as `x`.
 - Accept quantity prompts with `Space` as well as `Enter`.
 - Replace the legacy `+`/`-` zoom bindings with `Ctrl-=` / `Ctrl--` (including shifted variants) and expand text zoom from 80–130% to 50–200%. Sell form price adjustment still uses `+`/`-`. Panels and the Sell form now fit smaller windows at high zoom, with the Sell form scrolling to keep the selected field visible.
 - Pin sold auctions to the top of the Owned tab regardless of the active sort field or direction, while preserving the chosen sort and stable ordering within the sold and non-sold rows.

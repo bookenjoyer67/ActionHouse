@@ -86,7 +86,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 ### Owned and Bids
 
-- Owned auctions with status, cancel fee, and cancellation. Cancelling opens Blizzard's native confirmation dialog with ActionHouse keys: `y` confirms and `n`/`Esc` cancels.
+- Owned auctions with status, cancel fee, and cancellation. Press `x`, `Enter`, `Space`, or right-click to cancel the selected auction(s), including a visual selection. Cancelling opens Blizzard's native confirmation dialog with ActionHouse keys: `y` confirms and `n`/`Esc` cancels.
 - Active bids with raise-bid and buyout actions.
 
 ### Cheap Upgrades
@@ -189,7 +189,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 | `f` | toggle favorite (Buy/Upgrades) |
 | `A` | search the selected item (or kit components) in Auctionator |
 | `b` / `B` / `Enter` in visual | buy selected commodity lots or non-commodity item auctions together |
-| `x` / `Delete` | cancel selected owned auction(s); visual selection cancels all selected, `Nx` cancels `N` from cursor |
+| `x` / `Delete` / `Enter` / `Space` | cancel selected owned auction(s); visual selection cancels all selected, `Nx` cancels `N` from cursor |
 | `v` / `V` | visual mode on the current row (in Sell, select stacks before `p`/`Enter` to batch post) |
 | left click / left drag | select a row / drag across rows to enter visual mode |
 | right click | Buy: open detail or purchase, Sell: post, Owned: cancel (clicked row or visual range) |
