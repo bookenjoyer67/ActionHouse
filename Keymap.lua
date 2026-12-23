@@ -86,6 +86,9 @@ function Keymap:OnKey(token, raw, isRepeat)
     end
 
     if ui:IsPromptOpen() then
+        if token == "Space" and ui.prompt and ui.prompt.historyKey == "qty" then
+            ui.prompt:Submit()
+        end
         return true
     end
 

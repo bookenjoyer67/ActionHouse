@@ -60,7 +60,7 @@ local LINES = {
     '  "Name"          exact item name search (native exact-match filter)',
     '  "2770"          quoted item ID/link opens that exact item\'s lots',
     "  Enter o Space   drill into a search row",
-    "  B               buy out an item; opens a quantity prompt",
+    "  B               buy out an item; opens a quantity prompt (Enter/Space accepts)",
     "                  commodity defaults to available at that price (buyqty)",
     "                  item defaults to 1 and buys only that buyout price",
     "  v / V then b/B  buy selected commodity lots or item auctions together",
