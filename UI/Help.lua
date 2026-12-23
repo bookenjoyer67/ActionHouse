@@ -40,7 +40,7 @@ local LINES = {
     "  Backspace       back; Esc closes the Sell form",
     "  A               search the selected item in Auctionator (when installed)",
     "  .               repeat the last buy or post rule (count overrides qty)",
-    "  Ctrl-= Ctrl--   zoom in / out (50-200%, default 100%, saved)",
+    "  Ctrl-= Ctrl--   zoom in / out (50-200%; Ctrl-wheel also zooms; saved)",
     "",
     "MOUSE",
     "  left click      select a row",

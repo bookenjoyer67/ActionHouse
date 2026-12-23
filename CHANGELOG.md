@@ -44,6 +44,7 @@
 
 ## Unreleased
 
+- Add `Ctrl` + mouse wheel zoom across the main list and panels without scrolling or adjusting values.
 - Allow `Enter` and `Space` to cancel selected owned auctions, including visual selections, through the same Blizzard confirmation flow as `x`.
 - Accept quantity prompts with `Space` as well as `Enter`.
 - Replace the legacy `+`/`-` zoom bindings with `Ctrl-=` / `Ctrl--` (including shifted variants) and expand text zoom from 80–130% to 50–200%. Sell form price adjustment still uses `+`/`-`. Panels and the Sell form now fit smaller windows at high zoom, with the Sell form scrolling to keep the selected field visible.

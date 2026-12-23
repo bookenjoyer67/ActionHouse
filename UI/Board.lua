@@ -139,6 +139,9 @@ function Board:New(parent)
     self.footer:SetWordWrap(false)
 
     self.frame:SetScript("OnMouseWheel", function(_, delta)
+        if ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta) then
+            return
+        end
         if self:IsShown() and not self.busy then
             self:Move(delta > 0 and -3 or 3)
         end

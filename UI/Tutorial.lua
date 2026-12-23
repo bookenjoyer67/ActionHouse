@@ -527,6 +527,9 @@ function TutorialPanel:CreateHub(parent)
         end
     end)
     frame:SetScript("OnMouseWheel", function(_, delta)
+        if ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta) then
+            return
+        end
         self:ScrollToc((delta or 0) > 0 and -1 or 1)
     end)
     frame:Hide()

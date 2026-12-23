@@ -1065,6 +1065,32 @@ shiftDown = true
 keyDown(catcher, "-")
 shiftDown = false
 check("ctrl shift minus zooms out", ns.db.textScale == 100, ns.db.textScale)
+do
+    local cursorBefore = ns.UI.state.cursor
+    ctrlDown = true
+    ns.UI.list.frame.__scripts.OnMouseWheel(ns.UI.list.frame, 1)
+    check(
+        "ctrl wheel zooms in on the main list",
+        ns.db.textScale == 105 and ns.UI.state.cursor == cursorBefore,
+        tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.state.cursor) .. "/" .. tostring(cursorBefore)
+    )
+    ns.UI.list.frame.__scripts.OnMouseWheel(ns.UI.list.frame, -1)
+    check(
+        "ctrl wheel zooms out on the main list",
+        ns.db.textScale == 100 and ns.UI.state.cursor == cursorBefore,
+        tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.state.cursor)
+    )
+    ctrlDown = false
+    ns.UI.list.frame.__scripts.OnMouseWheel(ns.UI.list.frame, -1)
+    check(
+        "plain wheel still scrolls the main list",
+        ns.db.textScale == 100 and ns.UI.state.cursor ~= cursorBefore,
+        tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.state.cursor) .. "/" .. tostring(cursorBefore)
+    )
+    ns.UI.state:SetCursor(cursorBefore)
+    ns.UI:Refresh()
+end
+ctrlDown = true
 ns.UI:SetTextScale(50)
 keyDown(catcher, "-")
 check("text scale clamps at minimum", ns.db.textScale == 50, ns.db.textScale)
@@ -2693,6 +2719,18 @@ do
         tostring(ns.db.textScale) .. "/" .. tostring(ns.UI.state.mode)
     )
     ns.UI:SetTextScale(scaleBefore)
+    do
+        local priceBefore = ns.Sell:GetField(sellForm, "unitPrice").value
+        ctrlDown = true
+        ns.UI.sellForm.priceParts[3][2].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][2], 1)
+        ctrlDown = false
+        check(
+            "ctrl wheel over sell price zooms without changing the price",
+            ns.db.textScale == scaleBefore + 5 and ns.Sell:GetField(sellForm, "unitPrice").value == priceBefore,
+            tostring(ns.db.textScale) .. "/" .. tostring(ns.Sell:GetField(sellForm, "unitPrice").value)
+        )
+        ns.UI:SetTextScale(scaleBefore)
+    end
 
     local oldWidth, oldHeight = UIParent.__width, UIParent.__height
     local initialSelected = sellForm.selected

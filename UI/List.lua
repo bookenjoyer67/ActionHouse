@@ -333,6 +333,9 @@ function List:New(parent, state)
         if self.mouseDrag then
             self:EndMouseDrag()
         end
+        if ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta) then
+            return
+        end
         self.state:Move(delta > 0 and -3 or 3)
         self:Refresh()
         if ns.UI and ns.UI.RefreshDetails then

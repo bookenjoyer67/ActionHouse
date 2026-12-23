@@ -194,7 +194,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 | left click / left drag | select a row / drag across rows to enter visual mode |
 | right click | Buy: open detail or purchase, Sell: post, Owned: cancel (clicked row or visual range) |
 | middle click | back (same as `Backspace`) |
-| `Ctrl-=` / `Ctrl--` | zoom in / out in 5% steps (50–200%, default 100%, saved) |
+| `Ctrl-=` / `Ctrl--`, `Ctrl` + wheel | zoom in / out in 5% steps (50–200%, default 100%, saved) |
 | `Backspace` | back |
 | `Esc` | clear pending keys or close |
 | `.` | repeat the last buy or posting rule on the current row |
