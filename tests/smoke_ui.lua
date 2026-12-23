@@ -4171,7 +4171,7 @@ do
     check(
         "Auctionator update refreshes owned market status",
         ns.UI.state.rows[marketIndex or 1].marketCode == "below"
-            and marketFrame.texts[8]:GetText() == "below low",
+            and marketFrame.texts[8]:GetText() == "best deals anywhere",
         tostring(ns.UI.state.rows[marketIndex or 1].marketCode) .. "/" .. marketFrame.texts[8]:GetText()
     )
     scannedPrice = 1800
@@ -4199,8 +4199,16 @@ do
             atLowRow = row
         end
     end
-    check("owned market possible when another own listing is lower", possibleRow and possibleRow.marketCode == "possible", possibleRow and possibleRow.marketCode)
-    check("owned market at low matches own price", atLowRow and atLowRow.marketCode == "atlow", atLowRow and atLowRow.marketCode)
+    check(
+        "owned market review when another own listing is lower",
+        possibleRow and possibleRow.marketCode == "possible" and possibleRow.marketLabel == "review",
+        possibleRow and possibleRow.marketCode
+    )
+    check(
+        "owned market competitive matches own price",
+        atLowRow and atLowRow.marketCode == "atlow" and atLowRow.marketLabel == "competitive",
+        atLowRow and atLowRow.marketCode
+    )
     table.remove(ownedResults, 1)
     ns.Manage:BuildOwnedRows()
     ns.UI:LoadRows(true)

@@ -42,13 +42,13 @@ local COLUMNS = {
     },
     owned = {
         { key = "index", label = "#", width = 0.06, align = "RIGHT" },
-        { key = "name", label = "ITEM", width = 0.27, align = "LEFT" },
+        { key = "name", label = "ITEM", width = 0.24, align = "LEFT" },
         { key = "qty", label = "QTY", width = 0.06, align = "RIGHT" },
         { key = "price", label = "BID", width = 0.13, align = "RIGHT" },
         { key = "buyout", label = "BUYOUT", width = 0.14, align = "RIGHT" },
-        { key = "time", label = "TIME", width = 0.09, align = "RIGHT" },
-        { key = "status", label = "STATUS", width = 0.12, align = "LEFT" },
-        { key = "market", label = "MARKET", width = 0.13, align = "LEFT" },
+        { key = "time", label = "TIME", width = 0.08, align = "RIGHT" },
+        { key = "status", label = "STATUS", width = 0.10, align = "LEFT" },
+        { key = "market", label = "MARKET", width = 0.19, align = "LEFT" },
     },
     bids = {
         { key = "index", label = "#", width = 0.06, align = "RIGHT" },

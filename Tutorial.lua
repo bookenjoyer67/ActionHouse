@@ -152,7 +152,7 @@ local LESSONS = {
             {
                 id = "owned",
                 title = "Owned auctions",
-                text = "Owned shows your active, sold, and expired auctions. The MARKET column compares active buyouts with Auctionator's scanned low, with the price and scan age in the row details; it stays in ActionHouse and makes no extra queries. Enter, Space, x, Delete, or right-click cancels; in visual mode, Enter, Space, or x cancels the selected range one listing at a time, and a count such as 3x cancels three. Live cancels use Blizzard's CANCEL_AUCTION popup: y/Y confirms and n/N/Esc declines. In this demo, ActionHouse's confirmation stands in for that popup. Sold and expired items are collected at the mailbox.",
+                text = "Owned shows your active, sold, and expired auctions. The MARKET column compares active buyouts with Auctionator's scanned low: undercut, review, competitive, or best deals anywhere, with the price and scan age in the row details; it stays in ActionHouse and makes no extra queries. Enter, Space, x, Delete, or right-click cancels; in visual mode, Enter, Space, or x cancels the selected range one listing at a time, and a count such as 3x cancels three. Live cancels use Blizzard's CANCEL_AUCTION popup: y/Y confirms and n/N/Esc declines. In this demo, ActionHouse's confirmation stands in for that popup. Sold and expired items are collected at the mailbox.",
                 action = "Press Tab to reach Owned, press x, then press n to decline the cancellation.",
                 hint = "Press Tab to Owned, select an active auction, press x, then n.",
                 target = "tabs:owned",
