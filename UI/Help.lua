@@ -56,7 +56,7 @@ local LINES = {
     "  @weapon/sword copper   combine category + text",
     "  @armor/mail boots      mail boots: subclass + text search",
     "  @clear          clear the category and keep the text search",
-    "  hold cheat key  Category Search Cheat Sheet (hold) shows the tree",
+    "  hold F6         category search tree (rebind in Key Bindings > ActionHouse)",
     "  F :filters      edit level range, Uncollected, Usable, rarity filters",
     "                  a applies staged changes, c clears, Esc cancels",
     '  "Name"          exact item name search (native exact-match filter)',
