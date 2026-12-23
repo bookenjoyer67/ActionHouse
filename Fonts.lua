@@ -4,8 +4,8 @@ local Fonts = {}
 ns.Fonts = Fonts
 
 Fonts.STEP = 5
-Fonts.MIN = 80
-Fonts.MAX = 130
+Fonts.MIN = 50
+Fonts.MAX = 200
 Fonts.DEFAULT = 100
 -- The UI was originally designed at 100%, then the whole scale was rebased so
 -- the old 130% appearance is now 100%. Keep the original base metrics as-is

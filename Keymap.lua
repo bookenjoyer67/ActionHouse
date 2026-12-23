@@ -15,6 +15,19 @@ local function move_rows(state, delta)
     state:Move(delta)
 end
 
+local function handle_zoom(token)
+    local delta
+    if token == "C-=" or token == "C-+" then
+        delta = 1
+    elseif token == "C--" or token == "C-_" then
+        delta = -1
+    else
+        return false
+    end
+    ns.UI:AdjustTextScale(delta)
+    return true
+end
+
 local function handle_pending(token)
     local ui = ns.UI
     local state = ui.state
@@ -80,6 +93,10 @@ function Keymap:OnKey(token, raw, isRepeat)
         if ns.ProtectedActions:HandleCancelKey(token, isRepeat) then
             return true
         end
+    end
+
+    if handle_zoom(token) then
+        return true
     end
 
     if state.mode == "CONFIRM" then

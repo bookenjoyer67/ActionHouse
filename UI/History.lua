@@ -222,10 +222,10 @@ function HistoryPanel:Layout()
     local width = S(680)
     local height = S(470)
     if parentWidth and parentWidth > 0 then
-        width = math.min(width, math.max(S(240), parentWidth - S(20)))
+        width = math.min(width, math.max(1, parentWidth - S(20)))
     end
     if parentHeight and parentHeight > 0 then
-        height = math.min(height, math.max(S(240), parentHeight - S(20)))
+        height = math.min(height, math.max(1, parentHeight - S(20)))
     end
     self.frame:SetSize(width, height)
 

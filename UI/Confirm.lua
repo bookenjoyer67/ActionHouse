@@ -145,7 +145,7 @@ function Confirm:Layout()
     local parentWidth = parent and parent.GetWidth and parent:GetWidth() or 0
     local width = scale(460)
     if parentWidth and parentWidth > 0 then
-        width = math.min(width, math.max(scale(300), parentWidth - scale(20)))
+        width = math.min(width, math.max(1, parentWidth - scale(20)))
     end
     self.frame:SetSize(width, scale(164))
     self.title:ClearAllPoints()

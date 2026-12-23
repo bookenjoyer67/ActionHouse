@@ -194,7 +194,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 | left click / left drag | select a row / drag across rows to enter visual mode |
 | right click | Buy: open detail or purchase, Sell: post, Owned: cancel (clicked row or visual range) |
 | middle click | back (same as `Backspace`) |
-| `+` / `-` | enlarge / shrink text in 5% steps (80–130%, default 100%, saved) |
+| `Ctrl-=` / `Ctrl--` (`+` / `-` also work) | zoom in / out in 5% steps (50–200%, default 100%, saved) |
 | `Backspace` | back |
 | `Esc` | clear pending keys or close |
 | `.` | repeat the last buy or posting rule on the current row |
@@ -218,7 +218,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:search <text>` | set search text; wrap in quotes for exact name or quoted item ID/link |
 | `:filter <expr>` | local filter |
 | `:sort <field> [asc\|desc]` | sort (`value` ranks confident Buy discounts first) |
-| `:set <key>=<value>` | `auto`, `confirm`, `scrolloff`, `text` (80–130%), `lens`, `postrules` |
+| `:set <key>=<value>` | `auto`, `confirm`, `scrolloff`, `text` (50–200%), `lens`, `postrules` |
 | `:buy [qty]` | buy the selected commodity quantity |
 | `:buy <qty> <item> <= <unit-price>` | capped commodity order with rechecked quote |
 | `:post <qty> <item> [under <amount>\|match\|at <price>] [12h\|24h\|48h]` | stage a ruled commodity post |
