@@ -84,7 +84,7 @@ local LINES = {
     "                  Quantity is the total items across selected stacks",
     "  j k / s w Tab   move between form fields (or click a field)",
     "  h l / a d       move between gold / silver / copper price values",
-    "  + -             adjust selected field or price value by 1 unit",
+    "  + = -           adjust selected field or price value by 1 unit",
     "                  (wheel over a field or price value works too)",
     "  i e / click     type quantity or a price value directly",
     "                  Tab saves and moves g > s > c (wraps); Enter saves + exits;",
