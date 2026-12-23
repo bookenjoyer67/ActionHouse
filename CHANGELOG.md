@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.2
+
+- Remove legacy zoom keybindings
+- Add Ctrl zoom shortcuts and widen zoom range
+- Center sell price numbers beside coin icons
+- Shift sell price numbers left of coin icons
+
+
 ## 0.11.1
 
 - Allow duration adjustment with h/l and a/d
