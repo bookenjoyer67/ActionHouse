@@ -12,7 +12,7 @@
 
 ## Unreleased
 
-- Adjust Sell form quantity, duration, and price rows with the mouse wheel or `h`/`l` and `A`/`D`; `W`/`S` now also select fields in the form. Price rows show focusable gold, silver, and copper values: `Tab`/`Shift-Tab` traverse them, and keyboard or wheel adjustments target that unit with carry and borrow across denominations.
+- Rework Sell form price entry around direct gold, silver, and copper numeric inputs with no `g`/`s`/`c` suffixes. Input starts at the hovered value (or the row's first non-zero value); typing replaces it, `Tab` saves and moves Gold → Silver → Copper → Gold, `Enter` saves and exits, and `Esc` discards. Outside input, `h`/`l` and `A`/`D` move between price values, `+`/`-` adjust the selected value by 1g/1s/1c, and the mouse wheel adjusts the hovered value or quantity/duration row.
 - Add WASD navigation aliases: `w`/`s` move up/down like `k`/`j`, and `a`/`d` switch to the previous/next tab like `h`/`l`. WoW movement bindings may need to be changed for the client to deliver these keys to ActionHouse.
 - Integrate ActionHouse with Auctionator as a companion: a shared bridge uses Auctionator's public API with the `ActionHouse` caller ID, fixes the previous price API call signature, and keeps all Auctionator reads guarded and non-destructive.
 - Use Auctionator's last low and age as labelled fallback prices for target/kit estimates, the value lens, item details, and sell-form auto-pricing when live data is unavailable; live quotes and touched manual prices always take precedence. Import Auctionator daily price history (`:auctionator history`, `:auctionator sync`) into ActionHouse history with deduplication, and enrich scan tracking with it.

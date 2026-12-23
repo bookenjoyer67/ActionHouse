@@ -26,7 +26,7 @@ local PRICE_PARTS = {
     { key = "copper", unit = "c", copper = 1 },
 }
 local DEFAULT_FOOTER =
-    "j/k select   Tab price parts   h/l/a/d or wheel adjust   i/e edit   Enter/Space post   Esc back"
+    "j/k select   h/l price value   +/- adjust   i/e type price   Enter save/post   Esc back"
 local COLORS = ns.Theme:Current()
 
 local function S(value)
@@ -40,6 +40,24 @@ local function moneyParts(copper)
         silver = math.floor((copper % 10000) / 100),
         copper = copper % 100,
     }
+end
+
+local function firstPricePart(copper)
+    local values = moneyParts(copper)
+    for _, definition in ipairs(PRICE_PARTS) do
+        if (values[definition.key] or 0) > 0 then
+            return definition.key
+        end
+    end
+    return "gold"
+end
+
+local function pricePartValue(key, text)
+    local value = math.floor(tonumber(text) or 0)
+    if key == "silver" or key == "copper" then
+        return math.max(0, math.min(99, value))
+    end
+    return math.max(0, value)
 end
 local STATUS_COLORS = {
     pending = COLORS.dim,
@@ -74,11 +92,15 @@ function SellForm:StylePricePart(part, rowIndex)
     local posting = ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting()
     local selected = form and form.selected == rowIndex
     local focused = selected and self.priceFocus == part.key
+    local editing = self.input and self.input.row == rowIndex and self.input.part == part.key
     local color
     local alpha
     if posting then
         color = COLORS.dim
         alpha = 0.08
+    elseif editing then
+        color = COLORS.gold
+        alpha = 0.36
     elseif focused then
         color = COLORS.gold
         alpha = part.hover and 0.36 or 0.26
@@ -182,6 +204,9 @@ function SellForm:New(parent)
     self.frame:EnableMouse(true)
     self.frame:Hide()
     self.priceFocus = "copper"
+    self.priceFocusManual = false
+    self.hoveredPart = nil
+    self.input = nil
 
     self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
     self.bg:SetAllPoints()
@@ -232,6 +257,10 @@ function SellForm:New(parent)
             if ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting() then
                 return
             end
+            if self.input then
+                self:ApplyInput()
+                self.input = nil
+            end
             form.selected = index
             self:Render()
             self:EditSelected()
@@ -250,6 +279,10 @@ function SellForm:New(parent)
         row:SetScript("OnMouseWheel", function(_, delta)
             local form = self.form
             local field = form and form.fields and form.fields[index]
+            if self.input then
+                self:ApplyInput()
+                self.input = nil
+            end
             if field and field.kind == "money" then
                 self:AdjustPart(index, "copper", delta)
             else
@@ -295,23 +328,32 @@ function SellForm:New(parent)
                 if ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting() then
                     return
                 end
-                form.selected = index
-                self.priceFocus = part.key
-                self:Render()
-                self:EditSelected()
+                self:BeginInput(index, part.key)
             end)
             part:SetScript("OnEnter", function()
                 part.hover = true
+                self.hoveredPart = { row = index, part = part.key }
                 self:StylePricePart(part, index)
             end)
             part:SetScript("OnLeave", function()
                 part.hover = nil
+                if
+                    self.hoveredPart
+                    and self.hoveredPart.row == index
+                    and self.hoveredPart.part == part.key
+                then
+                    self.hoveredPart = nil
+                end
                 self:StylePricePart(part, index)
             end)
             if part.EnableMouseWheel then
                 part:EnableMouseWheel(true)
             end
             part:SetScript("OnMouseWheel", function(_, delta)
+                if self.input then
+                    self:ApplyInput()
+                    self.input = nil
+                end
                 self:AdjustPart(index, part.key, delta)
             end)
             if ns.UI and ns.UI.BindKeyFocus then
@@ -371,6 +413,10 @@ function SellForm:New(parent)
             local form = self.form
             if not form or not form.fields or not form.fields[2] or form.fields[2].kind ~= "duration" then
                 return
+            end
+            if self.input then
+                self:ApplyInput()
+                self.input = nil
             end
             self:AdjustRow(2, delta)
         end)
@@ -576,6 +622,9 @@ function SellForm:Show(form)
     end
     self.form = form
     self.priceFocus = "copper"
+    self.priceFocusManual = false
+    self.hoveredPart = nil
+    self.input = nil
     self:Layout()
     self:Render()
     self.frame:Show()
@@ -595,6 +644,8 @@ function SellForm:Hide()
     end
     self.frame:Hide()
     self.form = nil
+    self.input = nil
+    self.hoveredPart = nil
     self.progressSnapshot = nil
     self.progressState = nil
     if self.progress then
@@ -928,6 +979,13 @@ function SellForm:Render()
         )
     end
 
+    if not self.input and not self.priceFocusManual then
+        local selectedField = form.fields and form.fields[form.selected]
+        if selectedField and selectedField.kind == "money" then
+            self.priceFocus = firstPricePart(selectedField.value)
+        end
+    end
+
     for index = 1, MAX_FIELDS do
         local row = self.fields[index]
         local field = form.fields and form.fields[index]
@@ -937,7 +995,11 @@ function SellForm:Render()
                 row.label:SetText(prefix .. ns.Sell:FieldLabel(field))
                 local values = moneyParts(field.value)
                 for _, part in ipairs(self.priceParts[index] or {}) do
-                    part.label:SetText(tostring(values[part.key] or 0) .. part.unit)
+                    if self.input and self.input.row == index and self.input.part == part.key then
+                        part.label:SetText(self.input.text ~= "" and (self.input.text .. "_") or "_")
+                    else
+                        part.label:SetText(tostring(values[part.key] or 0) .. part.unit)
+                    end
                     part:Show()
                     self:StylePricePart(part, index)
                 end
@@ -1005,41 +1067,16 @@ function SellForm:Select(delta)
     while form.selected > #form.fields do
         form.selected = form.selected - #form.fields
     end
+    local field = form.fields[form.selected]
+    if field and field.kind == "money" then
+        self.priceFocus = firstPricePart(field.value)
+        self.priceFocusManual = false
+    end
     self:Render()
 end
 
 function SellForm:Tab(delta)
-    local form = self.form
-    if not form or not form.fields or #form.fields == 0 then
-        return
-    end
-    local controls = {}
-    for index, field in ipairs(form.fields) do
-        if field.kind == "money" then
-            for _, definition in ipairs(PRICE_PARTS) do
-                controls[#controls + 1] = { row = index, part = definition.key }
-            end
-        else
-            controls[#controls + 1] = { row = index }
-        end
-    end
-    if #controls == 0 then
-        return
-    end
-    local focus = self.priceFocus or "copper"
-    local current = 1
-    for position, control in ipairs(controls) do
-        if control.row == form.selected and (not control.part or control.part == focus) then
-            current = position
-            break
-        end
-    end
-    local target = controls[((current - 1 + (delta or 1)) % #controls) + 1]
-    form.selected = target.row
-    if target.part then
-        self.priceFocus = target.part
-    end
-    self:Render()
+    self:Select(delta)
 end
 
 function SellForm:SetDuration(value)
@@ -1155,17 +1192,157 @@ function SellForm:AdjustPart(index, partKey, delta)
     return ok
 end
 
-function SellForm:Horizontal(delta)
+function SellForm:MovePriceFocus(delta)
     local form = self.form
     if not form then
         return
     end
     local field = form.fields and form.fields[form.selected]
-    if field and field.kind == "money" then
-        self:AdjustPart(form.selected, self.priceFocus or "copper", delta)
-    else
-        self:AdjustRow(form.selected, delta)
+    if not field or field.kind ~= "money" then
+        return
     end
+    local current = 1
+    for index, definition in ipairs(PRICE_PARTS) do
+        if definition.key == (self.priceFocus or "copper") then
+            current = index
+            break
+        end
+    end
+    local target = math.max(1, math.min(#PRICE_PARTS, current + (delta or 0)))
+    if target == current then
+        return
+    end
+    self.priceFocus = PRICE_PARTS[target].key
+    self.priceFocusManual = true
+    self:Render()
+end
+
+function SellForm:BeginInput(index, partKey)
+    local form = self.form
+    if not form or not form.fields or not form.fields[index] then
+        return
+    end
+    if ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting() then
+        return
+    end
+    local field = form.fields[index]
+    if field.kind ~= "money" then
+        return
+    end
+    if self.input then
+        self:ApplyInput()
+    end
+    local values = moneyParts(field.value)
+    self.input = {
+        row = index,
+        part = partKey,
+        text = tostring(values[partKey] or 0),
+        replace = true,
+    }
+    form.selected = index
+    self.priceFocus = partKey
+    self.priceFocusManual = true
+    self:Render()
+end
+
+function SellForm:ApplyInput()
+    if not self.input then
+        return true
+    end
+    local form = self.form
+    if not form or not form.fields or not form.fields[self.input.row] then
+        return false
+    end
+    local field = form.fields[self.input.row]
+    if field.kind ~= "money" then
+        return false
+    end
+    local values = moneyParts(field.value)
+    values[self.input.part] = pricePartValue(self.input.part, self.input.text)
+    local total = (values.gold * 10000) + (values.silver * 100) + values.copper
+    if total == field.value then
+        return true
+    end
+    local ok, err = ns.Sell:SetField(form, field.key, total)
+    if not ok and err then
+        ns.UI:SetMessage(err, true)
+    end
+    return ok
+end
+
+function SellForm:MoveInput(delta)
+    local input = self.input
+    if not input then
+        return
+    end
+    local current = 1
+    for index, definition in ipairs(PRICE_PARTS) do
+        if definition.key == input.part then
+            current = index
+            break
+        end
+    end
+    local targetIndex = ((current - 1 + (delta or 1)) % #PRICE_PARTS) + 1
+    if not self:ApplyInput() then
+        return
+    end
+    local form = self.form
+    local field = form and form.fields and form.fields[input.row]
+    if not field then
+        self.input = nil
+        self:Render()
+        return
+    end
+    local target = PRICE_PARTS[targetIndex]
+    local values = moneyParts(field.value)
+    self.input = {
+        row = input.row,
+        part = target.key,
+        text = tostring(values[target.key] or 0),
+        replace = true,
+    }
+    self.priceFocus = target.key
+    self:Render()
+end
+
+function SellForm:EndInput(save)
+    if not self.input then
+        return
+    end
+    if save then
+        self:ApplyInput()
+    end
+    self.input = nil
+    self:Render()
+end
+
+function SellForm:InputDigit(digit)
+    local input = self.input
+    if not input then
+        return
+    end
+    local maximum = input.part == "gold" and 9 or 2
+    if input.replace then
+        input.text = digit
+        input.replace = false
+    elseif #input.text < maximum then
+        input.text = input.text .. digit
+    end
+    self:Render()
+end
+
+function SellForm:DeleteInputDigit()
+    local input = self.input
+    if not input then
+        return
+    end
+    if input.replace then
+        input.text = ""
+        input.replace = false
+    elseif #input.text > 0 then
+        input.text = input.text:sub(1, -2)
+    end
+    self:Render()
 end
 
 function SellForm:EditSelected()
@@ -1176,19 +1353,28 @@ function SellForm:EditSelected()
     if ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting() then
         return
     end
+    if self.hoveredPart then
+        local hoveredField = form.fields and form.fields[self.hoveredPart.row]
+        if hoveredField and hoveredField.kind == "money" then
+            self:BeginInput(self.hoveredPart.row, self.hoveredPart.part)
+            return
+        end
+    end
     local field = form.fields and form.fields[form.selected]
     if not field or field.kind == "duration" then
         return
     end
-
-    local label = field.label
-    local initial
     if field.kind == "money" then
-        initial = field.value > 0 and ns.Money.Format(field.value) or ""
-    else
-        initial = tostring(field.value)
+        local partKey = self.priceFocus
+        if not partKey then
+            partKey = firstPricePart(field.value)
+        end
+        self:BeginInput(form.selected, partKey)
+        return
     end
 
+    local label = field.label
+    local initial = tostring(field.value)
     ns.UI.prompt:Open(label:sub(1, 3), initial, "sellfield", function(text)
         local ok, err = ns.Sell:SetFieldFromText(form, field.key, text)
         if not ok then
@@ -1212,6 +1398,10 @@ function SellForm:Adjust(delta)
     end
     if field.kind == "duration" then
         self:StepDuration(delta)
+        return
+    end
+    if field.kind == "money" then
+        self:AdjustPart(form.selected, self.priceFocus or "copper", delta)
         return
     end
     local ok, err = ns.Sell:AdjustField(form, field.key, delta)
@@ -1252,6 +1442,22 @@ function SellForm:Key(token)
         end
         return true
     end
+    if self.input then
+        if token == "Tab" then
+            self:MoveInput(1)
+        elseif token == "S-Tab" then
+            self:MoveInput(-1)
+        elseif token == "Enter" then
+            self:EndInput(true)
+        elseif token == "Esc" then
+            self:EndInput(false)
+        elseif token == "Backspace" then
+            self:DeleteInputDigit()
+        elseif #token == 1 and token:match("^%d$") then
+            self:InputDigit(token)
+        end
+        return true
+    end
     if token == "Esc" or token == "q" or token == "Backspace" then
         self:Hide()
     elseif token == "Tab" then
@@ -1263,9 +1469,9 @@ function SellForm:Key(token)
     elseif token == "k" or token == "w" or token == "Up" then
         self:Select(-1)
     elseif token == "h" or token == "a" then
-        self:Horizontal(-1)
+        self:MovePriceFocus(-1)
     elseif token == "l" or token == "d" then
-        self:Horizontal(1)
+        self:MovePriceFocus(1)
     elseif token == "i" or token == "e" then
         self:EditSelected()
     elseif token == "+" or token == "=" then

@@ -2651,19 +2651,19 @@ do
     )
     durationOptions[1].__scripts.OnMouseDown(durationOptions[1], "LeftButton")
     check("clicking 2h updates the form", ns.Sell:GetField(sellForm, "duration").value == 1)
-    ns.UI.sellForm:Key("h")
-    check("h stops at the first duration option", ns.Sell:GetField(sellForm, "duration").value == 1)
-    ns.UI.sellForm:Key("l")
+    ns.UI.sellForm:Key("-")
+    check("minus stops at the first duration option", ns.Sell:GetField(sellForm, "duration").value == 1)
+    ns.UI.sellForm:Key("+")
     check(
-        "l moves to 8h and keeps duration selected",
+        "plus moves to 8h and keeps duration selected",
         ns.Sell:GetField(sellForm, "duration").value == 2 and sellForm.selected == 2
     )
-    ns.UI.sellForm:Key("l")
-    check("l moves to 24h", ns.Sell:GetField(sellForm, "duration").value == 3)
-    ns.UI.sellForm:Key("l")
-    check("l stops at the last duration option", ns.Sell:GetField(sellForm, "duration").value == 3)
-    ns.UI.sellForm:Key("h")
-    check("h moves back to 8h", ns.Sell:GetField(sellForm, "duration").value == 2)
+    ns.UI.sellForm:Key("+")
+    check("plus moves to 24h", ns.Sell:GetField(sellForm, "duration").value == 3)
+    ns.UI.sellForm:Key("+")
+    check("plus stops at the last duration option", ns.Sell:GetField(sellForm, "duration").value == 3)
+    ns.UI.sellForm:Key("-")
+    check("minus moves back to 8h", ns.Sell:GetField(sellForm, "duration").value == 2)
     ns.UI.sellForm:Key("i")
     check("i does not open a duration prompt", not ns.UI:IsPromptOpen())
     ns.UI.sellForm:Key("e")
@@ -2682,107 +2682,160 @@ ns.UI.prompt.edit:SetText("10")
 ns.UI.prompt:Submit()
 check("clicking quantity updates the form", ns.Sell:GetField(sellForm, "quantity").value == 10)
 ns.Sell:SetField(sellForm, "quantity", sellForm.available)
+ns.Sell:SetField(sellForm, "unitPrice", 1300)
+ns.UI.sellForm.input = nil
+sellForm.selected = 1
+ns.UI.sellForm.priceFocusManual = false
+ns.UI.sellForm:Render()
 ns.UI.sellForm.fields[3].__scripts.OnMouseDown(ns.UI.sellForm.fields[3], "LeftButton")
 check(
-    "clicking unit price opens its prefilled editor",
-    ns.UI:IsPromptOpen()
+    "clicking unit price starts inline input at first non-zero value",
+    not ns.UI:IsPromptOpen()
         and sellForm.selected == 3
-        and ns.UI.prompt.edit:GetText() == ns.Money.Format(sellForm.fields[3].value)
+        and ns.UI.sellForm.input ~= nil
+        and ns.UI.sellForm.input.part == "silver"
+        and ns.UI.sellForm.input.text == "13"
+        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "13_"
 )
-ns.UI.prompt.edit:SetText("1300")
-ns.UI.prompt:Submit()
+ns.UI.sellForm:Key("4")
+ns.UI.sellForm:Key("5")
+ns.UI.sellForm:Key("6")
 check(
-    "clicking unit price updates the form and marks it manual",
-    ns.Sell:GetField(sellForm, "unitPrice").value == 1300
-        and sellForm.priceTouched == true
-        and ns.UI.sellForm.priceParts[3][1].label:GetText() == "0g"
-        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "13s"
-        and ns.UI.sellForm.priceParts[3][3].label:GetText() == "0c"
+    "typing replaces and limits silver to two digits",
+    ns.UI.sellForm.input.text == "45"
+        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "45_"
 )
-ns.Sell:SetField(sellForm, "unitPrice", 5)
-sellForm.priceTouched = false
-sellForm.priceSource = "vendor"
-sellForm.selected = 3
-ns.UI.sellForm:Render()
-ns.UI.sellForm:Key("l")
+ns.UI.sellForm:Key("Tab")
 check(
-    "l raises the selected price by 1c and marks it manual",
-    ns.Sell:GetField(sellForm, "unitPrice").value == 6
+    "tab saves silver and moves to copper",
+    ns.Sell:GetField(sellForm, "unitPrice").value == 4500
+        and ns.UI.sellForm.input ~= nil
+        and ns.UI.sellForm.input.part == "copper"
+        and ns.UI.sellForm.input.text == "0"
+)
+ns.UI.sellForm:Key("7")
+ns.UI.sellForm:Key("Tab")
+check(
+    "tab saves copper and wraps to gold",
+    ns.Sell:GetField(sellForm, "unitPrice").value == 4507
+        and ns.UI.sellForm.input.part == "gold"
+)
+ns.UI.sellForm:Key("2")
+ns.UI.sellForm:Key("Enter")
+check(
+    "enter saves the typed gold value and exits input",
+    ns.Sell:GetField(sellForm, "unitPrice").value == 24507
+        and ns.UI.sellForm.input == nil
         and sellForm.priceTouched == true
         and sellForm.priceSource == "manual"
+        and ns.UI.sellForm.priceParts[3][1].label:GetText() == "2g"
+        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "45s"
+        and ns.UI.sellForm.priceParts[3][3].label:GetText() == "7c"
+)
+
+ns.Sell:SetField(sellForm, "unitPrice", 12345)
+ns.UI.sellForm:BeginInput(3, "gold")
+ns.UI.sellForm:Key("S-Tab")
+check(
+    "shift-tab saves and wraps gold to copper",
+    ns.UI.sellForm.input ~= nil and ns.UI.sellForm.input.part == "copper"
+)
+ns.UI.sellForm:Key("9")
+ns.UI.sellForm:Key("Esc")
+check(
+    "escape discards the pending value and exits input",
+    ns.UI.sellForm.input == nil and ns.Sell:GetField(sellForm, "unitPrice").value == 12345
+)
+ns.UI.sellForm:BeginInput(3, "gold")
+ns.UI.sellForm:Key("Backspace")
+ns.UI.sellForm:Key("Enter")
+check("empty typed value saves as zero", ns.Sell:GetField(sellForm, "unitPrice").value == 2345)
+ns.Sell:SetField(sellForm, "unitPrice", 12345)
+ns.UI.sellForm:BeginInput(3, "copper")
+ns.UI.sellForm:Key("9")
+ns.UI.sellForm:Render()
+ns.UI.sellForm.priceParts[3][2].__scripts.OnMouseWheel(ns.UI.sellForm.priceParts[3][2], 1)
+check(
+    "wheel commits pending input then adjusts hovered value",
+    ns.UI.sellForm.input == nil and ns.Sell:GetField(sellForm, "unitPrice").value == 12409
+)
+
+ns.UI.sellForm.priceParts[3][1].__scripts.OnEnter(ns.UI.sellForm.priceParts[3][1])
+sellForm.selected = 1
+ns.UI.sellForm:Key("i")
+check(
+    "entering input starts at the hovered component",
+    ns.UI.sellForm.input ~= nil
+        and ns.UI.sellForm.input.row == 3
+        and ns.UI.sellForm.input.part == "gold"
+)
+ns.UI.sellForm:Key("Esc")
+ns.UI.sellForm.priceParts[3][1].__scripts.OnLeave(ns.UI.sellForm.priceParts[3][1])
+ns.UI.sellForm.priceParts[3][3].__scripts.OnMouseDown(ns.UI.sellForm.priceParts[3][3], "LeftButton")
+check(
+    "clicking a price component starts input at that component",
+    ns.UI.sellForm.input ~= nil
+        and ns.UI.sellForm.input.row == 3
+        and ns.UI.sellForm.input.part == "copper"
         and not ns.UI:IsPromptOpen()
 )
-ns.UI.sellForm:Key("h")
-check("h lowers the selected price by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 5)
-ns.Sell:SetField(sellForm, "unitPrice", 0)
-ns.UI.sellForm:Render()
-ns.UI.sellForm:Key("h")
-check("h stops the price at zero", ns.Sell:GetField(sellForm, "unitPrice").value == 0)
-ns.UI.sellForm:Key("l")
-check("l raises a zero price by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 1)
-ns.Sell:SetField(sellForm, "unitPrice", 12345)
-sellForm.selected = 1
-ns.UI.sellForm:Render()
-check(
-    "sell form exposes gold silver copper price components",
-    #ns.UI.sellForm.priceParts[3] == 3
-        and ns.UI.sellForm.priceParts[3][1].label:GetText() == "1g"
-        and ns.UI.sellForm.priceParts[3][2].label:GetText() == "23s"
-        and ns.UI.sellForm.priceParts[3][3].label:GetText() == "45c"
-        and ns.UI.sellForm.priceParts[3][1]:IsShown()
-        and not ns.UI.sellForm.priceParts[1][1]:IsShown()
-)
-ns.UI.sellForm.priceParts[3][2].__scripts.OnMouseDown(ns.UI.sellForm.priceParts[3][2], "LeftButton")
-check(
-    "clicking a price component focuses it and opens the prefilled editor",
-    sellForm.selected == 3
-        and ns.UI.sellForm.priceFocus == "silver"
-        and ns.UI:IsPromptOpen()
-        and ns.UI.prompt.edit:GetText() == "1g 23s 45c"
-)
-ns.UI.prompt:Close()
+ns.UI.sellForm:Key("Esc")
 
+ns.Sell:SetField(sellForm, "unitPrice", 230)
 sellForm.selected = 1
-ns.UI.sellForm.priceFocus = "copper"
 ns.UI.sellForm:Key("Tab")
 check("tab moves from quantity to duration", sellForm.selected == 2, sellForm.selected)
 ns.UI.sellForm:Key("Tab")
 check(
-    "tab enters the price row at gold",
-    sellForm.selected == 3 and ns.UI.sellForm.priceFocus == "gold",
+    "tab enters the price row at its first non-zero value",
+    sellForm.selected == 3 and ns.UI.sellForm.priceFocus == "silver",
     tostring(sellForm.selected) .. "/" .. tostring(ns.UI.sellForm.priceFocus)
 )
 ns.UI.sellForm:Key("Tab")
-check("tab moves from gold to silver", ns.UI.sellForm.priceFocus == "silver", ns.UI.sellForm.priceFocus)
-ns.UI.sellForm:Key("Tab")
-check("tab moves from silver to copper", ns.UI.sellForm.priceFocus == "copper", ns.UI.sellForm.priceFocus)
-ns.UI.sellForm:Key("Tab")
-check("tab wraps to quantity", sellForm.selected == 1, sellForm.selected)
+check("tab wraps outside input to quantity", sellForm.selected == 1, sellForm.selected)
+ns.Sell:SetField(sellForm, "unitPrice", 0)
 ns.UI.sellForm:Key("S-Tab")
 check(
-    "shift-tab wraps back to copper",
+    "all-zero price starts at gold",
+    sellForm.selected == 3 and ns.UI.sellForm.priceFocus == "gold",
+    tostring(sellForm.selected) .. "/" .. tostring(ns.UI.sellForm.priceFocus)
+)
+ns.Sell:SetField(sellForm, "unitPrice", 1)
+sellForm.selected = 1
+ns.UI.sellForm:Key("S-Tab")
+check(
+    "copper-only price starts at copper",
     sellForm.selected == 3 and ns.UI.sellForm.priceFocus == "copper",
     tostring(sellForm.selected) .. "/" .. tostring(ns.UI.sellForm.priceFocus)
 )
 
 ns.Sell:SetField(sellForm, "unitPrice", 0)
 sellForm.selected = 3
-ns.UI.sellForm.priceFocus = "gold"
+ns.UI.sellForm.priceFocusManual = false
 ns.UI.sellForm:Render()
+check("zero price focus starts at gold", ns.UI.sellForm.priceFocus == "gold")
 ns.UI.sellForm:Key("l")
-check("l raises focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 10000)
+check("l moves focus right to silver", ns.UI.sellForm.priceFocus == "silver")
 ns.UI.sellForm:Key("d")
-check("d raises focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 20000)
+check("d moves focus right to copper", ns.UI.sellForm.priceFocus == "copper")
+ns.UI.sellForm:Key("l")
+check("l stops at copper", ns.UI.sellForm.priceFocus == "copper")
 ns.UI.sellForm:Key("h")
-check("h lowers focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 10000)
+check("h moves focus left to silver", ns.UI.sellForm.priceFocus == "silver")
 ns.UI.sellForm:Key("a")
-check("a lowers focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 0)
-ns.UI.sellForm.priceFocus = "silver"
+check("a moves focus left to gold", ns.UI.sellForm.priceFocus == "gold")
+ns.UI.sellForm:Key("h")
+check("h stops at gold", ns.UI.sellForm.priceFocus == "gold")
+ns.UI.sellForm:Key("+")
+check("plus raises focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 10000)
+ns.UI.sellForm:Key("-")
+check("minus lowers focused gold by 1g", ns.Sell:GetField(sellForm, "unitPrice").value == 0)
 ns.UI.sellForm:Key("l")
-check("l raises focused silver by 1s", ns.Sell:GetField(sellForm, "unitPrice").value == 100)
-ns.UI.sellForm.priceFocus = "copper"
+ns.UI.sellForm:Key("+")
+check("plus raises focused silver by 1s", ns.Sell:GetField(sellForm, "unitPrice").value == 100)
 ns.UI.sellForm:Key("l")
-check("l raises focused copper by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 101)
+ns.UI.sellForm:Key("+")
+check("plus raises focused copper by 1c", ns.Sell:GetField(sellForm, "unitPrice").value == 101)
 
 ns.Sell:SetField(sellForm, "unitPrice", 0)
 sellForm.selected = 1
@@ -2828,20 +2881,21 @@ do
     ns.Sell:SetField(sellForm, "unitPrice", 5)
     sellForm.selected = 1
     ns.UI.sellForm:Render()
+    ns.UI.sellForm:Key("+")
+    check("plus raises selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 6)
+    ns.UI.sellForm:Key("=")
+    check("equals raises selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 7)
+    ns.UI.sellForm:Key("-")
+    check("minus lowers selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 6)
     ns.UI.sellForm:Key("l")
-    check("l raises selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 6)
-    ns.UI.sellForm:Key("d")
-    check("d raises selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 7)
     ns.UI.sellForm:Key("h")
-    check("h lowers selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 6)
-    ns.UI.sellForm:Key("a")
-    check("a lowers selected quantity", ns.Sell:GetField(sellForm, "quantity").value == 5)
+    check("h and l do not adjust quantity", ns.Sell:GetField(sellForm, "quantity").value == 6)
     ns.Sell:SetField(sellForm, "quantity", 1)
-    ns.UI.sellForm:Key("h")
+    ns.UI.sellForm:Key("-")
     check("quantity stops at one", ns.Sell:GetField(sellForm, "quantity").value == 1)
     local maximumQuantity = ns.Sell:GetField(sellForm, "quantity").max
     ns.Sell:SetField(sellForm, "quantity", maximumQuantity)
-    ns.UI.sellForm:Key("l")
+    ns.UI.sellForm:Key("+")
     check("quantity stops at the available amount", ns.Sell:GetField(sellForm, "quantity").value == maximumQuantity)
 
     sellForm.selected = 1
@@ -2928,13 +2982,14 @@ do
 end
 ns.Sell:SetField(sellForm, "unitPrice", 1200)
 sellForm.selected = 3
+ns.UI.sellForm.priceFocusManual = false
 ns.UI.sellForm:Render()
 ns.UI.sellForm:Key("i")
-check("i opens field editor", ns.UI:IsPromptOpen())
-ns.UI.prompt:Close()
+check("i enters inline price input", ns.UI.sellForm.input ~= nil and not ns.UI:IsPromptOpen())
+ns.UI.sellForm:Key("Esc")
 ns.UI.sellForm:Key("e")
-check("e opens field editor", ns.UI:IsPromptOpen())
-ns.UI.prompt:Close()
+check("e enters inline price input", ns.UI.sellForm.input ~= nil and not ns.UI:IsPromptOpen())
+ns.UI.sellForm:Key("Esc")
 check(
     "sell form exposes enabled post and close buttons",
     ns.UI.sellForm.postButton.label:GetText() == "Post Auction"
@@ -3031,17 +3086,27 @@ check(
     ns.Sell:GetField(itemSellForm, "buyout").value
 )
 itemSellForm.selected = 3
+ns.UI.sellForm.priceFocusManual = false
 ns.UI.sellForm:Render()
-ns.UI.sellForm:Key("h")
-check("h lowers the starting bid by 1c", ns.Sell:GetField(itemSellForm, "bid").value == 99999)
+check("starting bid starts at first non-zero gold", ns.UI.sellForm.priceFocus == "gold")
+ns.UI.sellForm:Key("+")
+check("plus raises focused bid gold by 1g", ns.Sell:GetField(itemSellForm, "bid").value == 110000)
+ns.UI.sellForm:Key("-")
+check("minus lowers focused bid gold by 1g", ns.Sell:GetField(itemSellForm, "bid").value == 100000)
 ns.UI.sellForm:Key("l")
-check("l raises the starting bid by 1c", ns.Sell:GetField(itemSellForm, "bid").value == 100000)
+ns.UI.sellForm:Key("l")
+ns.UI.sellForm:Key("-")
+check("minus lowers focused bid copper by 1c", ns.Sell:GetField(itemSellForm, "bid").value == 99999)
+ns.UI.sellForm:Key("+")
+check("plus raises focused bid copper by 1c", ns.Sell:GetField(itemSellForm, "bid").value == 100000)
 itemSellForm.selected = 4
+ns.UI.sellForm.priceFocus = "copper"
+ns.UI.sellForm.priceFocusManual = true
 ns.UI.sellForm:Render()
-ns.UI.sellForm:Key("h")
-check("h lowers buyout by 1c", ns.Sell:GetField(itemSellForm, "buyout").value == 299998)
-ns.UI.sellForm:Key("l")
-check("l raises buyout by 1c", ns.Sell:GetField(itemSellForm, "buyout").value == 299999)
+ns.UI.sellForm:Key("-")
+check("minus lowers buyout copper by 1c", ns.Sell:GetField(itemSellForm, "buyout").value == 299998)
+ns.UI.sellForm:Key("+")
+check("plus raises buyout copper by 1c", ns.Sell:GetField(itemSellForm, "buyout").value == 299999)
 itemSellForm.selected = 1
 ns.Sell:SetField(itemSellForm, "buyout", 300000)
 postItemNeedsConfirmation = true
@@ -3122,22 +3187,32 @@ check("item click flow form", itemSellForm ~= nil and itemSellForm.commodity == 
 ns.Sell:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", itemResults[1].itemKey)
 ns.UI.sellForm.fields[3].__scripts.OnMouseDown(ns.UI.sellForm.fields[3], "LeftButton")
 check(
-    "clicking item starting bid opens prompt",
-    ns.UI:IsPromptOpen() and itemSellForm.selected == 3
+    "clicking item starting bid starts inline input",
+    ns.UI.sellForm.input ~= nil and not ns.UI:IsPromptOpen() and itemSellForm.selected == 3
 )
-ns.UI.prompt.edit:SetText("100000")
-ns.UI.prompt:Submit()
+ns.UI.sellForm:Key("2")
+ns.UI.sellForm:Key("Enter")
 check(
-    "item field prompt submit restores catcher focus",
-    ns.Sell:GetField(itemSellForm, "bid").value == 100000 and keyboardFocus == ns.UI.catcher,
+    "item field inline input saves and keeps catcher focus",
+    ns.Sell:GetField(itemSellForm, "bid").value == 20000
+        and ns.UI.sellForm.input == nil
+        and keyboardFocus == ns.UI.catcher,
     tostring(keyboardFocus)
 )
 ns.UI.sellForm.fields[4].__scripts.OnMouseDown(ns.UI.sellForm.fields[4], "LeftButton")
-ns.UI.prompt.edit:SetText("300000")
-ns.UI.prompt:Submit()
+ns.UI.sellForm:Key("3")
+ns.UI.sellForm:Key("0")
+ns.UI.sellForm:Key("Tab")
+ns.UI.sellForm:Key("0")
+ns.UI.sellForm:Key("Tab")
+ns.UI.sellForm:Key("0")
+ns.UI.sellForm:Key("Enter")
 check(
-    "field prompt submit keeps catcher focused",
-    not ns.UI:IsPromptOpen() and keyboardFocus == ns.UI.catcher,
+    "buyout inline input saves all three typed values",
+    not ns.UI:IsPromptOpen()
+        and ns.UI.sellForm.input == nil
+        and ns.Sell:GetField(itemSellForm, "buyout").value == 300000
+        and keyboardFocus == ns.UI.catcher,
     tostring(keyboardFocus)
 )
 calls.postItem = nil
@@ -3154,9 +3229,9 @@ ns.UI.state:SetCursor(2)
 ns.UI:Refresh()
 ns.UI:PrimaryAction("post")
 ns.UI.sellForm.fields[4].__scripts.OnMouseDown(ns.UI.sellForm.fields[4], "LeftButton")
-check("sell form hide setup prompt open", ns.UI:IsPromptOpen())
+check("sell form hide setup input open", ns.UI.sellForm.input ~= nil)
 ns.UI.sellForm:Hide()
-check("sell form hide closes field prompt", not ns.UI:IsPromptOpen() and not ns.UI.sellForm:IsShown())
+check("sell form hide clears field input", ns.UI.sellForm.input == nil and not ns.UI.sellForm:IsShown())
 
 autoPopulatePrice = false
 ns.UI.state:SetCursor(1)
