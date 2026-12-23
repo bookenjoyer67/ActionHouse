@@ -949,6 +949,7 @@ local files = {
     "Demo.lua",
     "Tutorial.lua",
     "Categories.lua",
+    "ItemIndex.lua",
     "Filters.lua",
     "Auction.lua",
     "Sell.lua",
@@ -9636,6 +9637,10 @@ function RunCategorySheetTests()
     ns.UI.state.live = true
     ns.UI.state.tab = "buy"
     ns.Auction.category = nil
+    local savedQueryText = ns.Auction.queryText
+    local savedQueryRaw = ns.Auction.queryRaw
+    ns.Auction.queryText = ""
+    ns.Auction.queryRaw = ""
     ns.UI:OpenSearch()
     check(
         "search hint opens with search prompt",
@@ -9722,6 +9727,57 @@ function RunCategorySheetTests()
     flushTimers()
     check("search hint hides when prompt closes", not sheet.searchFrame:IsShown())
 
+    ns.ItemIndex:Observe(424242, "Zirconium Widget")
+    ns.Auction.category = nil
+    ns.UI:OpenSearch()
+    local itemEdit = ns.UI.prompt.edit
+    itemEdit:SetText("zirc")
+    itemEdit.__scripts.OnTextChanged(itemEdit, true)
+    check(
+        "search hint switches to matching items",
+        sheet.searchFrame:IsShown() and sheet.searchPool[1]:GetText() == "Items (1 match)",
+        sheet.searchPool[1]:GetText()
+    )
+    check(
+        "search hint lists matching item name",
+        sheet.searchPool[2]:GetText() == "Zirconium Widget",
+        sheet.searchPool[2]:GetText()
+    )
+    check(
+        "item autocomplete ghost suggestion",
+        ns.UI.prompt.suggestionCandidate == "Zirconium Widget",
+        ns.UI.prompt.suggestionCandidate
+    )
+    ns.UI.prompt:Complete(1)
+    check(
+        "item autocomplete Tab accepts suggestion",
+        itemEdit:GetText() == "Zirconium Widget",
+        itemEdit:GetText()
+    )
+    itemEdit:SetText('"zirc')
+    itemEdit.__scripts.OnTextChanged(itemEdit, true)
+    check(
+        "quoted item autocomplete ghost suggestion",
+        ns.UI.prompt.suggestionCandidate == '"Zirconium Widget"',
+        ns.UI.prompt.suggestionCandidate
+    )
+    ns.UI.prompt:Complete(1)
+    check(
+        "quoted item autocomplete Tab accepts quoted suggestion",
+        itemEdit:GetText() == '"Zirconium Widget"',
+        itemEdit:GetText()
+    )
+    itemEdit:SetText("@armor/mail/f")
+    itemEdit.__scripts.OnTextChanged(itemEdit, true)
+    check(
+        "tree autocomplete ghost suggestion",
+        ns.UI.prompt.suggestionCandidate == "@armor/mail/feet",
+        ns.UI.prompt.suggestionCandidate
+    )
+    ns.UI.prompt:Close(false)
+    flushTimers()
+    check("search hint hides after item prompt", not sheet.searchFrame:IsShown())
+
     ns.Auction.category = ns.Categories.Resolve("@armor/mail")
     ns.UI:OpenSearch()
     check(
@@ -9738,6 +9794,8 @@ function RunCategorySheetTests()
     ns.UI.state.demo = savedDemo
     ns.UI.state.live = savedLive
     ns.UI.state.tab = savedTab
+    ns.Auction.queryText = savedQueryText
+    ns.Auction.queryRaw = savedQueryRaw
     ns.Auction.category = savedAuctionCategory
     _G.AuctionCategories = savedCategories
     ns.UI:Hide()

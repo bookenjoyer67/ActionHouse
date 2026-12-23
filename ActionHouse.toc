@@ -33,6 +33,7 @@ Kits.lua
 Demo.lua
 Tutorial.lua
 Categories.lua
+ItemIndex.lua
 Filters.lua
 Auction.lua
 Sell.lua

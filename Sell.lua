@@ -1015,6 +1015,9 @@ function Sell:RefreshBags(reset)
     end)
 
     self.rows = rows
+    if ns.ItemIndex then
+        ns.ItemIndex:ObserveRows(rows)
+    end
     self:Changed(shouldReset)
 end
 

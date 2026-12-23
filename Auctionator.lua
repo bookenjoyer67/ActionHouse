@@ -158,6 +158,9 @@ end
 
 function Auctionator:OnDatabaseUpdate()
     self:Invalidate(false)
+    if ns.ItemIndex then
+        ns.ItemIndex:RefreshFromAuctionator()
+    end
     if self.refreshPending then
         return
     end
