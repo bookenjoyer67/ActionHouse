@@ -360,6 +360,20 @@ function IsAltKeyDown()
     return false
 end
 
+CategorySheetBindingKeys = {}
+CategorySheetKeyDown = {}
+
+function GetBindingKey(command)
+    if command == "ACTIONHOUSE_CATEGORY_SHEET" then
+        return unpack(CategorySheetBindingKeys)
+    end
+    return nil
+end
+
+function IsKeyDown(key)
+    return CategorySheetKeyDown[tostring(key or ""):upper()] == true
+end
+
 WOW_PROJECT_ID = 42
 WOW_PROJECT_CAMELOT = 42
 SlashCmdList = {}
@@ -944,6 +958,7 @@ local files = {
     "UI/List.lua",
     "UI/Prompt.lua",
     "UI/Help.lua",
+    "UI/CategorySheet.lua",
     "UI/Confirm.lua",
     "UI/SellForm.lua",
     "UI/ThemePicker.lua",
@@ -9298,5 +9313,116 @@ do
     ns.Auctionator:Invalidate()
     ns.UI:Hide()
 end
+
+function RunCategorySheetTests()
+    CategorySheetBindingKeys = { "F1" }
+    CategorySheetKeyDown = {}
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    check("category sheet hidden initially", not ns.UI.categorySheet:IsShown())
+
+    CategorySheetKeyDown["F1"] = true
+    ActionHouse_CategorySheet()
+    check("category sheet opens on hold binding", ns.UI.categorySheet:IsShown())
+    check(
+        "category sheet keeps current mode",
+        ns.UI.state.mode == "NORMAL",
+        ns.UI.state.mode
+    )
+    check(
+        "category sheet owns update driver while held",
+        type(ns.UI.frame:GetScript("OnUpdate")) == "function"
+    )
+    check(
+        "category sheet shows mail boots guide",
+        ns.UI.categorySheet.guideLines[2]:GetText() == '@armor/mail boots    mail armor matching "boots"',
+        ns.UI.categorySheet.guideLines[2]:GetText()
+    )
+    local poolText = {}
+    for _, line in ipairs(ns.UI.categorySheet.pool) do
+        poolText[#poolText + 1] = line:GetText()
+    end
+    local categoryText = table.concat(poolText, "\n")
+    check("category sheet lists armor class", categoryText:find("@armor", 1, true) ~= nil)
+    check("category sheet lists mail subclass", categoryText:find("mail", 1, true) ~= nil)
+    check("category sheet lists weapon class", categoryText:find("@weapon", 1, true) ~= nil)
+    check(
+        "category sheet lists no-subclass marker",
+        categoryText:find("(no subclasses)", 1, true) ~= nil
+    )
+
+    ns.UI:OnUpdate(0)
+    check("category sheet stays while held", ns.UI.categorySheet:IsShown())
+
+    ns.UI:OpenSearch()
+    check("category sheet prompt open", ns.UI:IsPromptOpen())
+    local focusBefore = keyboardFocus
+    ns.UI:OnUpdate(0)
+    check(
+        "category sheet keeps typing prompt focused",
+        ns.UI:IsPromptOpen() and keyboardFocus == focusBefore and ns.UI.categorySheet:IsShown(),
+        tostring(ns.UI:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == focusBefore)
+    )
+    CategorySheetKeyDown["F1"] = false
+    ns.UI:OnUpdate(0)
+    check("category sheet hides on release", not ns.UI.categorySheet:IsShown())
+    check(
+        "category sheet release keeps prompt open",
+        ns.UI:IsPromptOpen() and keyboardFocus == focusBefore
+    )
+    ns.UI.prompt:Close(false)
+    flushTimers()
+    check(
+        "category sheet release stops update driver",
+        ns.UI.frame:GetScript("OnUpdate") == nil
+    )
+
+    CategorySheetBindingKeys = { "CTRL-L" }
+    CategorySheetKeyDown["L"] = true
+    ctrlDown = false
+    ActionHouse_CategorySheet()
+    ns.UI:OnUpdate(0)
+    check("category sheet chord requires modifier", not ns.UI.categorySheet:IsShown())
+    ActionHouse_CategorySheet()
+    ctrlDown = true
+    ns.UI:OnUpdate(0)
+    check("category sheet chord stays while held", ns.UI.categorySheet:IsShown())
+    CategorySheetKeyDown["L"] = false
+    ns.UI:OnUpdate(0)
+    check("category sheet chord hides on key release", not ns.UI.categorySheet:IsShown())
+    ctrlDown = false
+
+    CategorySheetBindingKeys = { "F1" }
+    CategorySheetKeyDown["F1"] = true
+    ActionHouse_CategorySheet()
+    check("category sheet reopens", ns.UI.categorySheet:IsShown())
+    ns.UI:Hide()
+    check("category sheet hides with the window", not ns.UI.categorySheet:IsShown())
+    check(
+        "category sheet hidden window releases driver",
+        ns.UI.frame:GetScript("OnUpdate") == nil
+    )
+    ActionHouse_CategorySheet()
+    check("category sheet ignores hidden window", not ns.UI.categorySheet:IsShown())
+    CategorySheetKeyDown["F1"] = false
+
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    ns.UI:SetTextScale(200)
+    CategorySheetKeyDown["F1"] = true
+    ActionHouse_CategorySheet()
+    check(
+        "category sheet lays out at high text scale",
+        ns.UI.categorySheet:IsShown() and #ns.UI.categorySheet.layoutEntries > 0,
+        tostring(#ns.UI.categorySheet.layoutEntries)
+    )
+    ns.UI:SetTextScale(100)
+    CategorySheetKeyDown["F1"] = false
+    ns.UI:OnUpdate(0)
+    check("category sheet closes after scale test", not ns.UI.categorySheet:IsShown())
+    ns.UI:Hide()
+end
+
+RunCategorySheetTests()
 
 io.write("smoke_ui: ", count, " checks passed\n")
