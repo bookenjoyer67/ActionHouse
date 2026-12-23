@@ -330,7 +330,7 @@ function SellForm:New(parent)
             part.label = ns.Fonts:Create(part, "ARTWORK", "ChatFontNormal")
             part.label:SetPoint("LEFT", part, "LEFT", 4, 0)
             part.label:SetPoint("RIGHT", part, "RIGHT", -20, 0)
-            part.label:SetJustifyH("RIGHT")
+            part.label:SetJustifyH("CENTER")
             part.label:SetJustifyV("MIDDLE")
             part:SetScript("OnMouseDown", function(_, button)
                 if button ~= nil and button ~= "LeftButton" and button ~= 1 then
