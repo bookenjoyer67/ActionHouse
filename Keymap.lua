@@ -88,6 +88,9 @@ function Keymap:OnKey(token, raw, isRepeat)
     if ui.HandleCategorySheetKeyDown and ui:HandleCategorySheetKeyDown(token) then
         return true
     end
+    if ui.HandleCategorySheetScroll and ui:HandleCategorySheetScroll(token) then
+        return true
+    end
 
     if ui:IsPromptOpen() then
         if token == "Space" and ui.prompt and ui.prompt.historyKey == "qty" then

@@ -972,9 +972,13 @@ function Auction:SendBrowseSearch()
     end
     local itemClassFilters = {}
     if self.category and ns.Categories then
-        local classFilter = ns.Categories.ToFilter(self.category)
-        if classFilter then
-            itemClassFilters[1] = classFilter
+        if ns.Categories.ToFilters then
+            itemClassFilters = ns.Categories.ToFilters(self.category)
+        else
+            local classFilter = ns.Categories.ToFilter(self.category)
+            if classFilter then
+                itemClassFilters[1] = classFilter
+            end
         end
     end
     local query = {

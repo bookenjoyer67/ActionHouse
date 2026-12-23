@@ -138,69 +138,26 @@ local function bindingToken(binding)
     return parsed.base
 end
 
-local function wrapTokens(tokens, maxChars)
+local function buildTreeLines(tree)
     local lines = {}
-    local current = ""
-    for _, token in ipairs(tokens) do
-        if current == "" then
-            current = token
-        elseif #current + 1 + #token <= maxChars then
-            current = current .. " " .. token
-        else
-            lines[#lines + 1] = current
-            current = token
-        end
-    end
-    if current ~= "" then
-        lines[#lines + 1] = current
-    end
-    return lines
-end
-
-local function buildColumns(tree, columns, maxChars)
-    local blocks = {}
-    for _, class in ipairs(tree) do
-        local lines = { { text = "@" .. class.slug, kind = "class" } }
-        if #class.subclasses == 0 then
-            lines[#lines + 1] = { text = "  (no subclasses)", kind = "dim" }
-        else
-            local wrapped = wrapTokens(class.subclasses, math.max(8, maxChars - 2))
-            for _, chunk in ipairs(wrapped) do
-                lines[#lines + 1] = { text = "  " .. chunk, kind = "sub" }
+    local function visit(nodes, depth)
+        for _, node in ipairs(nodes or {}) do
+            local text = string.rep("  ", depth) .. tostring(node.name or node.slug or "?")
+            if node.searchable ~= false and type(node.label) == "string" and node.label ~= "" then
+                text = text .. "  " .. node.label
             end
-        end
-        blocks[#blocks + 1] = lines
-    end
-
-    local totalLines = 0
-    for _, block in ipairs(blocks) do
-        totalLines = totalLines + #block
-    end
-    local target = math.ceil(totalLines / columns)
-    local cols = {}
-    local current = {}
-    local currentLines = 0
-    for _, block in ipairs(blocks) do
-        if currentLines > 0 and currentLines + #block > target and #cols < columns - 1 then
-            cols[#cols + 1] = current
-            current = {}
-            currentLines = 0
-        end
-        for _, entry in ipairs(block) do
-            current[#current + 1] = entry
-            currentLines = currentLines + 1
+            lines[#lines + 1] = {
+                text = text,
+                depth = depth,
+                kind = depth == 0 and "class" or "sub",
+                name = node.name,
+                label = node.label,
+            }
+            visit(node.children, depth + 1)
         end
     end
-    if #current > 0 then
-        cols[#cols + 1] = current
-    end
-    local maxHeight = 0
-    for _, col in ipairs(cols) do
-        if #col > maxHeight then
-            maxHeight = #col
-        end
-    end
-    return cols, maxHeight
+    visit(tree, 0)
+    return lines
 end
 
 function CategorySheet:New(parent)
@@ -209,7 +166,13 @@ function CategorySheet:New(parent)
     self.frame = CreateFrame("Frame", nil, parent)
     self.frame:SetPoint("CENTER", parent, "CENTER", 0, 0)
     self.frame:SetFrameLevel(parent:GetFrameLevel() + 100)
-    self.frame:EnableMouse(false)
+    self.frame:EnableMouse(true)
+    self.frame:EnableMouseWheel(true)
+    self.frame:SetScript("OnMouseWheel", function(_, delta)
+        if ns.UI and ns.UI.categorySheet then
+            ns.UI.categorySheet:Scroll(-(tonumber(delta) or 0) * 3)
+        end
+    end)
     self.frame:Hide()
 
     self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
@@ -229,7 +192,7 @@ function CategorySheet:New(parent)
     self.borderBottom:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
 
     self.title = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontNormalLarge")
-    self.title:SetText("Category search cheat sheet")
+    self.title:SetText("Category search tree (Blizzard interface)")
     self.title:SetJustifyH("LEFT")
     self.title:SetWordWrap(false)
     setColor(self.title, COLORS.gold)
@@ -245,14 +208,16 @@ function CategorySheet:New(parent)
     end
 
     self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
-    self.footer:SetText("Hold the keybind to peek; release to hide. Category search is live Buy only.")
+    self.footer:SetText("")
     self.footer:SetJustifyH("LEFT")
     self.footer:SetWordWrap(false)
     setColor(self.footer, COLORS.dim)
 
     self.pool = {}
-    self.layoutEntries = {}
-    self.tree = ns.Categories and ns.Categories.Tree and ns.Categories.Tree() or {}
+    self.treeLines = {}
+    self.layoutEntries = self.treeLines
+    self.scroll = 0
+    self.visibleRows = 1
     return self
 end
 
@@ -266,6 +231,12 @@ function CategorySheet:EnsureLine(index)
         self.pool[index] = line
     end
     return line
+end
+
+function CategorySheet:ApplyLineFont(fontString)
+    if self.fontPath and self.fontSize then
+        fontString:SetFont(self.fontPath, self.fontSize, self.fontFlags or "")
+    end
 end
 
 function CategorySheet:IsShown()
@@ -321,11 +292,46 @@ function CategorySheet:HandleKeyUp(token)
     return false
 end
 
+function CategorySheet:HandleScrollToken(token)
+    if not self:IsShown() then
+        return false
+    end
+    local page = math.max(1, (self.visibleRows or 1) - 1)
+    if token == "Up" then
+        return self:Scroll(-1)
+    elseif token == "Down" then
+        return self:Scroll(1)
+    elseif token == "PageUp" or token == "C-u" then
+        return self:Scroll(-page)
+    elseif token == "PageDown" or token == "C-d" then
+        return self:Scroll(page)
+    elseif token == "Home" then
+        self.scroll = 0
+        self:Render()
+        return true
+    elseif token == "End" then
+        self.scroll = math.max(0, #self.treeLines - (self.visibleRows or 0))
+        self:Render()
+        return true
+    end
+    return false
+end
+
+function CategorySheet:Scroll(delta)
+    if not self:IsShown() then
+        return false
+    end
+    self.scroll = (self.scroll or 0) + (tonumber(delta) or 0)
+    self:Render()
+    return true
+end
+
 function CategorySheet:ShowHeld()
     if not self.frame then
         return false
     end
     if not self:IsShown() then
+        self.scroll = 0
         self:Layout()
         self.frame:Show()
         if ns.UI and ns.UI.RefreshUpdateDriver then
@@ -379,108 +385,46 @@ function CategorySheet:Layout()
 
     local guides = ns.Categories and ns.Categories.GuideLines and ns.Categories.GuideLines() or {}
     local tree = ns.Categories and ns.Categories.Tree and ns.Categories.Tree() or {}
-    self.tree = tree
-    local guideTop = S(10) + titleSize + S(4)
-    local availableWidth = math.max(S(100), width - pad * 2)
-    local footerReserve = S(10) + S(16) + S(8)
     local sample = self:EnsureLine(1)
-    local fontPath, currentSize, fontFlags = sample:GetFont()
-    local nominal = math.max(MIN_TREE_FONT, math.floor(ns.Fonts:Scale(10) + 0.5))
+    local fontPath, _, fontFlags = sample:GetFont()
     if fontPath == nil then
         fontPath = "Fonts\\FRIZQT__.TTF"
     end
+    local fontSize = math.max(MIN_TREE_FONT, math.floor(ns.Fonts:Scale(10) + 0.5))
+    local lineHeight = math.max(10, fontSize + 3)
+    local guideTop = S(10) + titleSize + S(4)
+    local guideHeight = lineHeight
+    local treeTop = guideTop + #guides * guideHeight + S(4)
+    local footerReserve = S(10) + S(16) + S(8)
+    local visibleRows = math.max(1, math.floor((height - footerReserve - treeTop) / lineHeight))
 
-    local chosen
-    local fallback
-    for fontSize = nominal, MIN_TREE_FONT, -1 do
-        local lineHeight = math.max(10, fontSize + 3)
-        local guideHeight = lineHeight
-        local treeTop = guideTop + #guides * guideHeight + S(4)
-        local contentHeight = math.max(1, height - footerReserve - treeTop)
-        local maxRows = math.max(1, math.floor(contentHeight / lineHeight))
-        local charWidth = math.max(1, fontSize * 0.58)
-        local bestForSize
-        for columns = 2, 4 do
-            local gap = math.max(S(10), fontSize * 1.2)
-            local colWidth = (availableWidth - gap * (columns - 1)) / columns
-            local maxChars = math.floor(colWidth / charWidth)
-            if maxChars >= 18 then
-                local cols, maxHeight = buildColumns(tree, columns, maxChars)
-                local entries = {}
-                for columnIndex, col in ipairs(cols) do
-                    local x = pad + (columnIndex - 1) * (colWidth + gap)
-                    for rowIndex, entry in ipairs(col) do
-                        entries[#entries + 1] = {
-                            text = entry.text,
-                            kind = entry.kind,
-                            x = x,
-                            y = -(treeTop + (rowIndex - 1) * lineHeight),
-                            width = colWidth,
-                        }
-                    end
-                end
-                local candidate = {
-                    entries = entries,
-                    maxHeight = maxHeight,
-                    maxRows = maxRows,
-                    fontSize = fontSize,
-                    lineHeight = lineHeight,
-                    guideHeight = guideHeight,
-                    guideTop = guideTop,
-                }
-                local overflow = maxHeight - maxRows
-                if not bestForSize or overflow < (bestForSize.maxHeight - bestForSize.maxRows) then
-                    bestForSize = candidate
-                end
-                if maxHeight <= maxRows then
-                    chosen = candidate
-                    break
-                end
-            end
-        end
-        if chosen then
-            break
-        end
-        if bestForSize then
-            local overflow = bestForSize.maxHeight - bestForSize.maxRows
-            if not fallback or overflow < (fallback.maxHeight - fallback.maxRows) then
-                fallback = bestForSize
-            end
-        end
-    end
-    chosen = chosen or fallback
-    if not chosen then
-        chosen = {
-            entries = {},
-            maxHeight = 0,
-            maxRows = 1,
-            fontSize = nominal,
-            lineHeight = nominal + 3,
-            guideHeight = nominal + 3,
-            guideTop = guideTop,
-        }
-    end
-
-    local function applyFont(fontString)
-        if fontPath and chosen.fontSize then
-            fontString:SetFont(fontPath, chosen.fontSize, fontFlags or "")
-        end
-    end
+    self.fontPath = fontPath
+    self.fontSize = fontSize
+    self.fontFlags = fontFlags
+    self.width = width
+    self.height = height
+    self.pad = pad
+    self.availableWidth = math.max(S(100), width - pad * 2)
+    self.treeTop = treeTop
+    self.lineHeight = lineHeight
+    self.visibleRows = visibleRows
+    self.treeLines = buildTreeLines(tree)
+    self.layoutEntries = self.treeLines
 
     for index = 1, GUIDE_LINE_COUNT do
         local line = self.guideLines[index]
-        applyFont(line)
+        self:ApplyLineFont(line)
         local text = guides[index]
         if text then
             line:SetText(text)
             line:ClearAllPoints()
-            line:SetPoint("TOPLEFT", self.frame, "TOPLEFT", pad, -(chosen.guideTop + (index - 1) * chosen.guideHeight))
-            line:SetWidth(availableWidth)
-            line:SetHeight(chosen.guideHeight)
+            line:SetPoint("TOPLEFT", self.frame, "TOPLEFT", pad, -(guideTop + (index - 1) * guideHeight))
+            line:SetWidth(self.availableWidth)
+            line:SetHeight(guideHeight)
             if index == 1 then
                 setColor(line, COLORS.gold)
-            elseif index == 4 then
-                setColor(line, COLORS.red)
+            elseif index == #guides then
+                setColor(line, COLORS.dim)
             else
                 setColor(line, COLORS.text)
             end
@@ -490,39 +434,54 @@ function CategorySheet:Layout()
             line:Hide()
         end
     end
-    applyFont(footer)
+    self:ApplyLineFont(footer)
 
-    self.layoutEntries = chosen.entries
-    for index, entry in ipairs(self.layoutEntries) do
-        local line = self:EnsureLine(index)
-        applyFont(line)
-        line:SetText(entry.text)
-        line:SetWidth(entry.width)
-        line:SetHeight(chosen.lineHeight)
-        line:ClearAllPoints()
-        line:SetPoint("TOPLEFT", self.frame, "TOPLEFT", entry.x, entry.y)
-        if entry.kind == "class" then
-            setColor(line, COLORS.gold)
-        elseif entry.kind == "dim" then
-            setColor(line, COLORS.dim)
-        else
-            setColor(line, COLORS.text)
-        end
-        line:Show()
-    end
-    for index = #self.layoutEntries + 1, #self.pool do
-        self.pool[index]:Hide()
-    end
     setColor(self.title, COLORS.gold)
     setColor(footer, COLORS.dim)
     self.bg:SetColorTexture(COLORS.panelBg[1], COLORS.panelBg[2], COLORS.panelBg[3], COLORS.panelBg[4])
     self.borderTop:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
     self.borderBottom:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
-    self.layoutFontSize = chosen.fontSize
+
+    self:Render()
 end
 
 function CategorySheet:Render()
-    self:Layout()
+    if not self.frame then
+        return
+    end
+    local total = #self.treeLines
+    local visibleRows = self.visibleRows or 1
+    local maxScroll = math.max(0, total - visibleRows)
+    self.scroll = math.max(0, math.min(self.scroll or 0, maxScroll))
+    for slot = 1, visibleRows do
+        local line = self:EnsureLine(slot)
+        local entry = self.treeLines[self.scroll + slot]
+        if entry then
+            self:ApplyLineFont(line)
+            line:SetText(entry.text)
+            line:SetWidth(self.availableWidth)
+            line:SetHeight(self.lineHeight)
+            line:ClearAllPoints()
+            line:SetPoint("TOPLEFT", self.frame, "TOPLEFT", self.pad, -(self.treeTop + (slot - 1) * self.lineHeight))
+            if entry.kind == "class" then
+                setColor(line, COLORS.gold)
+            else
+                setColor(line, COLORS.text)
+            end
+            line:Show()
+        else
+            line:SetText("")
+            line:Hide()
+        end
+    end
+    for index = visibleRows + 1, #self.pool do
+        self.pool[index]:Hide()
+    end
+    local first = total == 0 and 0 or (self.scroll + 1)
+    local last = math.min(total, self.scroll + visibleRows)
+    self.footer:SetText(
+        string.format("%d-%d/%d  wheel or PgUp/PgDn/Up/Down scroll  release hides  live Buy only", first, last, total)
+    )
 end
 
 return CategorySheet

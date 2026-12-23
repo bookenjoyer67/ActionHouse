@@ -120,6 +120,9 @@ function Prompt:New(parent)
         if ns.UI and ns.UI.HandleCategorySheetRawKeyDown and ns.UI:HandleCategorySheetRawKeyDown(key) then
             return
         end
+        if ns.UI and ns.UI.HandleCategorySheetRawScroll and ns.UI:HandleCategorySheetRawScroll(key) then
+            return
+        end
         if key == "SPACE" and self.historyKey == "qty" then
             self:Submit()
         elseif key == "UP" then

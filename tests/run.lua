@@ -1476,24 +1476,20 @@ do
     for _, class in ipairs(tree) do
         classCount = classCount + 1
         check("category tree class has slug", type(class.slug) == "string" and class.slug ~= "")
-        check("category tree class has subclasses", type(class.subclasses) == "table")
+        check("category tree class has children", type(class.children) == "table")
         if class.slug == "armor" then
             armorTree = class
         end
     end
-    eq("category tree class count", classCount, 17)
-    check("category tree armor has mail", armorTree ~= nil)
+    eq("category tree fallback class count", classCount, 17)
+    check("category tree armor exists", armorTree ~= nil)
     local armorHasMail = false
-    local armorHasBoots = false
-    for _, subclass in ipairs(armorTree and armorTree.subclasses or {}) do
-        if subclass == "mail" then
+    for _, child in ipairs(armorTree and armorTree.children or {}) do
+        if child.slug == "mail" then
             armorHasMail = true
-        elseif subclass == "boots" then
-            armorHasBoots = true
         end
     end
     check("category tree armor includes mail", armorHasMail)
-    check("category tree has no boots subclass", not armorHasBoots)
 
     local mailBoots = Categories.ParseInput("@armor/mail boots")
     check(
@@ -1504,14 +1500,109 @@ do
             and mailBoots.remainder == "boots",
         mailBoots and mailBoots.remainder
     )
-    local badBoots = Categories.ParseInput("@armor/mail/boots")
-    check("category third level boots rejected", badBoots == nil)
+    local legacyBadBoots = Categories.ParseInput("@armor/mail/boots")
+    check("category fallback rejects boots slot", legacyBadBoots == nil)
+
+    local savedAuctionCategories = rawget(_G, "AuctionCategories")
+    _G.AuctionCategories = {
+        {
+            name = "Weapons",
+            filters = { { classID = 2, subClassID = 7 } },
+            subCategories = {
+                {
+                    name = "One-Handed",
+                    filters = { { classID = 2, subClassID = 7 } },
+                    subCategories = {
+                        { name = "Sword 1H", filters = { { classID = 2, subClassID = 7 } } },
+                    },
+                },
+            },
+        },
+        {
+            name = "Armor",
+            filters = {
+                { classID = 4, subClassID = 3 },
+                { classID = 4, subClassID = 3, inventoryType = 7 },
+            },
+            subCategories = {
+                {
+                    name = "Mail",
+                    filters = {
+                        { classID = 4, subClassID = 3 },
+                        { classID = 4, subClassID = 3, inventoryType = 7 },
+                    },
+                    subCategories = {
+                        {
+                            name = "Feet",
+                            filters = { { classID = 4, subClassID = 3, inventoryType = 7 } },
+                        },
+                    },
+                },
+            },
+        },
+    }
+    local importedTree = Categories.Tree()
+    eq("blizzard category top-level count", #importedTree, 2)
+    eq("blizzard category top-level name", importedTree[2].name, "Armor")
+    eq("blizzard category nested path", importedTree[2].children[1].children[1].path, "armor/mail/feet")
+    eq("blizzard category nested label", importedTree[2].children[1].children[1].label, "@armor/mail/feet")
+    check("blizzard category nested searchable", importedTree[2].children[1].children[1].searchable == true)
+
+    local feetCategory = Categories.Resolve("@armor/mail/feet")
+    check(
+        "blizzard category feet resolves",
+        feetCategory ~= nil
+            and feetCategory.classID == 4
+            and feetCategory.subClassID == 3
+            and feetCategory.inventoryType == 7
+            and feetCategory.label == "@armor/mail/feet",
+        feetCategory and feetCategory.label
+    )
+    local feetFilters = Categories.ToFilters(feetCategory)
+    check(
+        "blizzard category feet filter carries inventory type",
+        #feetFilters == 1
+            and feetFilters[1].classID == 4
+            and feetFilters[1].subClassID == 3
+            and feetFilters[1].inventoryType == 7
+    )
+    local bootsCategory = Categories.Resolve("@armor/mail/boots")
+    check(
+        "blizzard category boots alias resolves to feet",
+        bootsCategory ~= nil and bootsCategory.label == "@armor/mail/feet" and bootsCategory.inventoryType == 7
+    )
+    local parsedFeet = Categories.ParseInput("@armor/mail/feet boots")
+    check(
+        "blizzard category path combines with text",
+        parsedFeet ~= nil
+            and parsedFeet.action == "category"
+            and parsedFeet.category.label == "@armor/mail/feet"
+            and parsedFeet.remainder == "boots",
+        parsedFeet and parsedFeet.remainder
+    )
+    local swordPath = Categories.Resolve("@weapons/one-handed/sword-1h")
+    check(
+        "blizzard category full weapon path resolves",
+        swordPath ~= nil
+            and swordPath.classID == 2
+            and swordPath.subClassID == 7
+            and swordPath.label == "@weapons/one-handed/sword-1h",
+        swordPath and swordPath.label
+    )
+    local swordAliasTop = Categories.Resolve("@weapon/one-handed/sword-1h")
+    check(
+        "blizzard category inherits legacy top-level alias",
+        swordAliasTop ~= nil and swordAliasTop.label == "@weapons/one-handed/sword-1h"
+    )
+    local nestedComplete = Categories.Complete("@armor/mail/")
+    eq("blizzard category nested completion", nestedComplete[1], "@armor/mail/feet")
+    _G.AuctionCategories = savedAuctionCategories
 
     local guideLines = Categories.GuideLines()
     check("category guide lines loaded", type(guideLines) == "table" and #guideLines >= 4)
     local guideText = table.concat(guideLines, "\n")
-    check("category guide shows mail boots example", guideText:find("@armor/mail boots", 1, true) ~= nil)
-    check("category guide explains two levels", guideText:find("max 2 levels", 1, true) ~= nil)
+    check("category guide shows mail boots example", guideText:find("@armor/mail/feet boots", 1, true) ~= nil)
+    check("category guide references blizzard tree", guideText:find("Blizzard category tree", 1, true) ~= nil)
 end
 
 do

@@ -302,16 +302,29 @@ end
 
 local classBySlug = {}
 local subclassesByClass = {}
+local legacyClassById = {}
+local legacySubByKey = {}
 
 for _, def in ipairs(CLASS_DEFS) do
     def.id = enumClass(def.name, def.id)
     addAliases(classBySlug, def, def.aliases)
+    legacyClassById[def.id] = def
     local subMap = {}
     for _, sub in ipairs(def.subclasses) do
         addAliases(subMap, sub, sub.aliases)
+        legacySubByKey[def.id .. ":" .. tostring(sub.id)] = sub
     end
     subclassesByClass[def] = subMap
 end
+
+local SLOT_ALIASES = {
+    feet = { "boots" },
+    hands = { "gloves" },
+    wrist = { "bracers" },
+    legs = { "pants" },
+    waist = { "belt" },
+    head = { "helm" },
+}
 
 local function stripInput(text)
     local raw = trim(text)
@@ -319,6 +332,233 @@ local function stripInput(text)
         raw = raw:sub(2)
     end
     return raw
+end
+
+local function slugify(value)
+    local text = tostring(value or ""):lower():gsub("&", " and ")
+    return normalize(text)
+end
+
+local function splitPath(body)
+    local parts = {}
+    local start = 1
+    while true do
+        local slash = body:find("/", start, true)
+        if not slash then
+            parts[#parts + 1] = body:sub(start)
+            break
+        end
+        parts[#parts + 1] = body:sub(start, slash - 1)
+        start = slash + 1
+    end
+    return parts
+end
+
+local function copyFilters(filters)
+    local result = {}
+    if type(filters) ~= "table" then
+        return result
+    end
+    for _, filter in ipairs(filters) do
+        if type(filter) == "table" and type(filter.classID) == "number" then
+            local copy = { classID = filter.classID }
+            if type(filter.subClassID) == "number" then
+                copy.subClassID = filter.subClassID
+            end
+            if type(filter.inventoryType) == "number" then
+                copy.inventoryType = filter.inventoryType
+            end
+            result[#result + 1] = copy
+        end
+    end
+    return result
+end
+
+local function nodeAliases(layerAliases, depth, filters, slug)
+    local aliases = {}
+    local seen = {}
+    local function add(value)
+        local key = normalize(value)
+        if key ~= "" and key ~= slug and not seen[key] then
+            seen[key] = true
+            aliases[#aliases + 1] = key
+        end
+    end
+    if depth == 0 and filters[1] then
+        local def = legacyClassById[filters[1].classID]
+        if def then
+            add(def.slug)
+            for _, alias in ipairs(def.aliases or {}) do
+                add(alias)
+            end
+        end
+    end
+    for _, alias in ipairs(layerAliases or {}) do
+        add(alias)
+    end
+    return aliases
+end
+
+local function buildBlizzardNode(source, parentPath, depth)
+    if type(source) ~= "table" then
+        return nil
+    end
+    local name = tostring(source.name or "")
+    if name == "" then
+        return nil
+    end
+    local slug = slugify(name)
+    if slug == "" then
+        return nil
+    end
+    local path = parentPath and (parentPath .. "/" .. slug) or slug
+    local filters = copyFilters(source.filters)
+    local aliases = nodeAliases(SLOT_ALIASES[slug], depth, filters, slug)
+    local node = {
+        name = name,
+        slug = slug,
+        path = path,
+        label = "@" .. path,
+        filters = filters,
+        aliases = aliases,
+        children = {},
+        searchable = #filters > 0,
+    }
+    if type(source.subCategories) == "table" then
+        for _, childSource in ipairs(source.subCategories) do
+            local child = buildBlizzardNode(childSource, path, depth + 1)
+            if child then
+                node.children[#node.children + 1] = child
+            end
+        end
+    end
+    return node
+end
+
+local function tokenHidden(source)
+    if type(source) ~= "table" or type(source.flags) ~= "table" or not source.flags.WOW_TOKEN_FLAG then
+        return false
+    end
+    local tokenUI = rawget(_G, "C_WowTokenUI")
+    local shouldDisplay = tokenUI and tokenUI.ShouldDisplayInAuctionHouse
+    if type(shouldDisplay) ~= "function" then
+        return false
+    end
+    local ok, shown = pcall(shouldDisplay)
+    return ok and not shown
+end
+
+local function buildBlizzardTree()
+    local source = rawget(_G, "AuctionCategories")
+    if type(source) ~= "table" or #source == 0 then
+        return nil
+    end
+    local tree = {}
+    for _, sourceNode in ipairs(source) do
+        if not tokenHidden(sourceNode) then
+            local node = buildBlizzardNode(sourceNode, nil, 0)
+            if node then
+                tree[#tree + 1] = node
+            end
+        end
+    end
+    if #tree == 0 then
+        return nil
+    end
+    return tree
+end
+
+local function buildApiTree()
+    local auction = rawget(_G, "C_AuctionHouse")
+    local getSubClasses = auction and auction.GetAuctionItemSubClasses
+    if type(getSubClasses) ~= "function" then
+        return nil
+    end
+    local item = rawget(_G, "C_Item")
+    local getClassInfo = (item and item.GetItemClassInfo) or rawget(_G, "GetItemClassInfo")
+    local getSubClassInfo = (item and item.GetItemSubClassInfo) or rawget(_G, "GetItemSubClassInfo")
+    if type(getClassInfo) ~= "function" or type(getSubClassInfo) ~= "function" then
+        return nil
+    end
+    local tree = {}
+    for classID = 0, 24 do
+        local classOk, className = pcall(getClassInfo, classID)
+        if classOk and type(className) == "string" and className ~= "" and not className:find("OBSOLETE", 1, true) then
+            local slug = slugify(className)
+            local filters = { { classID = classID } }
+            local node = {
+                name = className,
+                slug = slug,
+                path = slug,
+                label = "@" .. slug,
+                filters = filters,
+                aliases = nodeAliases(nil, 0, filters, slug),
+                children = {},
+                searchable = true,
+            }
+            local subOk, subs = pcall(getSubClasses, classID)
+            if subOk and type(subs) == "table" then
+                for _, subID in ipairs(subs) do
+                    local subOk2, subName = pcall(getSubClassInfo, classID, subID)
+                    if subOk2 and type(subName) == "string" and subName ~= "" then
+                        local subSlug = slugify(subName)
+                        local subPath = slug .. "/" .. subSlug
+                        node.children[#node.children + 1] = {
+                            name = subName,
+                            slug = subSlug,
+                            path = subPath,
+                            label = "@" .. subPath,
+                            filters = { { classID = classID, subClassID = subID } },
+                            aliases = nodeAliases(SLOT_ALIASES[subSlug], 1, nil, subSlug),
+                            children = {},
+                            searchable = true,
+                        }
+                    end
+                end
+            end
+            if #node.children > 0 then
+                node.searchable = true
+            end
+            tree[#tree + 1] = node
+        end
+    end
+    if #tree == 0 then
+        return nil
+    end
+    return tree
+end
+
+local function buildLegacyTree()
+    local tree = {}
+    for _, def in ipairs(CLASS_DEFS) do
+        local filters = { { classID = def.id } }
+        local node = {
+            name = def.slug,
+            slug = def.slug,
+            path = def.slug,
+            label = "@" .. def.slug,
+            filters = filters,
+            aliases = nodeAliases(def.aliases, 0, filters, def.slug),
+            children = {},
+            searchable = true,
+        }
+        for _, sub in ipairs(def.subclasses) do
+            local path = def.slug .. "/" .. sub.slug
+            local subFilters = { { classID = def.id, subClassID = sub.id } }
+            node.children[#node.children + 1] = {
+                name = sub.slug,
+                slug = sub.slug,
+                path = path,
+                label = "@" .. path,
+                filters = subFilters,
+                aliases = nodeAliases(sub.aliases, 1, subFilters, sub.slug),
+                children = {},
+                searchable = true,
+            }
+        end
+        tree[#tree + 1] = node
+    end
+    return tree
 end
 
 function Categories.Normalize(value)
@@ -329,15 +569,7 @@ function Categories.IsQualifier(text)
     return stripInput(text):sub(1, 1) == "@"
 end
 
-function Categories.Resolve(input)
-    local body = normalize(input)
-    if body:sub(1, 1) == "@" then
-        body = body:sub(2)
-    end
-    if body == "" then
-        return nil, "Enter a category after @, for example @weapon."
-    end
-
+local function resolveLegacy(body)
     local slash = body:find("/", 1, true)
     local classPart, subPart
     if slash then
@@ -390,6 +622,79 @@ function Categories.Resolve(input)
     }
 end
 
+local function findNode(nodes, segment)
+    for _, node in ipairs(nodes or {}) do
+        if node.slug == segment then
+            return node
+        end
+        for _, alias in ipairs(node.aliases or {}) do
+            if alias == segment then
+                return node
+            end
+        end
+    end
+end
+
+local function resolveTreeNode(parts)
+    local nodes = Categories.Tree()
+    local node
+    for _, part in ipairs(parts) do
+        node = findNode(nodes, part)
+        if not node then
+            return nil
+        end
+        nodes = node.children
+    end
+    if not node or not node.searchable then
+        return nil
+    end
+    local filters = copyFilters(node.filters)
+    if #filters == 0 then
+        return nil
+    end
+    local first = filters[1]
+    return {
+        classID = first.classID,
+        subClassID = first.subClassID,
+        inventoryType = first.inventoryType,
+        filters = filters,
+        classSlug = parts[1],
+        subSlug = parts[#parts],
+        path = node.path,
+        name = node.name,
+        label = node.label,
+    }
+end
+
+function Categories.Resolve(input)
+    local body = normalize(input)
+    if body:sub(1, 1) == "@" then
+        body = body:sub(2)
+    end
+    if body == "" then
+        return nil, "Enter a category after @, for example @weapon."
+    end
+    local parts = splitPath(body)
+    for _, part in ipairs(parts) do
+        if part == "" then
+            return nil, "Use @class or @class/subclass."
+        end
+    end
+
+    local legacyCategory, legacyErr = resolveLegacy(body)
+    if legacyCategory then
+        return legacyCategory
+    end
+    local treeCategory = resolveTreeNode(parts)
+    if treeCategory then
+        return treeCategory
+    end
+    if #parts > 2 then
+        return nil, "Unknown category path '@" .. body .. "'. Type @ to complete the category tree."
+    end
+    return nil, legacyErr
+end
+
 --- Parse a leading @category qualifier. Returns nil when the input has no qualifier.
 function Categories.ParseInput(text)
     local raw = stripInput(text)
@@ -418,40 +723,85 @@ function Categories.ParseInput(text)
     }
 end
 
-function Categories.ToFilter(category)
-    if type(category) ~= "table" or type(category.classID) ~= "number" then
-        return nil
+function Categories.ToFilters(category)
+    if type(category) ~= "table" then
+        return {}
+    end
+    if type(category.filters) == "table" and #category.filters > 0 then
+        local result = copyFilters(category.filters)
+        if #result > 0 then
+            return result
+        end
+    end
+    if type(category.classID) ~= "number" then
+        return {}
     end
     local filter = { classID = category.classID }
     if type(category.subClassID) == "number" then
         filter.subClassID = category.subClassID
     end
-    return filter
+    if type(category.inventoryType) == "number" then
+        filter.inventoryType = category.inventoryType
+    end
+    return { filter }
+end
+
+function Categories.ToFilter(category)
+    local filters = Categories.ToFilters(category)
+    return filters[1]
 end
 
 function Categories.Tree()
-    local tree = {}
-    for _, def in ipairs(CLASS_DEFS) do
-        local subclasses = {}
-        for _, sub in ipairs(def.subclasses) do
-            subclasses[#subclasses + 1] = sub.slug
-        end
-        tree[#tree + 1] = {
-            slug = def.slug,
-            subclasses = subclasses,
-        }
-    end
-    return tree
+    return buildBlizzardTree() or buildApiTree() or buildLegacyTree()
 end
 
 function Categories.GuideLines()
     return {
-        "Syntax: @class or @class/subclass, then optional text (max 2 levels)",
-        '@armor/mail boots    mail armor matching "boots"',
-        "@armor/mail          all mail armor",
-        "@armor/mail/boots    invalid: only one subclass level",
-        "@clear boots         remove category, keep text",
+        "Syntax: @path from the Blizzard category tree, then optional text",
+        '@armor/mail/feet boots    mail boots matching "boots"',
+        "@armor/mail/feet         all mail boots (Feet slot)",
+        "@armor/mail/boots        boots alias for the Feet slot",
+        "@clear boots             remove category, keep text",
     }
+end
+
+local function appendUnique(results, seen, candidate)
+    local key = candidate:lower()
+    if not seen[key] then
+        seen[key] = true
+        results[#results + 1] = candidate
+    end
+end
+
+local function completeTree(lower)
+    local body = lower:sub(2)
+    local parts = splitPath(body)
+    local partial = parts[#parts] or ""
+    local prefixParts = {}
+    for index = 1, #parts - 1 do
+        prefixParts[#prefixParts + 1] = parts[index]
+    end
+    local nodes = Categories.Tree()
+    local parentPath = nil
+    for _, part in ipairs(prefixParts) do
+        local node = findNode(nodes, part)
+        if not node then
+            return {}
+        end
+        parentPath = node.path
+        nodes = node.children
+    end
+    local results = {}
+    local typedPrefix = parentPath and (parentPath .. "/" .. partial) or partial
+    for _, node in ipairs(nodes) do
+        local canonical = "@" .. node.path
+        if canonical:sub(1, #lower) == lower then
+            results[#results + 1] = canonical
+        elseif typedPrefix ~= "" and node.path:sub(1, #typedPrefix) == typedPrefix then
+            results[#results + 1] = canonical
+        end
+    end
+    return results
 end
 
 function Categories.Complete(text)
@@ -461,18 +811,23 @@ function Categories.Complete(text)
     end
     local lower = raw:lower()
     local results = {}
+    local seen = {}
     local slash = lower:find("/", 1, true)
     if slash then
         local classPart = lower:sub(2, slash - 1)
         local classDef = classBySlug[normalize(classPart)]
-        if not classDef then
-            return results
+        if classDef then
+            local prefix = "@" .. classDef.slug .. "/"
+            for _, sub in ipairs(classDef.subclasses) do
+                local candidate = prefix .. sub.slug
+                if candidate:sub(1, #lower) == lower then
+                    appendUnique(results, seen, candidate)
+                end
+            end
         end
-        local prefix = "@" .. classDef.slug .. "/"
-        for _, sub in ipairs(classDef.subclasses) do
-            local candidate = prefix .. sub.slug
-            if candidate:sub(1, #lower) == lower then
-                results[#results + 1] = candidate
+        if #results == 0 then
+            for _, candidate in ipairs(completeTree(lower)) do
+                appendUnique(results, seen, candidate)
             end
         end
         return results
@@ -481,12 +836,15 @@ function Categories.Complete(text)
     for _, classDef in ipairs(CLASS_DEFS) do
         local candidate = "@" .. classDef.slug
         if candidate:sub(1, #lower) == lower then
-            results[#results + 1] = candidate
+            appendUnique(results, seen, candidate)
         end
+    end
+    for _, candidate in ipairs(completeTree(lower)) do
+        appendUnique(results, seen, candidate)
     end
     local clear = "@clear"
     if clear:sub(1, #lower) == lower then
-        results[#results + 1] = clear
+        appendUnique(results, seen, clear)
     end
     return results
 end

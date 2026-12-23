@@ -62,7 +62,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 ### Buy
 
 - Live auction house search and browse results.
-- Category search with a leading `@class` or `@class/subclass` in `/`: `@weapon`, `@weapon/sword`, or `@weapon/sword copper`. Use `@clear` to remove the category while keeping the text query; text-only searches preserve an active category. Categories use the auction house's native class filters, and `@` completion lists classes and subclasses. Hold **F6** by default to overlay the full tree while held, including while the `/` or `:` prompt is focused (rebind **Category Search Cheat Sheet (hold)** under **Key Bindings → ActionHouse**); for mail boots use `@armor/mail boots` (`boots` is text, not a third category level).
+- Category search with a leading `@` path in `/`: `@weapon`, `@weapon/sword`, `@weapon/one-handed/sword-1h`, or `@weapon/sword copper`. The sheet and resolver import Blizzard's complete `AuctionCategories` tree, including nested inventory slots: `@armor/mail/feet boots` searches mail boots, and `@armor/mail/boots` is accepted as an alias for `Feet`. Use `@clear` to remove the category while keeping the text query; text-only searches preserve an active category. Categories use the auction house's native class/inventory filters, and `@` completion lists classes and nested paths. Hold **F6** by default to overlay the complete directory tree while held, including while the `/` or `:` prompt is focused; scroll with the wheel or `Up`/`Down`/`PageUp`/`PageDown` (rebind **Category Search Cheat Sheet (hold)** under **Key Bindings → ActionHouse**).
 - Native Buy filters in the `Results | Filters` switch, `F`, or `:filters`: level range, Uncollected Only, Usable Only, and rarity checkboxes. Changes are staged; `a` applies them with one fresh query, `c` clears, and `Esc` cancels. `:filters clear` clears server filters directly. Active filters are summarized in the search bar.
 - Exact item search with quotation marks: `"Copper Ore"` uses the native exact-match filter and also enforces exact case-insensitive item-name matching client-side (excluding partial results like “Copper Claymore”); `"2770"` or a quoted item link opens that exact item’s lots directly via its item key.
 - Drill into an item to see its lots and commodity quantities.
@@ -198,7 +198,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 | `Backspace` | back |
 | `Esc` | clear pending keys or close |
 | `.` | repeat the last buy or posting rule on the current row |
-| hold `F6` (default) | show the `@class`/`@class/subclass` tree; hides on release (rebind Category Search Cheat Sheet (hold) under Key Bindings → ActionHouse) |
+| hold `F6` (default) | show the full Blizzard category directory tree; scroll with wheel/`Up`/`Down`/`PageUp`/`PageDown`, hides on release (rebind Category Search Cheat Sheet (hold) under Key Bindings → ActionHouse) |
 | `q` / `Q` | close ActionHouse / close the auction house |
 
 Exact behavior depends on the active tab; press `?` in game for the contextual help.
