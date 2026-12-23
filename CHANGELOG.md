@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.4
+
+- Add Ctrl wheel zoom
+
+
 ## 0.11.3
 
 - Allow Enter and Space to cancel owned auctions
