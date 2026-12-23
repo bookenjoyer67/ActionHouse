@@ -1242,7 +1242,14 @@ function SellForm:MovePriceFocus(delta)
         return
     end
     local field = form.fields and form.fields[form.selected]
-    if not field or field.kind ~= "money" then
+    if not field then
+        return
+    end
+    if field.kind == "duration" then
+        self:StepDuration(delta)
+        return
+    end
+    if field.kind ~= "money" then
         return
     end
     local current = 1
