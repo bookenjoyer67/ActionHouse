@@ -803,6 +803,121 @@ function Manage:RefreshBids()
     return true
 end
 
+local MARKET_LABEL = {
+    undercut = "undercut",
+    possible = "possible",
+    atlow = "at low",
+    below = "below low",
+}
+
+local function ownedMarketPrice(row)
+    local buyout = tonumber(row.buyout)
+    if buyout and buyout > 0 then
+        return buyout
+    end
+    if row.kind == "commodity" then
+        local price = tonumber(row.price)
+        if price and price > 0 then
+            return price
+        end
+    end
+    return nil
+end
+
+local function ownedMarketKey(row)
+    local key = type(row.itemKey) == "table" and row.itemKey or {}
+    return table.concat({
+        tostring(row.kind or ""),
+        tostring(row.itemID or key.itemID or 0),
+        tostring(key.itemLevel or 0),
+        tostring(key.itemSuffix or 0),
+        tostring(key.battlePetSpeciesID or 0),
+        tostring(row.itemLink or ""),
+    }, "|")
+end
+
+local function marketDetailText(status, ownPrice, ageText)
+    if not status then
+        return nil
+    end
+    local low = ns.Money.Format(status.price)
+    if status.code == "undercut" then
+        return string.format(
+            "undercut by %s: Auctionator low %s, %s",
+            ns.Money.Format(ownPrice - status.price),
+            low,
+            ageText
+        )
+    elseif status.code == "possible" then
+        return string.format(
+            "possible undercut: Auctionator low %s matches another of your listings, %s",
+            low,
+            ageText
+        )
+    elseif status.code == "atlow" then
+        return string.format(
+            "at Auctionator low %s, %s; matching sellers cannot be separated from your listing",
+            low,
+            ageText
+        )
+    end
+    return string.format("below Auctionator low %s, %s; the scan may predate your listing", low, ageText)
+end
+
+function Manage:ApplyOwnedMarket(rows)
+    local ownPrices = {}
+    for _, row in ipairs(rows or {}) do
+        if not isTerminalOwnedStatus(row.status) then
+            local price = ownedMarketPrice(row)
+            if price then
+                local key = ownedMarketKey(row)
+                ownPrices[key] = ownPrices[key] or {}
+                ownPrices[key][price] = true
+            end
+        end
+    end
+
+    local auctionator = ns.Auctionator
+    for _, row in ipairs(rows or {}) do
+        row.marketCode = nil
+        row.marketLabel = ""
+        row.marketPrice = nil
+        row.marketAge = nil
+        row.marketDetail = nil
+        if not isTerminalOwnedStatus(row.status) then
+            local price = ownedMarketPrice(row)
+            local info = price
+                    and auctionator
+                    and type(auctionator.Price) == "function"
+                    and auctionator:Price(row.itemID, { itemLink = row.itemLink, itemKey = row.itemKey })
+                or nil
+            local status = info
+                    and type(auctionator.MarketStatus) == "function"
+                    and auctionator:MarketStatus(price, info, ownPrices[ownedMarketKey(row)])
+                or nil
+            if status then
+                local ageText = auctionator:FormatAge(status.age)
+                row.marketCode = status.code
+                row.marketLabel = MARKET_LABEL[status.code] or status.code
+                row.marketPrice = status.price
+                row.marketAge = status.age
+                row.marketDetail = marketDetailText(status, price, ageText)
+            elseif price then
+                row.marketCode = "none"
+                row.marketLabel = "no data"
+                row.marketDetail = "no Auctionator scanned price for this item"
+            end
+        end
+    end
+end
+
+function Manage:ApplyOwnedMarketRows()
+    if not self.active then
+        return
+    end
+    self:ApplyOwnedMarket(self.ownedRows or {})
+end
+
 function Manage:BuildOwnedRows()
     local rows = {}
     local seenKeys = {}
@@ -1049,6 +1164,7 @@ function Manage:BuildOwnedRows()
             end
         end
     end
+    self:ApplyOwnedMarket(rows)
     self.ownedRows = rows
 end
 

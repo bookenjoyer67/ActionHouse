@@ -42,12 +42,13 @@ local COLUMNS = {
     },
     owned = {
         { key = "index", label = "#", width = 0.06, align = "RIGHT" },
-        { key = "name", label = "ITEM", width = 0.31, align = "LEFT" },
-        { key = "qty", label = "QTY", width = 0.07, align = "RIGHT" },
-        { key = "price", label = "BID", width = 0.14, align = "RIGHT" },
+        { key = "name", label = "ITEM", width = 0.27, align = "LEFT" },
+        { key = "qty", label = "QTY", width = 0.06, align = "RIGHT" },
+        { key = "price", label = "BID", width = 0.13, align = "RIGHT" },
         { key = "buyout", label = "BUYOUT", width = 0.14, align = "RIGHT" },
-        { key = "time", label = "TIME", width = 0.10, align = "RIGHT" },
-        { key = "status", label = "STATUS", width = 0.18, align = "LEFT" },
+        { key = "time", label = "TIME", width = 0.09, align = "RIGHT" },
+        { key = "status", label = "STATUS", width = 0.12, align = "LEFT" },
+        { key = "market", label = "MARKET", width = 0.13, align = "LEFT" },
     },
     bids = {
         { key = "index", label = "#", width = 0.06, align = "RIGHT" },
@@ -196,6 +197,8 @@ local function cellText(key, row, slot, cursor)
         return kindText(row.kind)
     elseif key == "status" then
         return tostring(row.status or "")
+    elseif key == "market" then
+        return tostring(row.marketLabel or "")
     elseif key == "slot" then
         return tostring(row.slot or "")
     elseif key == "pct" then
@@ -253,6 +256,16 @@ local function cellColor(key, row, highlighted)
         end
         if highlighted then
             return selectedText[1], selectedText[2], selectedText[3]
+        end
+        return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
+    elseif key == "market" then
+        local code = tostring(row.marketCode or "")
+        if code == "undercut" then
+            return COLORS.red[1], COLORS.red[2], COLORS.red[3]
+        elseif code == "possible" or code == "atlow" then
+            return COLORS.gold[1], COLORS.gold[2], COLORS.gold[3]
+        elseif code == "below" then
+            return COLORS.green[1], COLORS.green[2], COLORS.green[3]
         end
         return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
     end

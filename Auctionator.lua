@@ -198,6 +198,16 @@ function Auctionator:RefreshUI()
             pcall(UI.Refresh, UI)
         end
     elseif type(UI.RefreshDetails) == "function" then
+        if
+            UI.state.tab == "owned"
+            and ns.Manage
+            and type(ns.Manage.ApplyOwnedMarketRows) == "function"
+        then
+            pcall(ns.Manage.ApplyOwnedMarketRows, ns.Manage)
+            if type(UI.Refresh) == "function" then
+                pcall(UI.Refresh, UI)
+            end
+        end
         pcall(UI.RefreshDetails, UI)
     end
 end
@@ -296,6 +306,29 @@ function Auctionator:Price(itemID, opts)
     end
     self.priceCache[cacheKey] = info
     return info
+end
+
+function Auctionator:MarketStatus(ownPrice, info, ownPrices)
+    ownPrice = positiveNumber(ownPrice)
+    local lowPrice = info and positiveNumber(info.price)
+    if not ownPrice or not lowPrice then
+        return nil
+    end
+
+    local code
+    if lowPrice < ownPrice then
+        code = ownPrices and ownPrices[lowPrice] and "possible" or "undercut"
+    elseif lowPrice == ownPrice then
+        code = "atlow"
+    else
+        code = "below"
+    end
+
+    return {
+        code = code,
+        price = lowPrice,
+        age = tonumber(info.age),
+    }
 end
 
 function Auctionator:FormatAge(age)

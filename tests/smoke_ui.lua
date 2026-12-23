@@ -4110,6 +4110,108 @@ for index, row in ipairs(ns.UI.state.rows) do
     end
 end
 check("owned active row", activeOwned ~= nil)
+
+-- Owned market status comes from Auctionator's scanned low, without a handoff.
+do
+    local scannedPrice = 1800
+    local databaseListener
+    _G.Auctionator = {
+        API = {
+            v1 = {
+                RegisterForDBUpdate = function(callerID, callback)
+                    if callerID == "ActionHouse" then
+                        databaseListener = callback
+                    end
+                end,
+                GetAuctionPriceByItemID = function(callerID, itemID)
+                    if callerID == "ActionHouse" and itemID == 2770 then
+                        return scannedPrice
+                    end
+                    return nil
+                end,
+                GetAuctionAgeByItemID = function(callerID, itemID)
+                    if callerID == "ActionHouse" and itemID == 2770 then
+                        return 1
+                    end
+                    return nil
+                end,
+            },
+        },
+    }
+    ns.Auctionator:Invalidate()
+    ns.Manage:BuildOwnedRows()
+    ns.UI:LoadRows(true)
+    ns.UI:Refresh()
+    local marketIndex
+    for index, row in ipairs(ns.UI.state.rows) do
+        if row.auctionID == 301 then
+            marketIndex = index
+        end
+    end
+    local marketFrame = marketIndex and rowFrameFor(marketIndex)
+    check(
+        "owned row shows Auctionator undercut",
+        marketFrame and marketFrame.texts[8]:GetText() == "undercut",
+        marketFrame and marketFrame.texts[8]:GetText()
+    )
+    local marketCursor = ns.UI.state.cursor
+    ns.UI.state:SetCursor(marketIndex or 1)
+    ns.UI:RefreshDetails()
+    check(
+        "owned details explain Auctionator undercut",
+        ns.UI.detail:GetText():find("undercut by 2s", 1, true) ~= nil
+            and ns.UI.detail:GetText():find("Auctionator low 18s", 1, true) ~= nil,
+        ns.UI.detail:GetText()
+    )
+    ns.UI.state:SetCursor(marketCursor)
+
+    scannedPrice = 2200
+    databaseListener()
+    flushTimers()
+    check(
+        "Auctionator update refreshes owned market status",
+        ns.UI.state.rows[marketIndex or 1].marketCode == "below"
+            and marketFrame.texts[8]:GetText() == "below low",
+        tostring(ns.UI.state.rows[marketIndex or 1].marketCode) .. "/" .. marketFrame.texts[8]:GetText()
+    )
+    scannedPrice = 1800
+    databaseListener()
+    flushTimers()
+
+    table.insert(ownedResults, 1, {
+        auctionID = 303,
+        itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+        itemLink = "item:2770",
+        quantity = 5,
+        bidAmount = 0,
+        buyoutAmount = 1800,
+        timeLeftSeconds = 3600,
+        status = 0,
+        bidder = nil,
+    })
+    ns.Manage:BuildOwnedRows()
+    local possibleRow
+    local atLowRow
+    for _, row in ipairs(ns.Manage:GetOwnedRows()) do
+        if row.auctionID == 301 then
+            possibleRow = row
+        elseif row.auctionID == 303 then
+            atLowRow = row
+        end
+    end
+    check("owned market possible when another own listing is lower", possibleRow and possibleRow.marketCode == "possible", possibleRow and possibleRow.marketCode)
+    check("owned market at low matches own price", atLowRow and atLowRow.marketCode == "atlow", atLowRow and atLowRow.marketCode)
+    table.remove(ownedResults, 1)
+    ns.Manage:BuildOwnedRows()
+    ns.UI:LoadRows(true)
+    ns.UI:Refresh()
+    _G.Auctionator = nil
+    ns.Auctionator:Invalidate()
+    ns.Manage:BuildOwnedRows()
+    ns.UI:LoadRows(true)
+    ns.UI:Refresh()
+end
+
 local cancelBeforeRightClick = calls.cancelAuction
 rowMouseDown(activeOwned or 1, "RightButton")
 check(
