@@ -2696,6 +2696,8 @@ check(
         and ns.UI.sellForm.input.part == "silver"
         and ns.UI.sellForm.input.text == "13"
         and ns.UI.sellForm.priceParts[3][2].label:GetText() == "13_"
+        and ns.UI.sellForm.priceHint:IsShown()
+        and ns.UI.sellForm.priceHint:GetText() == "Type a value, then press Tab to go to the next box."
 )
 ns.UI.sellForm:Key("4")
 ns.UI.sellForm:Key("5")
@@ -2731,6 +2733,7 @@ check(
         and ns.UI.sellForm.priceParts[3][1].label:GetText() == "2g"
         and ns.UI.sellForm.priceParts[3][2].label:GetText() == "45s"
         and ns.UI.sellForm.priceParts[3][3].label:GetText() == "7c"
+        and not ns.UI.sellForm.priceHint:IsShown()
 )
 
 ns.Sell:SetField(sellForm, "unitPrice", 12345)
