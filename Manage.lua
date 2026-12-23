@@ -805,9 +805,9 @@ end
 
 local MARKET_LABEL = {
     undercut = "undercut",
-    possible = "possible",
-    atlow = "at low",
-    below = "below low",
+    possible = "review",
+    atlow = "competitive",
+    below = "best deals anywhere",
 }
 
 local function ownedMarketPrice(row)
@@ -850,18 +850,22 @@ local function marketDetailText(status, ownPrice, ageText)
         )
     elseif status.code == "possible" then
         return string.format(
-            "possible undercut: Auctionator low %s matches another of your listings, %s",
+            "review: Auctionator low %s matches another of your listings, %s; another seller at that price cannot be ruled out",
             low,
             ageText
         )
     elseif status.code == "atlow" then
         return string.format(
-            "at Auctionator low %s, %s; matching sellers cannot be separated from your listing",
+            "competitive: at Auctionator low %s, %s; matching sellers cannot be separated from your listing",
             low,
             ageText
         )
     end
-    return string.format("below Auctionator low %s, %s; the scan may predate your listing", low, ageText)
+    return string.format(
+        "best deals anywhere: below Auctionator low %s, %s; the scan may predate your listing",
+        low,
+        ageText
+    )
 end
 
 function Manage:ApplyOwnedMarket(rows)
