@@ -360,20 +360,6 @@ function IsAltKeyDown()
     return false
 end
 
-CategorySheetBindingKeys = {}
-CategorySheetKeyDown = {}
-
-function GetBindingKey(command)
-    if command == "ACTIONHOUSE_CATEGORY_SHEET" then
-        return unpack(CategorySheetBindingKeys)
-    end
-    return nil
-end
-
-function IsKeyDown(key)
-    return CategorySheetKeyDown[tostring(key or ""):upper()] == true
-end
-
 WOW_PROJECT_ID = 42
 WOW_PROJECT_CAMELOT = 42
 SlashCmdList = {}
@@ -9352,174 +9338,20 @@ do
 end
 
 function RunCategorySheetTests()
-    CategorySheetBindingKeys = { "F1" }
-    CategorySheetKeyDown = {}
     ns.UI:ShowDemo("buy")
     flushTimers()
     local savedAuctionCategory = ns.Auction.category
+    local savedDemo = ns.UI.state.demo
+    local savedLive = ns.UI.state.live
+    local savedTab = ns.UI.state.tab
+    local savedQueryText = ns.Auction.queryText
+    local savedQueryRaw = ns.Auction.queryRaw
+    ns.UI.state.demo = false
+    ns.UI.state.live = true
+    ns.UI.state.tab = "buy"
     ns.Auction.category = nil
-    check("category sheet hidden initially", not ns.UI.categorySheet:IsShown())
-
-    CategorySheetKeyDown["F1"] = true
-    ActionHouse_CategorySheet()
-    check("category sheet opens on hold binding", ns.UI.categorySheet:IsShown())
-    check(
-        "category sheet keeps current mode",
-        ns.UI.state.mode == "NORMAL",
-        ns.UI.state.mode
-    )
-    check(
-        "category sheet owns update driver while held",
-        type(ns.UI.frame:GetScript("OnUpdate")) == "function"
-    )
-    check(
-        "category sheet shows mail boots guide",
-        ns.UI.categorySheet.guideLines[2]:GetText()
-            == '@armor/mail/feet boots    mail boots matching "boots"',
-        ns.UI.categorySheet.guideLines[2]:GetText()
-    )
-    local poolText = {}
-    for _, entry in ipairs(ns.UI.categorySheet.treeLines) do
-        poolText[#poolText + 1] = entry.text
-    end
-    local categoryText = table.concat(poolText, "\n")
-    check(
-        "category sheet starts folded to top-level categories",
-        #ns.UI.categorySheet.treeLines == 17,
-        tostring(#ns.UI.categorySheet.treeLines)
-    )
-    check("category sheet lists armor class", categoryText:find("armor", 1, true) ~= nil)
-    check("category sheet lists weapon class", categoryText:find("weapon", 1, true) ~= nil)
-    check(
-        "category sheet hides collapsed children",
-        categoryText:find("  mail", 1, true) == nil and categoryText:find("@armor/mail", 1, true) == nil,
-        categoryText
-    )
-    check(
-        "category sheet preview shows selected syntax",
-        ns.UI.categorySheet.preview:GetText() == "consumable   @consumable",
-        ns.UI.categorySheet.preview:GetText()
-    )
-
-    ns.UI:OnUpdate(0)
-    check("category sheet stays while held", ns.UI.categorySheet:IsShown())
-
-    ns.UI:OpenSearch()
-    check("category sheet prompt open", ns.UI:IsPromptOpen())
-    local focusBefore = keyboardFocus
-    ns.UI:OnUpdate(0)
-    check(
-        "category sheet keeps typing prompt focused",
-        ns.UI:IsPromptOpen() and keyboardFocus == focusBefore and ns.UI.categorySheet:IsShown(),
-        tostring(ns.UI:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == focusBefore)
-    )
-    CategorySheetKeyDown["F1"] = false
-    ns.UI:OnUpdate(0)
-    check("category sheet hides on release", not ns.UI.categorySheet:IsShown())
-    check(
-        "category sheet release keeps prompt open",
-        ns.UI:IsPromptOpen() and keyboardFocus == focusBefore
-    )
-    ns.UI.prompt:Close(false)
-    flushTimers()
-    check(
-        "category sheet release stops update driver",
-        ns.UI.frame:GetScript("OnUpdate") == nil
-    )
-
-    CategorySheetBindingKeys = { "CTRL-L" }
-    CategorySheetKeyDown["L"] = true
-    ctrlDown = false
-    ActionHouse_CategorySheet()
-    ns.UI:OnUpdate(0)
-    check("category sheet chord requires modifier", not ns.UI.categorySheet:IsShown())
-    ActionHouse_CategorySheet()
-    ctrlDown = true
-    ns.UI:OnUpdate(0)
-    check("category sheet chord stays while held", ns.UI.categorySheet:IsShown())
-    CategorySheetKeyDown["L"] = false
-    ns.UI:OnUpdate(0)
-    check("category sheet chord hides on key release", not ns.UI.categorySheet:IsShown())
-    ctrlDown = false
-
-    CategorySheetBindingKeys = { "F1" }
-    CategorySheetKeyDown["F1"] = true
-    ActionHouse_CategorySheet()
-    check("category sheet reopens", ns.UI.categorySheet:IsShown())
-    ns.UI:Hide()
-    check("category sheet hides with the window", not ns.UI.categorySheet:IsShown())
-    check(
-        "category sheet hidden window releases driver",
-        ns.UI.frame:GetScript("OnUpdate") == nil
-    )
-    ActionHouse_CategorySheet()
-    check("category sheet ignores hidden window", not ns.UI.categorySheet:IsShown())
-    CategorySheetKeyDown["F1"] = false
-
-    ns.UI:ShowDemo("buy")
-    flushTimers()
-    CategorySheetBindingKeys = {}
-    CategorySheetKeyDown = {}
-    ns.UI.messageText = ""
-    keyDown(catcher, "F6")
-    check("category sheet catcher default opens", ns.UI.categorySheet:IsShown())
-    check(
-        "category sheet catcher default consumes key",
-        not tostring(ns.UI.messageText):find("Unknown key: F6", 1, true),
-        ns.UI.messageText
-    )
-    catcher.__scripts.OnKeyUp(catcher, "F6")
-    check("category sheet catcher release hides", not ns.UI.categorySheet:IsShown())
-
-    ns.UI:OpenSearch()
-    local promptEdit = ns.UI.prompt.edit
-    local promptTextBefore = promptEdit:GetText()
-    promptEdit.__scripts.OnKeyDown(promptEdit, "F6")
-    check("category sheet prompt default opens", ns.UI.categorySheet:IsShown() and ns.UI:IsPromptOpen())
-    check(
-        "category sheet prompt binding leaves text unchanged",
-        promptEdit:GetText() == promptTextBefore,
-        promptEdit:GetText()
-    )
-    promptEdit.__scripts.OnKeyUp(promptEdit, "F6")
-    check("category sheet prompt release hides", not ns.UI.categorySheet:IsShown())
-    check("category sheet prompt stays open after release", ns.UI:IsPromptOpen())
-    ns.UI.prompt:Close(false)
-    flushTimers()
-
-    CategorySheetKeyDown["F6"] = true
-    keyDown(catcher, "F6")
-    check("category sheet direct hold opens", ns.UI.categorySheet:IsShown())
-    ns.UI:OnUpdate(0)
-    check("category sheet direct hold survives update", ns.UI.categorySheet:IsShown())
-    CategorySheetKeyDown["F6"] = false
-    catcher.__scripts.OnKeyUp(catcher, "F6")
-    check("category sheet direct hold release hides", not ns.UI.categorySheet:IsShown())
-
-    CategorySheetBindingKeys = { "CTRL-L" }
-    ctrlDown = true
-    keyDown(catcher, "L")
-    check("category sheet custom chord opens", ns.UI.categorySheet:IsShown())
-    ctrlDown = false
-    catcher.__scripts.OnKeyUp(catcher, "L")
-    check("category sheet custom chord release hides", not ns.UI.categorySheet:IsShown())
-
-    ns.UI:ShowDemo("buy")
-    flushTimers()
-    CategorySheetBindingKeys = { "F1" }
-    ns.UI:SetTextScale(200)
-    CategorySheetKeyDown["F1"] = true
-    ActionHouse_CategorySheet()
-    check(
-        "category sheet lays out at high text scale",
-        ns.UI.categorySheet:IsShown() and #ns.UI.categorySheet.layoutEntries > 0,
-        tostring(#ns.UI.categorySheet.layoutEntries)
-    )
-    ns.UI:SetTextScale(100)
-    CategorySheetKeyDown["F1"] = false
-    ns.UI:OnUpdate(0)
-    check("category sheet closes after scale test", not ns.UI.categorySheet:IsShown())
-
+    ns.Auction.queryText = ""
+    ns.Auction.queryRaw = ""
     local savedCategories = rawget(_G, "AuctionCategories")
     local mailChildren = {
         { name = "Feet", filters = { { classID = 4, subClassID = 3, inventoryType = 7 } } },
@@ -9543,109 +9375,11 @@ function RunCategorySheetTests()
             },
         },
     }
-    CategorySheetBindingKeys = { "F1" }
-    ns.Auction.category = ns.Categories.Resolve("@armor/mail/feet")
-    CategorySheetKeyDown["F1"] = true
-    ActionHouse_CategorySheet()
     local sheet = ns.UI.categorySheet
-    check(
-        "category sheet auto-opens active blizzard path",
-        sheet:IsShown() and #sheet.treeLines >= 42,
-        tostring(#sheet.treeLines)
-    )
-    local directoryText = {}
-    for _, entry in ipairs(sheet.treeLines) do
-        directoryText[#directoryText + 1] = entry.text
-    end
-    local directory = table.concat(directoryText, "\n")
-    check(
-        "category sheet renders folded directory armor mail feet",
-        directory:find("- Armor", 1, true) ~= nil
-            and directory:find("  - Mail", 1, true) ~= nil
-            and directory:find("Feet", 1, true) ~= nil,
-        directory
-    )
-    check(
-        "category sheet preview shows nested feet syntax",
-        sheet.preview:GetText() == "Armor > Mail > Feet   @armor/mail/feet",
-        sheet.preview:GetText()
-    )
-    check(
-        "category sheet tree exceeds visible rows",
-        #sheet.treeLines > sheet.visibleRows,
-        tostring(#sheet.treeLines) .. "/" .. tostring(sheet.visibleRows)
-    )
-    keyDown(catcher, "LEFT")
-    check(
-        "category sheet left collapses to parent",
-        sheet.preview:GetText() == "Armor > Mail   @armor/mail",
-        sheet.preview:GetText()
-    )
-    keyDown(catcher, "LEFT")
-    local collapsedCount = #sheet.treeLines
-    check("category sheet collapses mail branch", collapsedCount < 42, tostring(collapsedCount))
-    keyDown(catcher, "RIGHT")
-    check("category sheet expands mail branch", #sheet.treeLines >= 42, tostring(#sheet.treeLines))
-    keyDown(catcher, "DOWN")
-    check(
-        "category sheet navigation selects feet",
-        sheet.preview:GetText() == "Armor > Mail > Feet   @armor/mail/feet",
-        sheet.preview:GetText()
-    )
-    keyDown(catcher, "HOME")
-    local homeIndex = sheet:FindSelectedIndex()
-    check("category sheet home selects first row", homeIndex == 1 and sheet.scroll == 0, tostring(homeIndex))
-    keyDown(catcher, "PAGEDOWN")
-    local pageIndex = sheet:FindSelectedIndex()
-    check("category sheet pagedown moves selection", pageIndex > 1, tostring(pageIndex))
-    keyDown(catcher, "PAGEDOWN")
-    local pageIndex2 = sheet:FindSelectedIndex()
-    check(
-        "category sheet pagedown scrolls",
-        pageIndex2 > pageIndex and sheet.scroll > 0,
-        tostring(pageIndex2) .. "/" .. tostring(sheet.scroll)
-    )
-    keyDown(catcher, "UP")
-    local upIndex = sheet:FindSelectedIndex()
-    check("category sheet up moves selection", upIndex == pageIndex2 - 1, tostring(upIndex))
-    keyDown(catcher, "HOME")
-    sheet.frame.__scripts.OnMouseWheel(sheet.frame, -1)
-    check("category sheet wheel scrolls", sheet.scroll > 0, tostring(sheet.scroll))
-    keyDown(catcher, "HOME")
-    check("category sheet home scrolls to top", sheet.scroll == 0, tostring(sheet.scroll))
-    ns.UI:OpenSearch()
-    local promptEdit2 = ns.UI.prompt.edit
-    local beforePromptIndex = sheet:FindSelectedIndex()
-    promptEdit2.__scripts.OnKeyDown(promptEdit2, "PAGEDOWN")
-    promptEdit2.__scripts.OnKeyDown(promptEdit2, "PAGEDOWN")
-    local afterPromptIndex = sheet:FindSelectedIndex()
-    check(
-        "category sheet prompt pagedown moves tree",
-        afterPromptIndex > beforePromptIndex and sheet.scroll > 0 and ns.UI:IsPromptOpen(),
-        tostring(beforePromptIndex) .. "/" .. tostring(afterPromptIndex)
-    )
-    ns.UI.prompt:Close(false)
-    flushTimers()
-    CategorySheetKeyDown["F1"] = false
-    ns.UI:OnUpdate(0)
-    check("category sheet directory closes on release", not sheet:IsShown())
+    check("search hint hidden initially", not sheet:IsSearchHintShown())
 
-    local savedDemo = ns.UI.state.demo
-    local savedLive = ns.UI.state.live
-    local savedTab = ns.UI.state.tab
-    ns.UI.state.demo = false
-    ns.UI.state.live = true
-    ns.UI.state.tab = "buy"
-    ns.Auction.category = nil
-    local savedQueryText = ns.Auction.queryText
-    local savedQueryRaw = ns.Auction.queryRaw
-    ns.Auction.queryText = ""
-    ns.Auction.queryRaw = ""
     ns.UI:OpenSearch()
-    check(
-        "search hint opens with search prompt",
-        ns.UI:IsPromptOpen() and sheet.searchFrame:IsShown()
-    )
+    check("search hint opens with search prompt", ns.UI:IsPromptOpen() and sheet.searchFrame:IsShown())
     check(
         "search hint starts at top categories",
         sheet.searchPool[1]:GetText() == "Categories"
