@@ -83,7 +83,7 @@ local LINES = {
     "  v / V then p/Enter/Space  post selected stacks of the same item together",
     "                  Quantity is the total items across selected stacks",
     "  j k / s w Tab   move between form fields (or click a field)",
-    "  h l / a d       move between coin-icon gold / silver / copper values",
+    "  h l / a d       change duration or move between gold / silver / copper",
     "  + = -           adjust selected field or price value by 1 unit",
     "                  (wheel over a field or price value works too)",
     "  i e / click     type quantity or a price value directly",
