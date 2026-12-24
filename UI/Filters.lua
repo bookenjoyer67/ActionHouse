@@ -521,7 +521,7 @@ function Filters:PositionEditor()
     local firstTop = S(54)
     local rowHeight = S(23)
     self.editorFrame:ClearAllPoints()
-    self.editorFrame:SetPoint("TOPLEFT", S(VALUE_LEFT), -(firstTop + (rowIndex - 1) * rowHeight + S(1)))
+    self.editorFrame:SetPoint("TOPLEFT", S(VALUE_LEFT + 6), -(firstTop + (rowIndex - 1) * rowHeight + S(1)))
     self.editorFrame:SetSize(S(VALUE_WIDTH), S(21))
     self.editorFrame:Show()
 end
