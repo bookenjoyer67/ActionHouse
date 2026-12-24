@@ -6,6 +6,7 @@ ns.ItemIndex = ItemIndex
 local STORE_VERSION = 1
 local MAX_SUGGESTIONS = 20
 local SUGGESTION_LIMIT = 20
+local MAX_ITEMS = 5000
 
 local entriesCache = nil
 local bucketCache = nil
@@ -182,9 +183,40 @@ function ItemIndex:RefreshFromAuctionator()
     return changed
 end
 
+function ItemIndex:Prune()
+    local store = ensureStore()
+    if not store then
+        return 0
+    end
+    local total = 0
+    for _ in pairs(store.items) do
+        total = total + 1
+    end
+    local removed = 0
+    for key in pairs(store.items) do
+        if total <= MAX_ITEMS then
+            break
+        end
+        store.items[key] = nil
+        total = total - 1
+        removed = removed + 1
+    end
+    if removed > 0 then
+        dirty = true
+    end
+    return removed
+end
+
+function ItemIndex:ClearSessionCache()
+    entriesCache = nil
+    bucketCache = nil
+    dirty = true
+end
+
 function ItemIndex:Init()
     local changed = self:RefreshFromDB()
     changed = changed + self:RefreshFromAuctionator()
+    self:Prune()
     return changed
 end
 

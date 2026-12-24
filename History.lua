@@ -4,10 +4,10 @@ local History = {}
 ns.History = History
 
 local HISTORY_VERSION = 1
-local MAX_SAMPLES = 120
-local RETENTION_SECONDS = 90 * 86400
+local MAX_SAMPLES = 30
+local RETENTION_SECONDS = 45 * 86400
 local COALESCE_SECONDS = 600
-local MAX_ITEMS = 2000
+local MAX_ITEMS = 500
 local MAX_SCAN_ITEMS = 250
 local DEFAULT_WINDOW = 30 * 86400
 local EMA_ALPHA = 0.35
@@ -106,7 +106,15 @@ function History:EnsureDB()
 end
 
 function History:Init()
-    return self:EnsureDB()
+    local store = self:EnsureDB()
+    if store then
+        local now = self:Now()
+        for _, record in pairs(store.items) do
+            self:PruneRecord(record, now)
+        end
+        self:EnforceItemLimit(nil)
+    end
+    return store
 end
 
 function History:KeyFor(itemID, itemKey)
