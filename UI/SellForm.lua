@@ -811,16 +811,39 @@ function SellForm:UpdateButtons(posting, job)
         return
     end
     posting = posting == true and job ~= nil
+    local total = 0
+    local active = 0
+    local phase = nil
+    local canCancel = false
     if posting then
-        local total = #((job and job.stacks) or {})
-        local active = math.max(1, math.min(total, tonumber(job.index) or 1))
-        local phase = job.phase or "waiting"
-        local canCancel = total > 1
+        total = #((job and job.stacks) or {})
+        active = math.max(1, math.min(total, tonumber(job.index) or 1))
+        phase = job.phase or "waiting"
+        canCancel = total > 1
             and not job.cancelRequested
             and active < total
             and phase ~= "posted"
             and phase ~= "failed"
             and phase ~= "cancelled"
+    end
+    local cancelRequested = posting and job.cancelRequested and true or false
+    if
+        self.buttonPosting == posting
+        and self.buttonTotal == total
+        and self.buttonActive == active
+        and self.buttonPhase == phase
+        and self.buttonCanCancel == canCancel
+        and self.buttonCancelRequested == cancelRequested
+    then
+        return
+    end
+    self.buttonPosting = posting
+    self.buttonTotal = total
+    self.buttonActive = active
+    self.buttonPhase = phase
+    self.buttonCanCancel = canCancel
+    self.buttonCancelRequested = cancelRequested
+    if posting then
         self.postButton.disabled = true
         self.postButton.label:SetText("Posting...")
         self.cancelButton.disabled = not canCancel
@@ -857,15 +880,26 @@ function SellForm:UpdateProgress()
     local job = ns.Sell and ns.Sell.GetPostJob and ns.Sell:GetPostJob() or nil
     local posting = ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting()
     if not posting or not job or #(job.stacks or {}) == 0 then
-        self.progressSnapshot = nil
-        self.progressState = nil
-        self.progressBar:Hide()
-        self.progress:Hide()
-        self.footer:SetText(DEFAULT_FOOTER)
-        self.footer:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
+        local wasActive = self.progressActive
+        self.progressActive = false
+        if self.progressSnapshot ~= nil then
+            self.progressSnapshot = nil
+        end
+        if self.progressState ~= nil then
+            self.progressState = nil
+        end
+        if wasActive or not self.progressInitialized then
+            self.progressInitialized = true
+            self.progressBar:Hide()
+            self.progress:Hide()
+            self.footer:SetText(DEFAULT_FOOTER)
+            self.footer:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
+        end
         self:UpdateButtons(false)
         return
     end
+    self.progressInitialized = true
+    self.progressActive = true
 
     local phase = job.phase or "waiting"
     local total = #job.stacks
@@ -923,6 +957,48 @@ function SellForm:UpdateProgress()
     end
     if total > visible then
         title = title .. string.format("   (showing %d-%d)", start, start + visible - 1)
+    end
+
+    local previousState = self.progressState
+    local previousSnapshot = self.progressSnapshot
+    local barWidth = self.progressBar:GetWidth() or 0
+    local cancelRequested = job.cancelRequested and true or false
+    local same = previousState
+        and previousSnapshot
+        and previousState.phase == phase
+        and previousState.stacks == total
+        and previousState.quantity == quantity
+        and previousState.posted == reportedPosted
+        and previousState.totalReported == reportedTotal
+        and previousState.cancelRequested == cancelRequested
+        and previousState.active == active
+        and previousState.jobTotal == job.total
+        and previousState.confirmationRequired == (job.confirmationRequired and true or false)
+        and previousState.barWidth == barWidth
+        and #previousSnapshot == visible
+    if same then
+        for slot = 1, visible do
+            local stackIndex = start + slot - 1
+            local stack = job.stacks[stackIndex]
+            local old = previousSnapshot[slot]
+            if
+                not stack
+                or not old
+                or old.index ~= stackIndex
+                or old.total ~= total
+                or old.quantity ~= stack.quantity
+                or old.slot ~= stack.slot
+                or old.status ~= stack.status
+                or old.confirmationRequired ~= (stack.confirmationRequired and true or false)
+            then
+                same = false
+                break
+            end
+        end
+    end
+    if same then
+        self:UpdateButtons(true, job)
+        return
     end
 
     local snapshot = {}
@@ -1039,7 +1115,11 @@ function SellForm:UpdateProgress()
         totalReported = reportedTotal,
         fraction = overallFraction,
         hasProgress = hasOverallBar,
-        cancelRequested = job.cancelRequested and true or false,
+        cancelRequested = cancelRequested,
+        active = active,
+        jobTotal = job.total,
+        confirmationRequired = job.confirmationRequired and true or false,
+        barWidth = barWidth,
     }
     self:UpdateButtons(true, job)
 end
@@ -1086,13 +1166,15 @@ function SellForm:Render()
         self:Layout()
     end
 
+    local stacks = ns.Sell:GetFormStacks(form)
+    local quantity = ns.Sell:GetFormQuantity(form, stacks)
     if form.stacks then
         self.itemLine:SetText(
             string.format(
                 "%s   %d stacks (%d items)   %s",
                 tostring(form.name or "?"),
-                #ns.Sell:GetFormStacks(form),
-                ns.Sell:GetFormQuantity(form),
+                #stacks,
+                quantity,
                 form.commodity and "commodity" or "item"
             )
         )
@@ -1192,8 +1274,26 @@ function SellForm:Render()
         self.priceHint:Hide()
     end
 
-    local deposit = ns.Sell:GetDeposit(form)
-    local total = ns.Sell:GetTotal(form)
+    local durationValue = form.fields and form.fields[2] and form.fields[2].value or nil
+    local deposit
+    if
+        self.depositCacheForm == form
+        and self.depositCacheQuantity == quantity
+        and self.depositCacheDuration == durationValue
+        and self.depositCacheItem == form.itemID
+        and self.depositCacheLocation == form.location
+    then
+        deposit = self.depositCacheValue
+    else
+        deposit = ns.Sell:GetDeposit(form, stacks)
+        self.depositCacheForm = form
+        self.depositCacheQuantity = quantity
+        self.depositCacheDuration = durationValue
+        self.depositCacheItem = form.itemID
+        self.depositCacheLocation = form.location
+        self.depositCacheValue = deposit
+    end
+    local total = ns.Sell:GetTotal(form, stacks)
     local priceLabel = ns.Sell.GetPriceLabel and ns.Sell:GetPriceLabel(form) or "none"
     self.summary:SetText(
         string.format(
