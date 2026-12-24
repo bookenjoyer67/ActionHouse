@@ -922,6 +922,8 @@ local files = {
     "Util/Keys.lua",
     "Fonts.lua",
     "State.lua",
+    "Settings.lua",
+    "Plugins.lua",
     "History.lua",
     "Value.lua",
     "Targets.lua",
@@ -946,8 +948,11 @@ local files = {
     "UI/History.lua",
     "UI/Board.lua",
     "UI/Filters.lua",
+    "UI/Settings.lua",
+    "UI/Tools.lua",
     "UI/Tutorial.lua",
     "UI/Frame.lua",
+    "Plugins/CheapUpgrades.lua",
     "Keymap.lua",
     "Memory.lua",
     "UpdateCheck.lua",
@@ -7397,37 +7402,44 @@ do
     checkZeroResultFallback("owned", "no-such-owned-item")
     checkZeroResultFallback("bids", "no-such-bid-item")
 
-    ns.UI:ShowDemo("buy")
-    ns.Upgrades = {
-        Available = function()
-            return true
-        end,
-        EnsureLoaded = function() end,
-        Signature = function()
-            return "test-upgrades"
-        end,
-        GetRows = function()
-            return ns.Demo.GetRows("owned")
-        end,
-        StatusLabel = function()
-            return "Upgrades: test"
-        end,
-        Refresh = function() end,
+    _G.CheapUpgrades = {
+        results = {
+            {
+                link = "|cffa335ee|Hitem:12345::::::::10:::::::|h[Upgrade Test]|h|r",
+                name = "Upgrade Test",
+                quality = 4,
+                price = 1500,
+                gain = 10,
+                old = 100,
+            },
+        },
+        Engine = {},
+        Scoring = {},
+        lastFullEval = 1,
     }
     ns.UI:ShowReal({ favorites = false })
     calls.browse = nil
-    ns.UI:SetTab("upgrades")
-    check("upgrades fallback setup", ns.UI.state.tab == "upgrades" and ns.UI.state:GetRowCount() > 0, ns.UI.state.tab)
-    ns.UI:SetSearch("no-such-upgrade")
+    ns.UI:OpenTools("actionhouse.cheap-upgrades")
     check(
-        "zero-result upgrades search switches to buy and queries",
-        ns.UI.state.tab == "buy"
+        "cheap upgrades opens as a tools plugin",
+        ns.UI.tools:IsShown()
+            and ns.UI.tools.activeId == "actionhouse.cheap-upgrades"
+            and ns.UI.state.mode == "TOOLS"
+            and ns.UI.state.tab == "buy",
+        tostring(ns.UI.tools.activeId) .. " / " .. tostring(ns.UI.state.mode) .. " / " .. tostring(ns.UI.state.tab)
+    )
+    local pluginData = ns.UI.tools.pluginPages["actionhouse.cheap-upgrades"]
+    check("cheap upgrades plugin page has rows", pluginData and pluginData.page and #pluginData.page.data == 1)
+    keyDown(catcher, "Enter")
+    check(
+        "plugin Enter searches Buy and closes tools",
+        not ns.UI.tools:IsShown()
+            and ns.UI.state.tab == "buy"
             and calls.browse ~= nil
-            and calls.browse.searchString == "no-such-upgrade"
-            and ns.UI.messageText:find("No matches on Upgrades", 1, true) ~= nil,
+            and calls.browse.searchString == "Upgrade Test",
         ns.UI.state.tab .. " / " .. tostring(calls.browse and calls.browse.searchString)
     )
-    ns.Upgrades = nil
+    _G.CheapUpgrades = nil
     ns.Auction:ClearPending()
     ns.Auction:ResetBrowseRequests()
     ns.UI:Hide()
@@ -10211,6 +10223,252 @@ function RunCategorySheetTests()
     ns.Auction.queryRaw = savedQueryRaw
     ns.Auction.category = savedAuctionCategory
     _G.AuctionCategories = savedCategories
+    ns.UI:Hide()
+end
+
+
+do
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    local primaryTabs = ns.UI:GetTabs()
+    local hasSettings = false
+    local hasPlugins = false
+    for _, tab in ipairs(primaryTabs) do
+        if tab == "settings" or tab == "plugins" then
+            hasSettings = true
+        end
+        if tab == "upgrades" then
+            hasPlugins = true
+        end
+    end
+    check("settings and plugins stay out of primary tabs", #primaryTabs == 4 and not hasSettings and not hasPlugins)
+    ns.UI:SetTab("buy")
+    for _ = 1, 8 do
+        ns.UI:NextTab(1)
+        check(
+            "primary cycling never reaches tools",
+            ns.UI.state.tab == "buy"
+                or ns.UI.state.tab == "sell"
+                or ns.UI.state.tab == "owned"
+                or ns.UI.state.tab == "bids",
+            ns.UI.state.tab
+        )
+    end
+    ns.UI:SetTab("buy")
+    check("plugins command not part of primary tab command validation", ns.State.TAB_LABELS.settings == nil)
+
+    local function press(key)
+        catcher.__heldKeys = {}
+        keyDown(catcher, key)
+    end
+    ns.UI:OpenTools("settings")
+    check(
+        "tools panel opens settings without changing primary tab",
+        ns.UI.tools:IsShown()
+            and ns.UI.tools.activeId == "settings"
+            and ns.UI.tools.settingsPage:IsShown()
+            and ns.UI.state.mode == "TOOLS"
+            and ns.UI.state.tab == "buy",
+        tostring(ns.UI.tools.activeId) .. " / " .. tostring(ns.UI.state.mode) .. " / " .. tostring(ns.UI.state.tab)
+    )
+    press("l")
+    press("h")
+    check(
+        "h and l do not leave tools or switch primary tabs",
+        ns.UI.tools:IsShown() and ns.UI.state.mode == "TOOLS" and ns.UI.state.tab == "buy",
+        ns.UI.state.mode .. " / " .. ns.UI.state.tab
+    )
+
+    local page = ns.UI.tools.settingsPage
+    local function itemIndexFor(id)
+        for index, item in ipairs(page.items) do
+            if item.definition and item.definition.id == id then
+                return index
+            end
+        end
+        return nil
+    end
+
+    local autoIndex = itemIndexFor("auto")
+    page.cursor = autoIndex
+    page:Render()
+    local autoBefore = ns.db.autoShow
+    press("Enter")
+    check("settings switch toggles with Enter", ns.db.autoShow == not autoBefore, tostring(ns.db.autoShow))
+    press("Enter")
+    check("settings switch toggles back", ns.db.autoShow == autoBefore)
+
+    ns.Settings:Set("confirm", "always")
+    page.cursor = itemIndexFor("confirm")
+    page:Render()
+    press("Right")
+    check("settings choice steps with Right", ns.db.confirm == "off", tostring(ns.db.confirm))
+    press("Left")
+    check("settings choice steps with Left", ns.db.confirm == "always", tostring(ns.db.confirm))
+
+    ns.Settings:Set("scrolloff", "3")
+    page.cursor = itemIndexFor("scrolloff")
+    page:Render()
+    press("Right")
+    check("settings number increments", ns.db.scrolloff == 4 and ns.UI.state.scrolloff == 4, tostring(ns.db.scrolloff))
+    press("Left")
+    check("settings number decrements", ns.db.scrolloff == 3 and ns.UI.state.scrolloff == 3, tostring(ns.db.scrolloff))
+    local scrollRow
+    for _, row in ipairs(page.rows) do
+        if type(row.definition) == "table" and row.definition.id == "scrolloff" then
+            scrollRow = row
+            break
+        end
+    end
+    check("settings numeric row renders mouse controls", scrollRow ~= nil and scrollRow.plus:IsShown() and scrollRow.minus:IsShown())
+    scrollRow.plus.__scripts.OnClick(scrollRow.plus)
+    check("settings numeric plus click increments", ns.db.scrolloff == 4, tostring(ns.db.scrolloff))
+    scrollRow.minus.__scripts.OnClick(scrollRow.minus)
+    check("settings numeric minus click decrements", ns.db.scrolloff == 3, tostring(ns.db.scrolloff))
+
+    press("Enter")
+    check(
+        "settings number opens exact entry while keeping tools open",
+        ns.UI.prompt:IsShown() and ns.UI.tools:IsShown() and ns.UI.state.mode == "TOOLS",
+        tostring(ns.UI.prompt:IsShown()) .. " / " .. tostring(ns.UI.state.mode)
+    )
+    ns.UI.prompt.edit:SetText("7")
+    ns.UI.prompt:Submit()
+    flushTimers()
+    check(
+        "settings exact number entry applies and returns to settings",
+        ns.db.scrolloff == 7
+            and not ns.UI.prompt:IsShown()
+            and ns.UI.tools:IsShown()
+            and ns.UI.state.mode == "TOOLS"
+            and page.cursor == itemIndexFor("scrolloff"),
+        tostring(ns.db.scrolloff) .. " / " .. tostring(ns.UI.state.mode)
+    )
+    ns.Settings:Set("scrolloff", "10")
+
+    page.cursor = itemIndexFor("theme")
+    page:Render()
+    press("Enter")
+    check(
+        "settings theme row opens existing theme picker",
+        ns.UI.themePicker:IsShown() and ns.UI.state.mode == "THEME" and ns.UI.state.mode == "THEME",
+        tostring(ns.UI.state.mode)
+    )
+    ns.UI.themePicker:Hide()
+    check(
+        "theme picker returns to settings",
+        ns.UI.tools:IsShown()
+            and ns.UI.tools.settingsPage:IsShown()
+            and ns.UI.state.mode == "TOOLS"
+            and page.cursor == itemIndexFor("theme"),
+        tostring(ns.UI.state.mode) .. " / " .. tostring(page.cursor)
+    )
+
+    local shown = 0
+    local hidden = 0
+    local keys = 0
+    local pluginHandle = _G.ActionHouseAPI.RegisterPlugin({
+        id = "test.tools-page",
+        name = "Test Page",
+        version = "1",
+        apiVersion = _G.ActionHouseAPI.APIVersion,
+        create = function(context)
+            return {
+                Show = function()
+                    shown = shown + 1
+                end,
+                Hide = function()
+                    hidden = hidden + 1
+                end,
+                Key = function(_, token)
+                    keys = keys + 1
+                    if token == "x" then
+                        error("plugin key failed")
+                    end
+                end,
+                Render = function() end,
+                Layout = function() end,
+            }
+        end,
+    })
+    check("tools plugin registers while open", pluginHandle ~= nil and ns.UI.tools:FindTab("test.tools-page") ~= nil)
+    press("]")
+    check(
+        "secondary tab key opens plugin without changing primary tab",
+        ns.UI.tools.activeId == "test.tools-page"
+            and ns.UI.tools:IsShown()
+            and ns.UI.state.tab == "buy"
+            and shown == 1,
+        tostring(ns.UI.tools.activeId) .. " / " .. tostring(ns.UI.state.tab) .. " / " .. tostring(shown)
+    )
+    press("l")
+    check(
+        "plugin receives l without switching primary tabs",
+        keys == 1 and ns.UI.state.tab == "buy" and ns.UI.state.mode == "TOOLS",
+        tostring(keys) .. " / " .. tostring(ns.UI.state.tab)
+    )
+    press("x")
+    check(
+        "plugin key errors are contained",
+        ns.UI.tools:IsShown()
+            and ns.UI.state.mode == "TOOLS"
+            and ns.UI.messageText:find("plugin key failed", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+    press("[")
+    check("secondary tab keys return to settings", ns.UI.tools.activeId == "settings")
+    press("]")
+
+    pluginHandle.Unregister()
+    check(
+        "unregistering active plugin falls back to settings",
+        ns.UI.tools:IsShown() and ns.UI.tools.activeId == "settings" and ns.UI.tools.settingsPage:IsShown(),
+        tostring(ns.UI.tools.activeId)
+    )
+    check("plugin hide callback runs", hidden >= 1, tostring(hidden))
+
+    local unavailableHandle = _G.ActionHouseAPI.RegisterPlugin({
+        id = "test.unavailable-page",
+        name = "Unavailable Page",
+        apiVersion = _G.ActionHouseAPI.APIVersion,
+        available = function()
+            return false
+        end,
+        create = function()
+            return {}
+        end,
+    })
+    ns.UI.tools:RefreshToolsTabs()
+    check("unavailable plugin tab is hidden", ns.UI.tools:FindTab("test.unavailable-page") == nil)
+    unavailableHandle.Unregister()
+
+    press("Esc")
+    check(
+        "closing tools restores primary tab and normal mode",
+        not ns.UI.tools:IsShown()
+            and ns.UI.state.mode == "NORMAL"
+            and ns.UI.state.tab == "buy"
+            and not ns.UI.tools.settingsPage:IsShown(),
+        tostring(ns.UI.state.mode) .. " / " .. tostring(ns.UI.state.tab)
+    )
+
+    ns.Commands:Run("settings")
+    check("settings command opens tools page", ns.UI.tools:IsShown() and ns.UI.tools.activeId == "settings")
+    ns.Commands:Run("set scrolloff=5")
+    check(
+        "set command updates tools footer and applies while open",
+        ns.db.scrolloff == 5 and ns.UI.tools.messageText == "scrolloff = 5",
+        tostring(ns.db.scrolloff) .. " / " .. tostring(ns.UI.tools.messageText)
+    )
+    ns.Settings:Set("scrolloff", "10")
+    ns.Commands:Run("plugins missing")
+    check(
+        "unknown plugin command reports error in tools",
+        ns.UI.tools:IsShown() and ns.UI.tools.messageIsError and ns.UI.tools.messageText:find("Unknown plugin", 1, true) ~= nil,
+        tostring(ns.UI.tools.messageText)
+    )
+    press("Esc")
+    ns.UI:SetTab("buy")
     ns.UI:Hide()
 end
 

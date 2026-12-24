@@ -26,6 +26,8 @@ Util/Keys.lua
 Util/Icons.lua
 Fonts.lua
 State.lua
+Settings.lua
+Plugins.lua
 History.lua
 Value.lua
 Targets.lua
@@ -39,7 +41,6 @@ Auction.lua
 Sell.lua
 Manage.lua
 Actions.lua
-Upgrades.lua
 Scan.lua
 UI/List.lua
 UI/Prompt.lua
@@ -51,8 +52,11 @@ UI/ThemePicker.lua
 UI/History.lua
 UI/Board.lua
 UI/Filters.lua
+UI/Settings.lua
+UI/Tools.lua
 UI/Tutorial.lua
 UI/Frame.lua
+Plugins/CheapUpgrades.lua
 Keymap.lua
 Memory.lua
 UpdateCheck.lua

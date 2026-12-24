@@ -1874,6 +1874,177 @@ do
     ns.db = oldDB
 end
 
+
+do
+    local oldFonts, oldTheme, oldDB, oldUI, oldUpdateCheck = ns.Fonts, ns.Theme, ns.db, ns.UI, ns.UpdateCheck
+    local themeName = "midnight"
+    ns.Fonts = { MIN = 50, MAX = 200, STEP = 5, GetPercent = function()
+        return ns.db.textScale
+    end }
+    ns.Theme = {
+        Name = function()
+            return themeName
+        end,
+        IsValid = function(_, value)
+            return value == "midnight" or value == "solarized"
+        end,
+        GetNames = function()
+            return { "midnight", "solarized" }
+        end,
+        Set = function(_, value)
+            if value ~= "midnight" and value ~= "solarized" then
+                return false, "Unknown theme."
+            end
+            themeName = value
+            ns.db.theme = value
+            return true
+        end,
+    }
+    ns.UI = {
+        SetTextScale = function(_, value)
+            if value < 50 or value > 200 then
+                return nil
+            end
+            ns.db.textScale = math.floor(value + 0.5)
+            return ns.db.textScale
+        end,
+        SetMessage = function() end,
+    }
+    ns.db = {
+        autoShow = true,
+        confirm = "always",
+        updateNotices = true,
+        scrolloff = 10,
+        theme = "midnight",
+        textScale = 100,
+        themeGags = true,
+        valueLens = true,
+        buyQuantityAtPrice = true,
+        postRulesEnabled = true,
+        auctionatorPrices = true,
+        auctionatorAutoScan = false,
+        auctionatorOwnedScan = true,
+    }
+    ns.UpdateCheck = { applied = false, ApplySetting = function(self)
+        self.applied = true
+    end }
+    loadModule("Settings.lua")
+    loadModule("Plugins.lua")
+    local Settings = ns.Settings
+
+    local ok = Settings:Set("auto", "off")
+    check("settings switch applies", ok and ns.db.autoShow == false)
+    ok = Settings:Set("auto", "1")
+    check("settings switch aliases apply", ok and ns.db.autoShow == true)
+    ok = Settings:Set("auto", "maybe")
+    check("settings switch rejects bad values", not ok and ns.db.autoShow == true)
+    ok = Settings:Set("confirm", "threshold")
+    check("settings keeps threshold as always alias", ok and Settings:Get("confirm") == "always" and ns.db.confirm == "always")
+    ok = Settings:Set("confirm", "off")
+    check("settings choices apply", ok and Settings:Display("confirm") == "Off")
+    ok = Settings:Set("confirm", "sometimes")
+    check("settings choices reject bad values", not ok and ns.db.confirm == "off")
+    ok = Settings:Set("scrolloff", "17.8")
+    check("settings numbers floor accepted values", ok and ns.db.scrolloff == 17)
+    ok = Settings:Set("scrolloff", "21")
+    check("settings numbers reject above range", not ok and ns.db.scrolloff == 17)
+    ok = Settings:Set("text", "125")
+    check("settings text scale applies", ok and ns.db.textScale == 125 and Settings:Display("text") == "125%")
+    ok = Settings:Set("text", "205")
+    check("settings text scale rejects above range", not ok and ns.db.textScale == 125)
+    ok = Settings:Set("theme", "solarized")
+    check("settings theme applies", ok and themeName == "solarized" and Settings:Get("theme") == "solarized")
+    ok = Settings:Set("theme", "missing")
+    check("settings theme rejects unknown", not ok and themeName == "solarized")
+    ok = Settings:Set("update", "off")
+    check("settings update notice side effect", ok and ns.db.updateNotices == false and ns.UpdateCheck.applied == true)
+    ok = Settings:SetByKey("textscale", "140")
+    check("settings command alias resolves", ok and ns.db.textScale == 140)
+    ok = Settings:SetByKey("updates", "on")
+    check("settings updates command alias resolves", ok and ns.db.updateNotices == true)
+    local before = ns.db.scrolloff
+    Settings:Step("scrolloff", 1)
+    check("settings numeric step applies", ns.db.scrolloff == before + 1)
+    Settings:Set("scrolloff", "20")
+    Settings:Step("scrolloff", 1)
+    check("settings numeric step clamps high", ns.db.scrolloff == 20)
+    Settings:Set("auto", "on")
+    Settings:Step("auto", 1)
+    check("settings switch step toggles", ns.db.autoShow == false)
+    Settings:Set("confirm", "off")
+    Settings:Step("confirm", 1)
+    check("settings choice step wraps", Settings:Get("confirm") == "always")
+    local unknownOk, unknownMessage = Settings:Set("missing", "on")
+    check("settings unknown rejected", not unknownOk and unknownMessage:find("Unknown setting", 1, true) ~= nil)
+
+    local Plugins = ns.Plugins
+    local factory = function()
+        return {}
+    end
+    local handle, err = Plugins:Register({
+        id = "test.valid",
+        name = "Valid Test",
+        apiVersion = Plugins.API_VERSION,
+        create = factory,
+    })
+    check("plugin registration succeeds", handle ~= nil and err == nil and #Plugins:List() == 1)
+    local duplicate = Plugins:Register({
+        id = "test.valid",
+        name = "Duplicate",
+        apiVersion = Plugins.API_VERSION,
+        create = factory,
+    })
+    check("plugin rejects duplicate id", duplicate == nil)
+    local incompatible = Plugins:Register({
+        id = "test.future",
+        name = "Future",
+        apiVersion = Plugins.API_VERSION + 1,
+        create = factory,
+    })
+    check("plugin rejects incompatible api", incompatible == nil)
+    local invalid = Plugins:Register({
+        id = "bad id",
+        name = "Bad",
+        apiVersion = Plugins.API_VERSION,
+        create = factory,
+    })
+    check("plugin rejects invalid id", invalid == nil)
+    local reserved = Plugins:Register({
+        id = "settings",
+        name = "Reserved",
+        apiVersion = Plugins.API_VERSION,
+        create = factory,
+    })
+    check("plugin rejects reserved settings id", reserved == nil)
+    local unavailable = Plugins:Register({
+        id = "test.unavailable",
+        name = "Unavailable",
+        apiVersion = Plugins.API_VERSION,
+        create = factory,
+        available = function()
+            return false
+        end,
+    })
+    check("plugin unavailable state", unavailable ~= nil and not Plugins:IsAvailable(Plugins:Get("test.unavailable")))
+    local broken = Plugins:Register({
+        id = "test.broken",
+        name = "Broken",
+        apiVersion = Plugins.API_VERSION,
+        create = factory,
+        available = function()
+            error("availability failed")
+        end,
+    })
+    check("plugin availability errors are contained", broken ~= nil and not Plugins:IsAvailable(Plugins:Get("test.broken")))
+    check("plugin public api exposes version", _G.ActionHouseAPI.APIVersion == Plugins.API_VERSION)
+    check("plugin unregister removes registration", handle.Unregister() == true and Plugins:Get("test.valid") == nil)
+    check("plugin unregister is idempotent", handle.Unregister() == false)
+    unavailable.Unregister()
+    broken.Unregister()
+
+    ns.Fonts, ns.Theme, ns.db, ns.UI, ns.UpdateCheck = oldFonts, oldTheme, oldDB, oldUI, oldUpdateCheck
+end
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
     os.exit(1)

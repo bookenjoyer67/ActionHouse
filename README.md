@@ -24,7 +24,7 @@ This build is for Forever only. It does not target retail or other Classic clien
 
 - `/ahv` — show or hide ActionHouse.
 - Open the auction house — ActionHouse opens automatically to your favorites by default.
-- `/` — search; a grey suffix previews a recent search, `Tab` accepts it, `Shift-Tab` restores the previous prefix. A zero-result search from Sell, Owned, Bids, or Upgrades switches to Buy and searches there.
+- `/` — search; a grey suffix previews a recent search, `Tab` accepts it, `Shift-Tab` restores the previous prefix. A zero-result search from Sell, Owned, or Bids switches to Buy and searches there.
 - `A` — search the selected item in Auctionator (when installed) and switch to Auctionator's auction house UI.
 - `:blizzard` — hide ActionHouse and return to Blizzard's auction house.
 - `/ahv demo` — try every screen with fixture data. Demo mode never sends real auction house actions.
@@ -70,7 +70,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Bid, buy out, and buy quantities with a quantity prompt. Press `Enter` or `Space` to accept it. Commodity quantities default to the amount available at the selected price (toggle with `:set buyqty=on|off`). For non-commodity items, WoW Forever groups identical auctions into one price row: QTY is how many items are available there and BUYOUT is the price of one. The prompt is prefilled with `1`; entering a quantity buys that many individual auctions at the selected price (or from the selected rows in visual mode), one `y` confirmation each, and refreshes the row between purchases. Bid-only and own listings are excluded.
 - Visual-buy multiple commodity price lots or non-commodity item auctions at once: select rows with `v`/`V` and press `b`, `B`, or `Enter`. Commodity buys go through the native cheapest-first quote; non-commodity visual buys can include different prices, ask for a quantity, and buy the selected auctions sequentially with a `y` confirmation for each purchase so every protected buyout has a hardware key event. If a commodity selection includes your own listings, ActionHouse cancels them through Blizzard's `CANCEL_AUCTION` dialog (`y` confirms, `n`/`Esc` cancels) and then continues buying the remaining selected quantity from other sellers.
 - Opening the auction house defaults to the Buy tab's favorites view. If you have no favorites yet, it stays there and tells you to press `f` on an item to add one.
-- Toggle auction favorites with `f` on a Buy or Upgrades item (marked with `*` in the list) and search them with `:favorites`.
+- Toggle auction favorites with `f` on a Buy item (marked with `*` in the list), or from the Cheap Upgrades plugin, and search them with `:favorites`.
 - Reads the server throttle and reports query errors instead of failing silently.
 
 ### Sell
@@ -89,12 +89,12 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Owned auctions with status, cancel fee, and cancellation. Press `x`, `Enter`, `Space`, or right-click to cancel the selected auction(s), including a visual selection. Cancelling opens Blizzard's native confirmation dialog with ActionHouse keys: `y` confirms and `n`/`Esc` cancels.
 - Active bids with raise-bid and buyout actions.
 
-### Cheap Upgrades
+### Cheap Upgrades plugin
 
-- When the Cheap Upgrades addon is installed, an **Upgrades** tab shows its suggested gear upgrades.
+- When the Cheap Upgrades addon is installed, **Settings & Plugins** includes a **Cheap Upgrades** tab. It is a plugin page, not one of the main Buy/Sell/Owned/Bids tabs.
 - Results are read from Cheap Upgrades; ActionHouse does not start scans or send extra auction house queries.
-- Each row shows the watched spec(s) it upgrades and the equipped item it replaces. Hold `Shift` to show the normal Blizzard item comparison for the list cursor row on any tab; moving the cursor with keys, the wheel, or a click updates it, and hovering another row does not override it.
-- Filter or sort by spec, and press `Enter` on an upgrade to search for that item in Buy. Scan from `/cu` first if the list is empty.
+- Each row shows the watched spec(s) it upgrades, the equipped item it replaces, and the upgrade strength. Use `j`/`k` to select, `Enter` to search for that item in Buy, `f` to toggle its favorite, `r` to re-read results, and `s`/`S` to cycle or reverse the sort. Scan from `/cu` first if the list is empty.
+- Plugin pages register through the public plugin interface described in [PLUGINS.md](PLUGINS.md). They never appear in the main tab cycle, `h`/`l`, `gt`/`gT`, or `:tab`.
 
 ### Price history
 
@@ -154,6 +154,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 - Target and kit boards use the same relative-number gutter beside the row text.
 - Visual mode for selecting rows with a distinct cursor accent bar/outline and tinted visual-range fill.
 - Mouse controls for the main list: left click selects a row, left drag across rows enters visual mode, right click runs the contextual action on Buy (open detail or purchase on item/commodity rows), Sell (post), or Owned (cancel) using the clicked row or active visual range, and middle click goes back like `Backspace`. Confirmation dialogs have clickable Confirm/Cancel buttons, the Sell form has clickable Post Auction/Close/Cancel Remaining buttons, and clicking inside the addon keeps keyboard capture active.
+- **Settings & Plugins** opens a separate tabbed panel without leaving the current main tab. It always has a Settings tab and adds tabs for available plugins. Settings changes apply immediately and match `:set`; switches are clickable, choices step with `Left`/`Right`, numeric settings have `-`/`+` controls and exact values can be entered with `Enter`. `[`/`]` or `Tab`/`Shift-Tab` switch panel tabs. The panel is never part of the main tab strip or `h`/`l` navigation.
 - Thirty-seven built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
 - WoW-inspired themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, `molten-core`, `duskwood`, `ironforge`, `thunder-bluff`, `zandalar`, `elwynn`, `dalaran`, `blackrock-spire`, and `ungoro` (aliases `ungoro-crater`, `un'goro`, `un'goro-crater`, `crater`).
 - Joke themes: `flash-bang` (blinding light, still readable), `sap` (sleepy stealth green and sap yellow), `murloc` (tidepool teal with a bubble ripple gag), and `hearthstone-inn` (light tavern oak and Hearthstone blue; aliases `hearthstone`, `inn`, `hearth`). Flash Bang, Sap, and Murloc play a one-shot visual gag when selected deliberately with `:theme`, `:set theme=`, or the picker's Enter/click; hover and `j`/`k` previews stay quiet. Hearthstone Inn is static. Disable effects with `:set gags=off`.
@@ -187,7 +188,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 | `b` | bid |
 | `B` | buyout |
 | `p` | post (Sell) |
-| `f` | toggle favorite (Buy/Upgrades) |
+| `f` | toggle favorite (Buy or a plugin that supports it) |
 | `A` | search the selected item (or kit components) in Auctionator |
 | `b` / `B` / `Enter` in visual | buy selected commodity lots or non-commodity item auctions together |
 | `x` / `Delete` / `Enter` / `Space` | cancel selected owned auction(s); visual selection cancels all selected, `Nx` cancels `N` from cursor |
@@ -219,7 +220,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:search <text>` | set search text; wrap in quotes for exact name or quoted item ID/link |
 | `:filter <expr>` | local filter |
 | `:sort <field> [asc\|desc]` | sort (`value` ranks confident Buy discounts first) |
-| `:set <key>=<value>` | `auto`, `confirm`, `scrolloff`, `text` (50–200%), `lens`, `postrules` |
+| `:set <key>=<value>` | any setting listed under [Settings](#settings); the same controls are available in the Settings tab |
 | `:buy [qty]` | buy the selected commodity quantity |
 | `:buy <qty> <item> <= <unit-price>` | capped commodity order with rechecked quote |
 | `:post <qty> <item> [under <amount>\|match\|at <price>] [2h\|8h\|24h]` | stage a ruled commodity post |
@@ -252,8 +253,10 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:scan [incremental\|replicate\|status]` | start an Auctionator scan (when installed) |
 | `:auctionator [status\|lists\|import ...\|export ...\|history ...\|sync ...\|search ...]` | open Auctionator, share lists, import history, or search items (alias `:ator`) |
 | `:history [itemID\|name\|clear]` | show recorded price history and trend for the selected or named item |
-| `:upgrades` | Cheap Upgrades suggestions (when installed) |
-| `:tab <name>` | switch tab |
+| `:settings` | open the Settings & Plugins panel on Settings |
+| `:plugins [id\|name]` | open Settings & Plugins, optionally selecting a plugin tab |
+| `:upgrades` | open the Cheap Upgrades plugin tab (when installed) |
+| `:tab <name>` | switch among the main Buy, Sell, Owned, and Bids tabs |
 | `:b` / `:blizzard` | return to Blizzard's auction house |
 | `:q` | close ActionHouse and the auction house |
 | `:messages` | recent messages |
@@ -261,10 +264,13 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 
 ## Settings
 
+Open **Settings & Plugins** with the button beside the main tabs or with `:settings`. The Settings tab groups the preferences below; `j`/`k` moves, `Enter`/`Space` toggles or cycles, and `Left`/`Right` changes choices and numbers. Numeric rows also have clickable `-`/`+` controls, and `Enter` opens an exact-entry prompt. The Theme row opens the existing theme picker. Changes apply immediately and persist. `[`/`]` or `Tab`/`Shift-Tab` switch between Settings and plugin tabs; `Esc` closes the panel without changing the main tab. Commands remain available and use the same validation and effects.
+
 ```
 :set auto=on|off          open ActionHouse when the auction house opens
 :set confirm=always|off   ask y/n before buy, bid, and cancel
 :set scrolloff=0-20       rows kept above and below the cursor (default 10)
+:set update=on|off        show local notices when another user has a newer version
 :set buyqty=on|off        prefill commodity buy qty with available at selected price (default on)
 :set gags=on|off          one-shot Flash Bang, Sap, and Murloc effects (default on)
 :set lens=on|off          relative value annotations in Buy (default on)
@@ -273,11 +279,12 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 :set autoscan=on|off      start one incremental Auctionator scan when the AH opens (default off)
 :set ownedscan=on|off     auto-check Owned market prices when Owned opens (default on)
 :set theme=<name>         switch theme, including WoW, joke, Gosling, and custom themes
+:set text=50-200          scale ActionHouse text and controls
 :theme                    open the theme picker
 :theme <name>             switch theme directly; aliases such as gosling and drive work
 ```
 
-`confirm=threshold` is accepted but currently behaves like `always`.
+The Settings tab shows confirmation as **Always** or **Off**. `:set confirm=threshold` remains accepted as an alias for `always` because threshold currently has no distinct behavior.
 
 ## Sell confirmation
 
