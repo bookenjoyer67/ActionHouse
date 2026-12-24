@@ -20,7 +20,7 @@
 
 ## 1.0.0
 
-- Sell auto-pricing now shows `fetching live price...` immediately, pauses the Owned market scan, and resumes as soon as the in-flight Owned query finishes instead of waiting for a retry timer.
+- Sell auto-pricing now shows `fetching live price...` from the moment the form opens, including while waiting on an Auctionator scan or in-flight Owned query, and resumes immediately when that blocker finishes.
 - Bound search-driven caches: Value summaries/import checks cap at 500 and clear on AH close, Auction per-item caches drop from 2,000 to 500, Owned item-kind cache caps at 2,000, and idle GC can run after browse results settle.
 - Run one forced Lua GC 30 seconds after leaving the auction house (cancel if reopened), add an idle high-water GC guard during market scans, prune market results for items no longer owned, and report the last forced GC in `:mem`.
 - Label auto-priced competitive own listings as `competitive own listing - 1c` instead of claiming they matched the own listing.

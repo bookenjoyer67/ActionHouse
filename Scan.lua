@@ -159,6 +159,9 @@ local function finishSession(kind, outcome)
     if ns.Manage and type(ns.Manage.ScheduleMarketCheck) == "function" then
         pcall(ns.Manage.ScheduleMarketCheck, ns.Manage, 1)
     end
+    if ns.Sell and type(ns.Sell.ResumePriceAfterMarket) == "function" then
+        pcall(ns.Sell.ResumePriceAfterMarket, ns.Sell)
+    end
     return true
 end
 
