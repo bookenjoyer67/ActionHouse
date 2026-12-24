@@ -81,6 +81,12 @@ end
 
 local kindCache = {}
 
+local function clearKindCache()
+    for key in pairs(kindCache) do
+        kindCache[key] = nil
+    end
+end
+
 local function itemKind(itemKey)
     if type(itemKey) ~= "table" then
         return "item"
@@ -520,9 +526,21 @@ function Manage:OnClose()
     self.ownedRebuildToken = (self.ownedRebuildToken or 0) + 1
     self.ownedRebuildPending = nil
     self.ownedResyncToken = (self.ownedResyncToken or 0) + 1
-    self.ownedTerminal = self.ownedTerminal or {}
-    self.ownedSnapshots = self.ownedSnapshots or {}
-    self.ownedPendingByName = self.ownedPendingByName or {}
+    self.marketResults = {}
+    self.marketScan = nil
+    self.marketCheckScheduled = false
+    self.marketStopped = false
+    self.marketScanCompleteToken = (self.marketScanCompleteToken or 0) + 1
+    if self.marketProbe then
+        self.marketProbe.ignore = true
+    end
+    self.marketProbe = nil
+    self.ownedDataAt = nil
+    self.ownedTerminal = {}
+    self.ownedSnapshots = {}
+    self.ownedPendingByName = {}
+    self.ownedNotices = {}
+    clearKindCache()
     self.cancelTimerToken = (self.cancelTimerToken or 0) + 1
     if self.cancelJob then
         self.cancelJob.token = (self.cancelJob.token or 0) + 1
@@ -888,21 +906,6 @@ function Manage:SetOwnedMarketRow(row, code, price, other, checkedAt)
 end
 
 function Manage:ApplyOwnedMarket(rows)
-    local ownQuantity = {}
-    local ownCount = {}
-    for _, row in ipairs(rows or {}) do
-        if not isTerminalOwnedStatus(row.status) then
-            local price = ownedMarketPrice(row)
-            if price then
-                local key = ownedMarketKey(row)
-                ownQuantity[key] = ownQuantity[key] or {}
-                ownCount[key] = ownCount[key] or {}
-                ownQuantity[key][price] = (ownQuantity[key][price] or 0) + (tonumber(row.qty) or 1)
-                ownCount[key][price] = (ownCount[key][price] or 0) + 1
-            end
-        end
-    end
-
     local nowValue = nowSeconds()
     for _, row in ipairs(rows or {}) do
         row.marketCode = nil
@@ -918,30 +921,12 @@ function Manage:ApplyOwnedMarket(rows)
                 local fresh = cached
                     and cached.checkedAt
                     and nowValue - cached.checkedAt <= MARKET_TTL
-                if cached and cached.buckets then
-                    local lowerPrice
-                    local sameOther = 0
-                    for _, bucket in ipairs(cached.buckets) do
-                        local bucketPrice = tonumber(bucket.price) or 0
-                        local quantity = tonumber(bucket.quantity) or 0
-                        local own = row.kind == "commodity" and (ownQuantity[key][bucketPrice] or 0)
-                            or (ownCount[key][bucketPrice] or 0)
-                        local other = quantity - own
-                        if (bucket.containsAccountItem or bucket.containsOwnerItem) and own == 0 then
-                            other = 0
-                        end
-                        if other > 0 then
-                            if bucketPrice < price and (not lowerPrice or bucketPrice < lowerPrice) then
-                                lowerPrice = bucketPrice
-                            elseif bucketPrice == price then
-                                sameOther = sameOther + other
-                            end
-                        end
-                    end
-                    if lowerPrice then
-                        self:SetOwnedMarketRow(row, "undercut", lowerPrice, nil, cached.checkedAt)
-                    elseif sameOther > 0 then
-                        self:SetOwnedMarketRow(row, "competitive", price, sameOther, cached.checkedAt)
+                local summary = cached and cached.summary and cached.summary[price]
+                if summary then
+                    if summary.lower then
+                        self:SetOwnedMarketRow(row, "undercut", summary.lower, nil, cached.checkedAt)
+                    elseif (summary.same or 0) > 0 then
+                        self:SetOwnedMarketRow(row, "competitive", price, summary.same, cached.checkedAt)
                     else
                         self:SetOwnedMarketRow(row, "best", price, nil, cached.checkedAt)
                     end
@@ -1143,9 +1128,48 @@ function Manage:OnMarketResults(event, ...)
         end
     end
 
+    local ownByPrice = {}
+    for _, ownedRow in ipairs(self.ownedRows or {}) do
+        if
+            not isTerminalOwnedStatus(ownedRow.status)
+            and ownedMarketKey(ownedRow) == probe.key
+        then
+            local ownPrice = ownedMarketPrice(ownedRow)
+            if ownPrice then
+                ownByPrice[ownPrice] = ownByPrice[ownPrice] or { quantity = 0, count = 0 }
+                ownByPrice[ownPrice].quantity = ownByPrice[ownPrice].quantity + (tonumber(ownedRow.qty) or 1)
+                ownByPrice[ownPrice].count = ownByPrice[ownPrice].count + 1
+            end
+        end
+    end
+    local summary = {}
+    local isCommodity = probe.kind == "commodity"
+    for ownPrice, own in pairs(ownByPrice) do
+        local lowerPrice
+        local sameOther = 0
+        for _, bucket in ipairs(buckets) do
+            local bucketPrice = tonumber(bucket.price) or 0
+            local quantity = tonumber(bucket.quantity) or 0
+            local bucketOwn = ownByPrice[bucketPrice]
+            local ownAmount = bucketOwn and (isCommodity and bucketOwn.quantity or bucketOwn.count) or 0
+            local other = quantity - ownAmount
+            if (bucket.containsAccountItem or bucket.containsOwnerItem) and ownAmount == 0 then
+                other = 0
+            end
+            if other > 0 then
+                if bucketPrice < ownPrice and (not lowerPrice or bucketPrice < lowerPrice) then
+                    lowerPrice = bucketPrice
+                elseif bucketPrice == ownPrice then
+                    sameOther = sameOther + other
+                end
+            end
+        end
+        summary[ownPrice] = { lower = lowerPrice, same = sameOther }
+    end
+
     self.marketResults = self.marketResults or {}
     self.marketResults[probe.key] = {
-        buckets = buckets,
+        summary = summary,
         checkedAt = nowSeconds(),
         needsRefresh = false,
     }
