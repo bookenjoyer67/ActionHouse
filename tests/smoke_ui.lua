@@ -3423,6 +3423,11 @@ check(
     ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value == 1149,
     ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value
 )
+check(
+    "competitive own listing has distinct price label",
+    ownSellForm and ns.Sell:GetPriceLabel(ownSellForm) == "competitive own listing - 1c",
+    ownSellForm and ns.Sell:GetPriceLabel(ownSellForm)
+)
 table.remove(ownedResults)
 commodityResults[1].quantity = 20
 
@@ -3445,6 +3450,11 @@ check(
     "own bucket with no other seller does not undercut",
     ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value == 1150,
     ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value
+)
+check(
+    "uncontested own listing keeps own listing label",
+    ownSellForm and ns.Sell:GetPriceLabel(ownSellForm) == "own listing",
+    ownSellForm and ns.Sell:GetPriceLabel(ownSellForm)
 )
 table.remove(ownedResults)
 commodityResults[1].quantity = 20
