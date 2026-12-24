@@ -230,6 +230,19 @@ function Auctionator:ShouldUsePrices()
     return type(db) ~= "table" or db.auctionatorPrices ~= false
 end
 
+local function putPriceCache(auctionator, cacheKey, value)
+    local count = tonumber(auctionator.cacheCount) or 0
+    if count >= CACHE_LIMIT then
+        auctionator.priceCache = {}
+        count = 0
+    end
+    if auctionator.priceCache[cacheKey] == nil then
+        count = count + 1
+    end
+    auctionator.priceCache[cacheKey] = value
+    auctionator.cacheCount = count
+end
+
 function Auctionator:Price(itemID, opts)
     opts = opts or {}
     if not self:ShouldUsePrices() or not self:Available() then
@@ -242,21 +255,9 @@ function Auctionator:Price(itemID, opts)
         return nil
     end
 
-    local cacheKey = string.format("%s|%s|%s", tostring(itemID or 0), tostring(itemLink or ""), itemKeySuffix(itemKey))
+    local cacheKey = tostring(itemID or 0) .. "|" .. tostring(itemLink or "") .. "|" .. itemKeySuffix(itemKey)
     self.priceCache = self.priceCache or {}
     local cached = self.priceCache[cacheKey]
-    local function cacheEntry(value)
-        local count = tonumber(self.cacheCount) or 0
-        if count >= CACHE_LIMIT then
-            self.priceCache = {}
-            count = 0
-        end
-        if self.priceCache[cacheKey] == nil then
-            count = count + 1
-        end
-        self.priceCache[cacheKey] = value
-        self.cacheCount = count
-    end
     if cached ~= nil then
         if cached == false then
             return nil
@@ -321,10 +322,10 @@ function Auctionator:Price(itemID, opts)
     end
 
     if not info then
-        cacheEntry(false)
+        putPriceCache(self, cacheKey, false)
         return nil
     end
-    cacheEntry(info)
+    putPriceCache(self, cacheKey, info)
     return info
 end
 
