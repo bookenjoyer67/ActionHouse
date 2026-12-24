@@ -1,0 +1,118 @@
+# Input and navigation contract
+
+This is the single source of truth for keyboard and mouse behavior. If a change
+to a handler intentionally changes behavior, update this file and the matching
+tests in `tests/smoke_ui.lua` in the same change.
+
+## Canonical navigation keys
+
+List panels must map these aliases through `ns.Keys.Navigation(token)` in
+`Util/Keys.lua`; do not re-list the aliases in individual `Key` handlers.
+
+| Action | Keys | Canonical token |
+| --- | --- | --- |
+| Move down | `j`, `s`, `Down` | `Down` |
+| Move up | `k`, `w`, `Up` | `Up` |
+| Next tab/page | `l`, `d`, `Tab` | `Tab` |
+| Previous tab/page | `h`, `a`, `S-Tab` | `S-Tab` |
+
+Panel-specific exceptions:
+
+- `A` and `C` apply and clear filters. Uppercase is never a movement alias.
+- `a`/`d` switch Settings/Plugins sidebar pages, matching main-tab movement.
+- Inside Settings, `w`/`s` move by row and `a`/`d` switch sidebar pages.
+- Plugin pages receive canonical `Up`/`Down` for `w`/`s`; `h`/`l`/`a`/`d` and
+  `Tab`/`S-Tab` are owned by the panel for page switching.
+- Text editors consume their own keys before navigation; typing letters or
+  digits in an editor must never move rows or switch tabs.
+
+## Focus and precedence
+
+Key precedence is fixed in `Keymap.lua`:
+
+1. Scan lock, key-test and paused modes.
+2. Open prompt or a numeric/text editor (the editor owns every key).
+3. Cancel confirmation prompt.
+4. Zoom chords.
+5. Active modal panel/page (`Confirm`, `Help`, `Tutorial`, `SellForm`,
+   `ThemePicker`, `History`, `Board`, `Filters`, `Settings`, `Plugins`).
+6. Protected action key capture.
+7. Main list and global commands.
+
+Clicking or finishing an editor returns focus to the key catcher on the next
+frame. Do not call `SetFocus()` directly from an `OnKeyDown`/`OnMouseDown`
+handler; use the deferred focus helpers.
+
+## Mouse rules
+
+- Convert mouse button arguments through `ns.Keys.IsLeftClick`,
+  `ns.Keys.IsRightClick`, or `ns.Keys.IsMiddleClick`. WoW may pass either a
+  button name (`"RightButton"`) or a number (`2`); tests cover both forms.
+- One physical click or wheel notch must mutate state at most once.
+  Mouse events can reach both a child hit target (`valueHit`) and its row or
+  panel. Do not patch double handling with a timestamp debounce.
+- Pointer ownership is decided by the deepest visible frame under the mouse.
+  A child hit target handles the event; ancestors check the hover state
+  (`valueHovered`/`IsValueHovered`) and return without repeating the action.
+  Wheel over a value box adjusts only that value and never also scrolls its
+  row or panel. Wheel outside a value box scrolls the panel.
+- A numeric value box opens its editor on `Enter`, `i`/`e`, right-click, or a
+  direct digit typed while its row or value box is hovered.
+
+## Numeric editors
+
+- Opening an editor fixes the target value, renders the editor, clears the
+  inline value, and sets the initial text once.
+- Editor focus is deferred with `ns.Keys.DeferEditorFocus` until the initiating
+  key event has finished. This prevents the opening key or digit from being
+  echoed into the newly focused `EditBox` (duplicate digits). Opening key `4`
+  must leave exactly one `4`.
+- A token (`editorToken`) invalidates stale focus callbacks when the editor is
+  reopened or closed before the deferred callback runs.
+- `Enter` commits, `Esc` cancels without closing the containing panel, digits
+  only, bounded length, `-`/`=`/`+` step the current value, and closing returns
+  focus to the key catcher.
+
+## Required invariants
+
+Every panel/mode should satisfy these; contract tests in `tests/smoke_ui.lua`
+exercise them through simulated input, not by reading private script tables.
+
+- Main list, Filters, Settings, Plugins/PluginManager, History, Board,
+  ThemePicker, SellForm, and plugin pages respond consistently to the
+  canonical navigation aliases in the table above.
+- Settings sidebar pages switch on `h`/`l`/`a`/`d`/`Tab`/`S-Tab` without
+  changing the main Buy/Sell/Owned/Bids tab.
+- Filters closes on apply/clear/escape as documented and switches main tabs
+  with `h`/`l`/`a`/`d`/`Tab`/`S-Tab` (not uppercase `A`/`C`).
+- Right-clicking a value box or row with either button representation toggles
+  or opens the editor exactly once per click.
+- A wheel notch over a Settings/Filters value box changes/opens only that
+  value and leaves panel scroll unchanged; a wheel notch over the panel
+  scrolls unless the pointer is over a value box.
+- A single click on a row selects it; dragging across rows enters visual mode;
+  middle click still maps to Backspace/back.
+- No movement aliases are handled only in one panel when another list panel
+  shares the same action.
+
+## Testing requirements
+
+`tests/smoke_ui.lua` includes simulated input helpers (`InputSim.simulateClick`,
+`InputSim.simulateWheel`, `InputSim.simulatePointer`, `InputSim.pressKey`). Use
+them for new input tests so child-to-parent propagation, both mouse button
+forms, hover enter/leave, focus and deferred timers are exercised the way the
+client delivers them.
+Also assert layout invariants where relevant: visible value hit targets must be
+inside their row, cover the rendered value, and not overlap minus/plus
+controls.
+
+Do not add:
+
+- a new raw `button == 2` / `button == 1` / `button == "RightButton"` check in
+  ActionHouse runtime code; use `ns.Keys.Is*Click`;
+- a new per-panel copy of the `j/k/s/w/a/d/h/l` alias list; use
+  `ns.Keys.Navigation`;
+- a timestamp/window debounce such as `ConsumeValueWheel` or `_rightClickAt`
+  to hide duplicate propagation; fix event ownership instead;
+- a direct `editorBox:SetFocus()` while handling the opening key; use
+  `ns.Keys.DeferEditorFocus`.

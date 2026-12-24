@@ -28,7 +28,7 @@ function SettingsPage:New(tools, parent, provider)
     self.frame:EnableMouse(true)
     self.frame:EnableMouseWheel(true)
     self.frame:SetScript("OnMouseWheel", function(_, delta)
-        if self:ConsumeValueWheel() then
+        if self:IsValueHovered() then
             return
         end
         self:Scroll(delta > 0 and -2 or 2)
@@ -44,6 +44,7 @@ function SettingsPage:New(tools, parent, provider)
         row:EnableMouse(true)
         row:EnableMouseWheel(true)
         row.hovered = false
+        row.valueHovered = false
         row.bg = row:CreateTexture(nil, "BACKGROUND")
         row.bg:SetAllPoints()
         row.bar = row:CreateTexture(nil, "BORDER")
@@ -138,7 +139,6 @@ function SettingsPage:New(tools, parent, provider)
             end
             local definition = row.definition
             if definition.kind == "number" or definition.kind == "switch" or definition.kind == "choice" then
-                self._valueWheelAt = ns.Compat.Now()
                 self.cursor = row.itemIndex
                 self:Change(definition.id, nil, delta > 0 and 1 or -1)
                 if ns.UI then
@@ -155,9 +155,9 @@ function SettingsPage:New(tools, parent, provider)
             end
             local definition = row.definition
             self.cursor = row.itemIndex
-            if button == "RightButton" or button == 2 then
+            if ns.Keys.IsRightClick(button) then
                 self:ToggleRowRight(row)
-            elseif button == 1 and definition.kind == "action" then
+            elseif ns.Keys.IsLeftClick(button) and definition.kind == "action" then
                 self:Render()
                 self:Activate()
             else
@@ -185,6 +185,9 @@ function SettingsPage:New(tools, parent, provider)
         end)
 
         row:SetScript("OnMouseDown", function(_, button)
+            if self:IsValueHovered() then
+                return
+            end
             if not row.itemIndex or not row.definition then
                 return
             end
@@ -196,9 +199,9 @@ function SettingsPage:New(tools, parent, provider)
                 return
             end
             self.cursor = row.itemIndex
-            if button == "RightButton" or button == 2 then
+            if ns.Keys.IsRightClick(button) then
                 self:ToggleRowRight(row)
-            elseif button == 1 and definition.kind == "action" then
+            elseif ns.Keys.IsLeftClick(button) and definition.kind == "action" then
                 self:Render()
                 self:Activate()
             else
@@ -207,12 +210,6 @@ function SettingsPage:New(tools, parent, provider)
             if ns.UI then
                 ns.UI:FocusKeys()
             end
-        end)
-        row:SetScript("OnMouseWheel", function(_, delta)
-            if self:ConsumeValueWheel() then
-                return
-            end
-            self:Scroll(delta > 0 and -2 or 2)
         end)
         row:SetScript("OnEnter", function()
             row.hovered = true
@@ -384,13 +381,9 @@ function SettingsPage:EnsureCursorVisible()
     end
 end
 
-function SettingsPage:ConsumeValueWheel()
-    if not self._valueWheelAt then
-        return false
-    end
-    local elapsed = ns.Compat.Now() - self._valueWheelAt
-    self._valueWheelAt = nil
-    return elapsed >= 0 and elapsed < 0.05
+function SettingsPage:IsValueHovered()
+    local row = self.hoveredValueRow
+    return row ~= nil and row.valueHovered == true and row.definition ~= nil and row:IsShown()
 end
 
 function SettingsPage:Scroll(delta)
@@ -438,12 +431,6 @@ function SettingsPage:ToggleRowRight(row)
     if not row or not row.definition or not row.itemIndex then
         return
     end
-    local now = ns.Compat.Now()
-    if self._rightClickRow == row and self._rightClickAt and now - self._rightClickAt < 0.05 then
-        return
-    end
-    self._rightClickRow = row
-    self._rightClickAt = now
     local definition = row.definition
     self.cursor = row.itemIndex
     if definition.kind == "number" then
@@ -502,27 +489,7 @@ function SettingsPage:BeginLevelEdit(definition, initialText)
     self:PositionEditor()
     self.editorBox:SetText(initial)
     self.editorToken = (self.editorToken or 0) + 1
-    local token = self.editorToken
-    local selectAll = initialText == nil
-    local function focus()
-        if self.editorToken ~= token or not self:IsEditingText() then
-            return
-        end
-        self.editorBox:SetFocus()
-        if selectAll and self.editorBox.HighlightText then
-            self.editorBox:HighlightText()
-        elseif not selectAll and self.editorBox.SetCursorPosition then
-            self.editorBox:SetCursorPosition(#initial)
-        end
-    end
-    local timer = rawget(_G, "C_Timer")
-    if type(timer) == "table" and type(timer.After) == "function" then
-        local ok = pcall(timer.After, 0, focus)
-        if ok then
-            return
-        end
-    end
-    focus()
+    ns.Keys.DeferEditorFocus(self, self.editorToken, self.editorBox, initialText == nil, initial)
 end
 
 function SettingsPage:CloseLevelEdit(refocus)
@@ -872,6 +839,7 @@ function SettingsPage:Key(token, isRepeat)
             end
         end
     end
+    local navigation = ns.Keys.Navigation(token)
     if token == "{" then
         self:JumpSection(-1)
     elseif token == "}" then
@@ -888,9 +856,9 @@ function SettingsPage:Key(token, isRepeat)
                 end
             end, nil, true)
         end
-    elseif token == "j" or token == "s" or token == "Down" then
+    elseif navigation == "Down" then
         self:Move(1)
-    elseif token == "k" or token == "w" or token == "Up" then
+    elseif navigation == "Up" then
         self:Move(-1)
     elseif token == "C-d" or token == "PageDown" then
         self:Move(self.visibleRows or 5)

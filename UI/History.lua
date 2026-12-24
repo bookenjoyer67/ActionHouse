@@ -203,7 +203,7 @@ function HistoryPanel:New(parent)
 
     self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.footer:SetPoint("BOTTOMLEFT", 16, 12)
-    self.footer:SetText("j/k scroll   Esc close")
+    self.footer:SetText("j/k/w/s scroll   Esc close")
     setColor(self.footer, COLORS.dim)
 
     self.name = "Price history"
@@ -542,7 +542,7 @@ function HistoryPanel:Render()
         end
     end
     local footerText = string.format(
-        "j/k scroll   Esc close   %d/%d",
+        "j/k/w/s scroll   Esc close   %d/%d",
         math.min(sampleCount, self.scroll + visibleRows),
         sampleCount
     )
@@ -658,11 +658,12 @@ end
 
 function HistoryPanel:Key(token)
     local visibleRows = self.visibleRows or SAMPLE_ROWS
+    local navigation = ns.Keys.Navigation(token)
     if token == "Esc" or token == "q" or token == "Q" then
         self:Hide()
-    elseif token == "j" or token == "Down" then
+    elseif navigation == "Down" then
         self:Scroll(1)
-    elseif token == "k" or token == "Up" then
+    elseif navigation == "Up" then
         self:Scroll(-1)
     elseif token == "g" then
         if self.scroll ~= 0 then

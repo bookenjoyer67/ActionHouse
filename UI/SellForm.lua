@@ -285,7 +285,7 @@ function SellForm:New(parent)
         row.label:SetJustifyH("LEFT")
         row.label:SetWordWrap(false)
         row:SetScript("OnMouseDown", function(_, button)
-            if button ~= nil and button ~= "LeftButton" and button ~= 1 then
+            if button ~= nil and not ns.Keys.IsLeftClick(button) then
                 return
             end
             local form = self.form
@@ -362,7 +362,7 @@ function SellForm:New(parent)
             part.label:SetJustifyH("CENTER")
             part.label:SetJustifyV("MIDDLE")
             part:SetScript("OnMouseDown", function(_, button)
-                if button ~= nil and button ~= "LeftButton" and button ~= 1 then
+                if button ~= nil and not ns.Keys.IsLeftClick(button) then
                     return
                 end
                 local form = self.form
@@ -432,7 +432,7 @@ function SellForm:New(parent)
         option.label:SetJustifyH("CENTER")
         option.label:SetJustifyV("MIDDLE")
         option:SetScript("OnMouseDown", function(_, button)
-            if button ~= nil and button ~= "LeftButton" and button ~= 1 then
+            if button ~= nil and not ns.Keys.IsLeftClick(button) then
                 return
             end
             local form = self.form
@@ -1743,15 +1743,16 @@ function SellForm:Key(token)
         end
         return true
     end
+    local navigation = ns.Keys.Navigation(token)
     if token == "Esc" or token == "q" or token == "Backspace" then
         self:Hide()
     elseif token == "Tab" then
         self:Tab(1)
     elseif token == "S-Tab" then
         self:Tab(-1)
-    elseif token == "j" or token == "s" or token == "Down" then
+    elseif navigation == "Down" then
         self:Select(1)
-    elseif token == "k" or token == "w" or token == "Up" then
+    elseif navigation == "Up" then
         self:Select(-1)
     elseif token == "h" or token == "a" then
         self:MovePriceFocus(-1)

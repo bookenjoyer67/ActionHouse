@@ -86,6 +86,28 @@ non-UI logic tests in `tests/run.lua`; put UI, keymap, prompt, and workflow
 tests in `tests/smoke_ui.lua`. Do not weaken existing tests to make a change
 pass.
 
+## Input and navigation changes
+
+Read `INPUT.md` before changing `Keymap.lua`, any `:Key`/`EditingKey` handler,
+`OnMouseDown`/`OnMouseWheel`, hitboxes, focus, or numeric editors.
+
+- Use `ns.Keys.Navigation(token)` for row movement and tab/page aliases instead
+  of listing `j/k/s/w/a/d/h/l` in a handler.
+- Use `ns.Keys.IsLeftClick/IsRightClick/IsMiddleClick` for mouse button
+  checks; WoW passes either names or numbers and tests must cover both.
+- Use `ns.Keys.DeferEditorFocus` when opening a numeric/text editor. Never
+  focus an editor during the initiating key event.
+- Every physical click/wheel notch mutates state at most once. Fix ownership
+  at the hit target/ancestor level using hover state; never add a timestamp
+  debounce (`ConsumeValueWheel`, `_rightClickAt`, or similar).
+- Add or update simulated-input coverage in `tests/smoke_ui.lua` using the
+  input simulation helpers (`InputSim.simulateClick`, `InputSim.simulateWheel`,
+  `InputSim.simulatePointer`, `InputSim.pressKey`), including the
+  movement-alias contract matrix for every affected panel. Do not test by
+  invoking private `__scripts` handlers directly for new behavior.
+- Keep `INPUT.md`, `README.md`, `UI/Help.lua`, and `PLUGINS.md` consistent with
+  intentional input behavior changes.
+
 Formatting uses `stylua.toml`; linting uses `selene.toml`. Do not introduce
 unrelated formatting churn.
 

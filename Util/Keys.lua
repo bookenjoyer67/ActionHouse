@@ -140,3 +140,75 @@ function Keys.FromEvent(key)
     local alt = _G.IsAltKeyDown and _G.IsAltKeyDown() or false
     return Keys.Normalize(key, shift, ctrl, alt)
 end
+
+local NAVIGATION = {
+    j = "Down",
+    Down = "Down",
+    s = "Down",
+    k = "Up",
+    Up = "Up",
+    w = "Up",
+    l = "Tab",
+    Tab = "Tab",
+    d = "Tab",
+    h = "S-Tab",
+    ["S-Tab"] = "S-Tab",
+    a = "S-Tab",
+}
+
+---Map a movement/tab key alias to its canonical token.
+---Panels must use this instead of listing j/k/w/s/a/d/h/l separately.
+---@param token string
+---@return string|nil
+function Keys.Navigation(token)
+    return NAVIGATION[token]
+end
+
+---@param button any
+---@return boolean
+function Keys.IsLeftClick(button)
+    return button == "LeftButton" or button == 1
+end
+
+---@param button any
+---@return boolean
+function Keys.IsRightClick(button)
+    return button == "RightButton" or button == 2
+end
+
+---@param button any
+---@return boolean
+function Keys.IsMiddleClick(button)
+    return button == "MiddleButton" or button == 3
+end
+
+---Focus a numeric editor after the initiating key event has finished.
+---WoW echoes the opening key into an EditBox focused during the same event, so
+---focus must be deferred until the next frame. owner.editorToken invalidates a
+---pending focus when the editor closes or reopens first.
+---@param owner table
+---@param token integer
+---@param editorBox table
+---@param selectAll boolean
+---@param initialText string
+function Keys.DeferEditorFocus(owner, token, editorBox, selectAll, initialText)
+    local function focus()
+        if owner.editorToken ~= token or not owner:IsEditingText() then
+            return
+        end
+        editorBox:SetFocus()
+        if selectAll and editorBox.HighlightText then
+            editorBox:HighlightText()
+        elseif not selectAll and editorBox.SetCursorPosition then
+            editorBox:SetCursorPosition(#initialText)
+        end
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, 0, focus)
+        if ok then
+            return
+        end
+    end
+    focus()
+end

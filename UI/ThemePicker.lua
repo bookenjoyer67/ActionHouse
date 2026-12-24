@@ -83,7 +83,7 @@ function ThemePicker:New(parent)
         end
 
         row:SetScript("OnMouseDown", function(_, button)
-            if button ~= 1 or not row.dataIndex then
+            if not ns.Keys.IsLeftClick(button) or not row.dataIndex then
                 return
             end
             if self.view == "editor" then
@@ -108,7 +108,7 @@ function ThemePicker:New(parent)
 
     self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.footer:SetPoint("BOTTOMLEFT", 16, 14)
-    self.footer:SetText("j/k switch   c new   e edit   Del delete   Esc close")
+    self.footer:SetText("j/k/w/s switch   c new   e edit   Del delete   Esc close")
     self.footer:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
 
     self.view = "themes"
@@ -522,11 +522,12 @@ function ThemePicker:Key(token)
     if self.view == "editor" then
         return self:EditorKey(token)
     end
+    local navigation = ns.Keys.Navigation(token)
     if token == "Esc" or token == "q" or token == "Backspace" then
         self:Hide()
-    elseif token == "j" or token == "s" or token == "Down" or token == "Tab" then
+    elseif navigation == "Down" or navigation == "Tab" then
         self:Select(self.selected + 1)
-    elseif token == "k" or token == "w" or token == "Up" or token == "S-Tab" then
+    elseif navigation == "Up" or navigation == "S-Tab" then
         self:Select(self.selected - 1)
     elseif token == "g" then
         self:Select(1)

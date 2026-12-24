@@ -564,17 +564,17 @@ function List:HandleRowMouseDown(row, button)
     if not index or not canUseRowMouse(self) then
         return
     end
-    if button == "LeftButton" or button == 1 then
+    if ns.Keys.IsLeftClick(button) then
         self:SelectRow(index, true)
         self:StartMouseDrag(index)
-    elseif button == "RightButton" or button == 2 then
+    elseif ns.Keys.IsRightClick(button) then
         self:EndMouseDrag()
         self:HandleRowRightClick(index)
     end
 end
 
 function List:HandleRowMouseUp(_, button)
-    if (button == "LeftButton" or button == 1) and self.mouseDrag then
+    if ns.Keys.IsLeftClick(button) and self.mouseDrag then
         self:EndMouseDrag()
     end
 end

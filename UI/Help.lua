@@ -18,7 +18,7 @@ local LINES = {
     "  SELLFORM edit a posting form",
     "  VISUAL   select rows (v/V; cursor has accent bar, visual has tint + bar)",
     "  COMMAND  : command line",
-    "  BOARD    targets / kits: j k move, Enter act, r refresh/run, e edit, d delete",
+    "  BOARD    targets / kits: j k / s w move, Enter act, r refresh/run, e edit, d delete",
     "  CONFIRM  y, Enter, Space, or Confirm button accepts; n/Esc or Cancel cancels",
     "",
     "NAVIGATION",

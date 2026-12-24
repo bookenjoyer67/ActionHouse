@@ -343,17 +343,17 @@ function Board:Render(keepItems)
     if self.kind == "targets" then
         title = "Target board · " .. tostring(ns.Targets:RealmName())
         header = "Item · ceiling · status · last check"
-        footer = "j/k move · Enter/Space buy · A Auctionator · r check · R check all · e edit · d remove · Esc close"
+        footer = "j/k/w/s move · Enter/Space buy · A Auctionator · r check · R check all · e edit · d remove · Esc close"
     elseif self.kind == "kits" then
         title = "Kits"
         header = "Kit · components · maximum cost · budget · bag subtraction"
-        footer = "j/k move · Enter/Space open · A Auctionator · d delete · Esc close"
+        footer = "j/k/w/s move · Enter/Space open · A Auctionator · d delete · Esc close"
     elseif self.kind == "kit" then
         kit = ns.Kits:Get(self.kitName)
         title = "Kit · " .. tostring(kit and kit.name or self.kitName or "?")
         header = "Component · need · bags · buy · ceiling · status · last check"
         footer =
-            "j/k move · Enter/Space buy row · A Auctionator · r run kit · e edit · d remove · b bags · Backspace kits · Esc close"
+            "j/k/w/s move · Enter/Space buy row · A Auctionator · r run kit · e edit · d remove · b bags · Backspace kits · Esc close"
     end
     local noteLine
     local noteColor
@@ -834,12 +834,13 @@ function Board:Key(token)
         end
         return true
     end
+    local navigation = ns.Keys.Navigation(token)
     if token == "Esc" or token == "q" or token == "Q" then
         self:Hide()
         return true
-    elseif token == "j" or token == "Down" then
+    elseif navigation == "Down" then
         self:Move(1)
-    elseif token == "k" or token == "Up" then
+    elseif navigation == "Up" then
         self:Move(-1)
     elseif token == "g" then
         self.pendingG = true
