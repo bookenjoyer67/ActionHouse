@@ -3402,7 +3402,53 @@ check(
     ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value == 1150,
     ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value
 )
+table.insert(ownedResults, {
+    auctionID = 399,
+    itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+    itemLink = "item:2770",
+    quantity = 10,
+    bidAmount = 0,
+    buyoutAmount = 1150,
+    timeLeftSeconds = 3600,
+    status = 0,
+    bidder = nil,
+})
+commodityResults[1].quantity = 30
+ns.Manage:BuildOwnedRows()
+ns.Sell:RequestPrice(ownSellForm)
+ns.Sell:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+check(
+    "competitive own listing undercuts by one copper",
+    ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value == 1149,
+    ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value
+)
+table.remove(ownedResults)
+commodityResults[1].quantity = 20
+
+table.insert(ownedResults, {
+    auctionID = 398,
+    itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+    itemLink = "item:2770",
+    quantity = 30,
+    bidAmount = 0,
+    buyoutAmount = 1150,
+    timeLeftSeconds = 3600,
+    status = 0,
+    bidder = nil,
+})
+commodityResults[1].quantity = 30
+ns.Manage:BuildOwnedRows()
+ns.Sell:RequestPrice(ownSellForm)
+ns.Sell:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+check(
+    "own bucket with no other seller does not undercut",
+    ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value == 1150,
+    ownSellForm and ns.Sell:GetField(ownSellForm, "unitPrice").value
+)
+table.remove(ownedResults)
+commodityResults[1].quantity = 20
 commodityResults[1].containsOwnerItem = false
+ns.Manage:BuildOwnedRows()
 ns.UI.sellForm:Hide()
 
 ns.UI.state:SetCursor(2)
@@ -3417,6 +3463,40 @@ check(
     ns.Sell:GetField(itemSellForm, "buyout").value == 299999,
     ns.Sell:GetField(itemSellForm, "buyout").value
 )
+table.insert(ownedResults, {
+    auctionID = 397,
+    itemKey = { itemID = 2771, itemLevel = 32, itemSuffix = 0, battlePetSpeciesID = 0 },
+    itemLink = "item:2771",
+    quantity = 1,
+    bidAmount = 100000,
+    buyoutAmount = 300000,
+    timeLeftSeconds = 3600,
+    status = 0,
+    bidder = nil,
+})
+itemResults[1].containsOwnerItem = true
+itemResults[1].quantity = 2
+ns.Manage:BuildOwnedRows()
+ns.Sell:RequestPrice(itemSellForm)
+ns.Sell:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", itemResults[1].itemKey)
+check(
+    "competitive own item stack undercuts by one copper",
+    ns.Sell:GetField(itemSellForm, "buyout").value == 299999,
+    ns.Sell:GetField(itemSellForm, "buyout").value
+)
+itemResults[1].quantity = 1
+ns.Sell:RequestPrice(itemSellForm)
+ns.Sell:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", itemResults[1].itemKey)
+check(
+    "uncontested own item stack matches own price",
+    ns.Sell:GetField(itemSellForm, "buyout").value == 300000,
+    ns.Sell:GetField(itemSellForm, "buyout").value
+)
+table.remove(ownedResults)
+itemResults[1].containsOwnerItem = false
+ns.Manage:BuildOwnedRows()
+ns.Sell:RequestPrice(itemSellForm)
+ns.Sell:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", itemResults[1].itemKey)
 itemSellForm.selected = 3
 ns.UI.sellForm.priceFocusManual = false
 ns.UI.sellForm:Render()

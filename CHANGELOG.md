@@ -20,6 +20,7 @@
 
 ## 1.0.0
 
+- When auto-pricing a new stack, undercut an own listing by 1 copper if another seller is also at that exact price; untouched manual prices and uncontested own prices stay unchanged.
 - Start a subtle background incremental Auctionator scan when the Owned tab opens, with a low-key title progress badge, no overlay/lock/notification, and `:set ownedscan=on|off` (default on).
 - Show an Owned **MARKET** column from live price buckets after subtracting your own listings: competitive when another seller matches your price, undercut when another seller is cheaper, or best deals anywhere, with price and check age in row details.
 - Remove F6 category sheet overlay
