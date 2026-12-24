@@ -26,11 +26,11 @@ local function call(name, ...)
     if not fn then
         return false, "missing " .. name
     end
-    local values = { pcall(fn, ...) }
-    if not values[1] then
-        return false, tostring(values[2])
+    local ok, first, second, third = pcall(fn, ...)
+    if not ok then
+        return false, tostring(first)
     end
-    return true, values[2], values[3], values[4]
+    return true, first, second, third
 end
 
 local function scanLocked()
@@ -489,17 +489,18 @@ function Auction:GetItemMeta(itemID)
         return nil
     end
 
-    local values = { pcall(getInfo, itemID) }
-    if not values[1] or not values[2] then
+    local ok, name, link, quality, itemLevel, _minLevel, _itemType, _itemSubType, _maxStack, _equipLoc, icon =
+        pcall(getInfo, itemID)
+    if not ok or not name then
         return nil
     end
 
     local meta = {
-        name = values[2],
-        link = values[3],
-        quality = values[4] or 1,
-        itemLevel = values[5] or 0,
-        icon = values[11],
+        name = name,
+        link = link,
+        quality = quality or 1,
+        itemLevel = itemLevel or 0,
+        icon = icon,
     }
     self:PutCache("itemMeta", itemID, meta)
     if ns.ItemIndex then
@@ -1473,7 +1474,7 @@ function Auction:RequestMore()
     self:Touch()
 end
 
-function Auction:NormalizeBrowseResult(result)
+function Auction:NormalizeBrowseResult(result, exactWanted)
     local itemKey = result and result.itemKey
     if type(itemKey) ~= "table" then
         return nil, false
@@ -1490,14 +1491,13 @@ function Auction:NormalizeBrowseResult(result)
         end
     end
     local resolvedName = (info and info.itemName) or (meta and meta.name)
-    if self.exactSearch and trim(self.queryText or "") ~= "" then
-        local wanted = trim(self.queryText):lower()
+    if exactWanted then
         if not resolvedName then
             self:GetKeyInfo(itemKey, function()
                 self.browseNeedsInfoRebuild = true
             end)
             return nil, true
-        elseif trim(resolvedName):lower() ~= wanted then
+        elseif trim(resolvedName):lower() ~= exactWanted then
             return nil, false
         end
     end
@@ -1534,8 +1534,12 @@ function Auction:SetBrowseResults(results, append)
     end
     local newRows = {}
     local needsInfo = false
+    local exactWanted
+    if self.exactSearch and trim(self.queryText or "") ~= "" then
+        exactWanted = trim(self.queryText):lower()
+    end
     for index = startIndex, #results do
-        local row, unresolved = self:NormalizeBrowseResult(results[index])
+        local row, unresolved = self:NormalizeBrowseResult(results[index], exactWanted)
         if unresolved then
             needsInfo = true
         end
@@ -1669,8 +1673,24 @@ function Auction:FlushItemInfoRefresh()
             end
         end
     elseif self.mode == "detail" then
-        self:BuildRows()
-        self:Changed(false)
+        local relevant = false
+        local detailID = self.detail and tonumber(self.detail.itemID)
+        if detailID and pending[detailID] then
+            relevant = true
+        end
+        if not relevant then
+            for _, row in ipairs(self.rows or {}) do
+                local rowID = tonumber(row.itemID)
+                if rowID and pending[rowID] then
+                    relevant = true
+                    break
+                end
+            end
+        end
+        if relevant then
+            self:BuildRows()
+            self:Changed(false)
+        end
     end
 end
 
@@ -3214,7 +3234,10 @@ function Auction:OnEvent(event, ...)
             self:TryKeyInfo(key)
         end
         if self.active then
-            if self.mode == "detail" or (self.mode == "browse" and self.browseNeedsInfoRebuild) then
+            local detailRelevant = self.mode == "detail"
+                and self.detail ~= nil
+                and tonumber(self.detail.itemID) == tonumber(itemID)
+            if detailRelevant or (self.mode == "browse" and self.browseNeedsInfoRebuild) then
                 self:BuildRows()
                 self:Changed(false)
                 if

@@ -69,9 +69,10 @@ local function itemDetails(itemID, itemLink)
     if not (ns.Auction and type(ns.Auction.GetItemMeta) == "function" and type(itemID) == "number") then
         local getInfo = _G.C_Item and _G.C_Item.GetItemInfo or _G.GetItemInfo
         if type(getInfo) == "function" then
-            local values = { pcall(getInfo, itemLink or itemID) }
-            if values[1] and values[2] then
-                return values[2], values[4] or 1, values[3] or itemLink, values[11]
+            local ok, name, link, quality, _itemLevel, _minLevel, _itemType, _itemSubType, _maxStack, _equipLoc,
+                icon = pcall(getInfo, itemLink or itemID)
+            if ok and name then
+                return name, quality or 1, link or itemLink, icon
             end
         end
     end
@@ -154,6 +155,15 @@ local function playerGUID()
     end
     local ok, guid = pcall(fn, "player")
     return ok and guid or nil
+end
+
+local function playerName()
+    local fn = rawget(_G, "UnitName")
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, name = pcall(fn, "player")
+    return ok and name or nil
 end
 
 local function idKey(value)
@@ -1721,14 +1731,14 @@ end
 function Manage:BuildBidRows()
     local rows = {}
     local guid = playerGUID()
+    local currentPlayerName = playerName()
     for _, info in ipairs(self:GetAllBids()) do
         if type(info) == "table" and info.itemKey then
             local name, quality, link, icon = itemDetails(info.itemKey.itemID, info.itemLink)
             local qty = quantityForAuction(info.auctionID)
             local bidder = info.bidder
-            local playerName = UnitName and UnitName("player") or nil
             local winning = bidder ~= nil
-                and ((guid ~= nil and bidder == guid) or (playerName ~= nil and bidder == playerName))
+                and ((guid ~= nil and bidder == guid) or (currentPlayerName ~= nil and bidder == currentPlayerName))
             local status
             if winning then
                 status = "winning"

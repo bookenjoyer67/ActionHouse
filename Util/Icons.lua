@@ -16,11 +16,11 @@ local function instantIcon(itemID)
     if type(instant) ~= "function" or itemID == nil then
         return nil
     end
-    local values = { pcall(instant, itemID) }
-    if not values[1] then
+    local ok, _first, _second, _third, _fourth, icon = pcall(instant, itemID)
+    if not ok then
         return nil
     end
-    return usable(values[6])
+    return usable(icon)
 end
 
 function ns.ItemIcon(itemID, itemLink, provided)
