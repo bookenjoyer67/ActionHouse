@@ -10,6 +10,7 @@
 - Allow h/l to switch tabs inside Settings and Plugins panels
 - Redesign Settings with sidebar navigation, mouse/wheel controls, section jumps, setting search, and isolated numeric editing
 - Fix Cheap Upgrades tooltip ownership and Shift inspection so comparison tooltips do not stack or stick
+- Standardize WASD movement aliases across list panels and scroll Settings unless directly over a value box
 
 
 ## 1.0.6

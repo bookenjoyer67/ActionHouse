@@ -524,9 +524,9 @@ function ThemePicker:Key(token)
     end
     if token == "Esc" or token == "q" or token == "Backspace" then
         self:Hide()
-    elseif token == "j" or token == "Down" or token == "Tab" then
+    elseif token == "j" or token == "s" or token == "Down" or token == "Tab" then
         self:Select(self.selected + 1)
-    elseif token == "k" or token == "Up" or token == "S-Tab" then
+    elseif token == "k" or token == "w" or token == "Up" or token == "S-Tab" then
         self:Select(self.selected - 1)
     elseif token == "g" then
         self:Select(1)

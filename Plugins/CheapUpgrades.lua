@@ -989,7 +989,7 @@ function Page:Key(token, isRepeat)
         self:LoadRows()
         self:Render()
         self.context.setMessage(Upgrades:StatusLabel())
-    elseif token == "s" then
+    elseif token == ">" then
         local index = 1
         for position, key in ipairs(SORT_KEYS) do
             if key == self.sortField then
@@ -1002,7 +1002,7 @@ function Page:Key(token, isRepeat)
             index = 1
         end
         self:ToggleSort(SORT_KEYS[index])
-    elseif token == "S" then
+    elseif token == "<" then
         self:ToggleSort(self.sortField)
     end
     return true

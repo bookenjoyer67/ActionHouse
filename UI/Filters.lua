@@ -767,9 +767,9 @@ function Filters:Key(token, isRepeat)
     end
     if token == "Esc" or token == "q" or token == "Q" then
         self:Hide()
-    elseif token == "j" or token == "Down" then
+    elseif token == "j" or token == "s" or token == "Down" then
         self:Move(1)
-    elseif token == "k" or token == "Up" then
+    elseif token == "k" or token == "w" or token == "Up" then
         self:Move(-1)
     elseif token == "g" then
         self.pendingG = true
@@ -787,18 +787,21 @@ function Filters:Key(token, isRepeat)
         if not isRepeat then
             self:ToggleSelected()
         end
-    elseif token == "a" then
+    elseif token == "A" then
         if not isRepeat then
             self:Apply()
         end
-    elseif token == "c" then
+    elseif token == "C" then
         if not isRepeat then
             self:Clear()
         end
-    elseif token == "Tab" or token == "S-Tab" then
-        local delta = token == "Tab" and 1 or -1
+    elseif token == "Tab" or token == "d" or token == "l" then
         self:Hide(true)
-        ns.UI:NextTab(delta)
+        ns.UI:NextTab(1)
+        ns.UI:FocusKeys()
+    elseif token == "S-Tab" or token == "a" or token == "h" then
+        self:Hide(true)
+        ns.UI:NextTab(-1)
         ns.UI:FocusKeys()
     end
     return true
