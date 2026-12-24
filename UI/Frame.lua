@@ -16,6 +16,34 @@ local SCAN_BAR_WIDTH = 420
 local textColorCache = setmetatable({}, { __mode = "k" })
 local buttonStyleCache = setmetatable({}, { __mode = "k" })
 
+local DETAIL_FIELDS = {
+    "name",
+    "level",
+    "qty",
+    "kind",
+    "price",
+    "buyout",
+    "seller",
+    "status",
+    "marketDetail",
+    "view",
+    "bag",
+    "slot",
+    "available",
+    "cancelCost",
+    "bidder",
+    "minBid",
+    "specFullText",
+    "upgradeText",
+    "reqLevel",
+    "cost",
+    "sell",
+    "valueDetail",
+    "itemID",
+    "itemLink",
+    "itemKey",
+}
+
 local MODE_COLORS = {
     NORMAL = COLORS.text,
     VISUAL = COLORS.purple,
@@ -1742,6 +1770,35 @@ function UI:RefreshDetails()
         setColor(self.detail, COLORS.dim)
         return
     end
+    if row.view == "owned" and ns.Manage and ns.Manage.EnsureCancelInfo then
+        ns.Manage:EnsureCancelInfo(row)
+    end
+    local demo = self.state.demo and true or false
+    local historyRevision = ns.History and type(ns.History.Revision) == "function" and ns.History:Revision() or 0
+    local historyBucket = ns.History and type(ns.History.Now) == "function"
+            and math.floor(ns.History:Now() / 60)
+        or 0
+    local auctionatorRevision = ns.Auctionator and tonumber(ns.Auctionator.revision) or 0
+    local memo = self.detailMemo
+    local sameDetail = memo
+        and memo.row == row
+        and memo.demo == demo
+        and memo.historyRevision == historyRevision
+        and memo.historyBucket == historyBucket
+        and memo.auctionatorRevision == auctionatorRevision
+    if sameDetail then
+        local values = memo.values
+        for index, field in ipairs(DETAIL_FIELDS) do
+            if values[index] ~= row[field] then
+                sameDetail = false
+                break
+            end
+        end
+    end
+    if sameDetail then
+        setColor(self.detail, COLORS.text)
+        return
+    end
 
     local bits = {}
     bits[#bits + 1] = row.name or "?"
@@ -1775,9 +1832,6 @@ function UI:RefreshDetails()
             bits[#bits + 1] = "available " .. tostring(row.available)
         end
     elseif row.view == "owned" then
-        if ns.Manage and ns.Manage.EnsureCancelInfo then
-            ns.Manage:EnsureCancelInfo(row)
-        end
         if row.cancelCost then
             bits[#bits + 1] = "cancel fee " .. ns.Money.Format(row.cancelCost)
         end
@@ -1851,6 +1905,26 @@ function UI:RefreshDetails()
         self.detailText = detailText
         self.detail:SetText(detailText)
     end
+    local values = memo and memo.values or {}
+    for index, field in ipairs(DETAIL_FIELDS) do
+        values[index] = row[field]
+    end
+    if memo then
+        memo.row = row
+        memo.demo = demo
+        memo.historyRevision = historyRevision
+        memo.historyBucket = historyBucket
+        memo.auctionatorRevision = auctionatorRevision
+    else
+        self.detailMemo = {
+            row = row,
+            values = values,
+            demo = demo,
+            historyRevision = historyRevision,
+            historyBucket = historyBucket,
+            auctionatorRevision = auctionatorRevision,
+        }
+    end
     setColor(self.detail, COLORS.text)
 end
 
@@ -1899,53 +1973,92 @@ function UI:UpdateStatus()
         mode = "INSERT"
     end
     local modeColor = MODE_COLORS[mode] or COLORS.text
-    local left = string.format("-- %s --", mode)
-
-    if self.state.count ~= "" then
-        left = left .. "  count:" .. self.state.count
-    end
-    if self.state.pending ~= "" then
-        left = left .. "  pending:" .. self.state.pending
-    end
-    if self.state.paused then
-        left = left .. "  [combat paused]"
-    end
-
     local cursor = self.state.cursor
     local rowCount = self.state:GetRowCount()
     if mode == "FILTERS" and self.filtersPanel then
         cursor = self.filtersPanel.cursor
         rowCount = #(self.filtersPanel.items or {})
     end
-    left = left .. string.format("  %d/%d", cursor, rowCount)
+    local visualFrom, visualTo
     if self.state.visualAnchor then
-        local from, to = self.state:GetVisualRange()
-        left = left .. string.format("  sel:%d-%d", from, to)
+        visualFrom, visualTo = self.state:GetVisualRange()
     end
-    local leftColor = modeColor
     local scanProgress = ns.Manage
             and not self.state.demo
             and type(ns.Manage.GetMarketScanProgress) == "function"
             and ns.Manage:GetMarketScanProgress()
         or nil
-    if scanProgress then
-        local total = math.max(1, tonumber(scanProgress.total) or 0)
-        local completed = math.max(0, math.min(total, tonumber(scanProgress.completed) or 0))
-        local width = 12
-        local filled = math.floor(width * completed / total + 0.5)
-        local bar = string.rep("#", filled) .. string.rep("-", width - filled)
-        local state = "checking"
-        if scanProgress.complete then
-            state = "complete"
-        elseif scanProgress.paused then
-            state = "paused"
-        end
-        left = left .. string.format("  market scan %d/%d [%s] %s", completed, total, bar, state)
-        leftColor = scanProgress.paused and COLORS.gold or COLORS.text
+    local scanPaused = scanProgress and scanProgress.paused and true or false
+    local scanComplete = scanProgress and scanProgress.complete and true or false
+    local scanCompleted = scanProgress and tonumber(scanProgress.completed) or 0
+    local scanTotal = scanProgress and tonumber(scanProgress.total) or 0
+    local leftKey = self.statusLeftKey
+    if not leftKey then
+        leftKey = {}
+        self.statusLeftKey = leftKey
     end
-    if self.statusLeftText ~= left then
+    if
+        leftKey.mode ~= mode
+        or leftKey.count ~= self.state.count
+        or leftKey.pending ~= self.state.pending
+        or leftKey.paused ~= self.state.paused
+        or leftKey.cursor ~= cursor
+        or leftKey.rowCount ~= rowCount
+        or leftKey.visualFrom ~= visualFrom
+        or leftKey.visualTo ~= visualTo
+        or leftKey.scan ~= (scanProgress ~= nil)
+        or leftKey.scanCompleted ~= scanCompleted
+        or leftKey.scanTotal ~= scanTotal
+        or leftKey.scanPaused ~= scanPaused
+        or leftKey.scanComplete ~= scanComplete
+    then
+        local left = string.format("-- %s --", mode)
+        if self.state.count ~= "" then
+            left = left .. "  count:" .. self.state.count
+        end
+        if self.state.pending ~= "" then
+            left = left .. "  pending:" .. self.state.pending
+        end
+        if self.state.paused then
+            left = left .. "  [combat paused]"
+        end
+        left = left .. string.format("  %d/%d", cursor, rowCount)
+        if self.state.visualAnchor then
+            left = left .. string.format("  sel:%d-%d", visualFrom, visualTo)
+        end
+        if scanProgress then
+            local total = math.max(1, scanTotal)
+            local completed = math.max(0, math.min(total, scanCompleted))
+            local width = 12
+            local filled = math.floor(width * completed / total + 0.5)
+            local bar = string.rep("#", filled) .. string.rep("-", width - filled)
+            local state = "checking"
+            if scanComplete then
+                state = "complete"
+            elseif scanPaused then
+                state = "paused"
+            end
+            left = left .. string.format("  market scan %d/%d [%s] %s", completed, total, bar, state)
+        end
+        leftKey.mode = mode
+        leftKey.count = self.state.count
+        leftKey.pending = self.state.pending
+        leftKey.paused = self.state.paused
+        leftKey.cursor = cursor
+        leftKey.rowCount = rowCount
+        leftKey.visualFrom = visualFrom
+        leftKey.visualTo = visualTo
+        leftKey.scan = scanProgress ~= nil
+        leftKey.scanCompleted = scanCompleted
+        leftKey.scanTotal = scanTotal
+        leftKey.scanPaused = scanPaused
+        leftKey.scanComplete = scanComplete
         self.statusLeftText = left
         self.statusBar.left:SetText(left)
+    end
+    local leftColor = modeColor
+    if scanProgress then
+        leftColor = scanPaused and COLORS.gold or COLORS.text
     end
     setColor(self.statusBar.left, leftColor)
 
@@ -1969,7 +2082,7 @@ function UI:UpdateStatus()
     if
         not self.state.demo
         and (
-            (ns.Throttle and ns.Throttle:GetState().stuck)
+            (ns.Throttle and ns.Throttle:IsStuck())
             or (ns.Auction and ns.Auction.IsThrottleStuck and ns.Auction:IsThrottleStuck())
         )
     then
@@ -1980,11 +2093,23 @@ function UI:UpdateStatus()
         self.statusMoneyRaw = money
         self.statusMoneyText = ns.Money.FormatShort(money)
     end
-    local right = string.format("%s   %s", throttle, self.statusMoneyText or "")
-    if self.state.demo then
-        right = "demo   " .. right
+    local rightKey = self.statusRightKey
+    if not rightKey then
+        rightKey = {}
+        self.statusRightKey = rightKey
     end
-    if self.statusRightText ~= right then
+    if
+        rightKey.throttle ~= throttle
+        or rightKey.money ~= money
+        or rightKey.demo ~= self.state.demo
+    then
+        local right = string.format("%s   %s", throttle, self.statusMoneyText or "")
+        if self.state.demo then
+            right = "demo   " .. right
+        end
+        rightKey.throttle = throttle
+        rightKey.money = money
+        rightKey.demo = self.state.demo
         self.statusRightText = right
         self.statusBar.right:SetText(right)
     end
@@ -1992,36 +2117,68 @@ function UI:UpdateStatus()
 
     local badge = ""
     local badgeColor = COLORS.dim
-    if self.state.keytest then
-        badge = "KEY TEST"
-        badgeColor = COLORS.green
-    elseif self.state.demo then
-        badge = "DEMO"
-        badgeColor = COLORS.gold
-    end
     local scanRunning = ns.Scan and type(ns.Scan.IsRunning) == "function" and ns.Scan:IsRunning() or false
     local scanSnapshot = scanRunning and self.scanSnapshot or nil
     if scanRunning and not scanSnapshot then
         scanSnapshot = ns.Scan:GetSnapshot()
     end
-    if scanSnapshot and scanSnapshot.running and not self.state.demo then
-        local percent = scanSnapshot.hasProgress
-                and string.format(" %d%%", math.floor(scanSnapshot.progress * 100 + 0.5))
-            or ""
-        if scanSnapshot.subtle then
-            badge = "scan" .. percent
-            badgeColor = COLORS.dim
-        else
-            badge = "SCANNING" .. percent
-            if scanSnapshot.session == self.scanDismissedSession then
-                badge = badge .. " (UNLOCKED)"
-            end
+    local badgeKey = self.statusBadgeKey
+    if not badgeKey then
+        badgeKey = {}
+        self.statusBadgeKey = badgeKey
+    end
+    local snapshotRunning = scanSnapshot and scanSnapshot.running == true or false
+    local snapshotProgress = scanSnapshot and tonumber(scanSnapshot.progress) or 0
+    local snapshotHasProgress = scanSnapshot and scanSnapshot.hasProgress and true or false
+    local snapshotSubtle = scanSnapshot and scanSnapshot.subtle and true or false
+    local snapshotSession = scanSnapshot and scanSnapshot.session or 0
+    if
+        badgeKey.keytest ~= self.state.keytest
+        or badgeKey.demo ~= self.state.demo
+        or badgeKey.running ~= snapshotRunning
+        or badgeKey.progress ~= snapshotProgress
+        or badgeKey.hasProgress ~= snapshotHasProgress
+        or badgeKey.subtle ~= snapshotSubtle
+        or badgeKey.session ~= snapshotSession
+        or badgeKey.dismissed ~= self.scanDismissedSession
+    then
+        if self.state.keytest then
+            badge = "KEY TEST"
+            badgeColor = COLORS.green
+        elseif self.state.demo then
+            badge = "DEMO"
             badgeColor = COLORS.gold
         end
-    end
-    if self.statusBadgeText ~= badge then
+        if scanSnapshot and scanSnapshot.running and not self.state.demo then
+            local percent = scanSnapshot.hasProgress
+                    and string.format(" %d%%", math.floor(scanSnapshot.progress * 100 + 0.5))
+                or ""
+            if scanSnapshot.subtle then
+                badge = "scan" .. percent
+                badgeColor = COLORS.dim
+            else
+                badge = "SCANNING" .. percent
+                if scanSnapshot.session == self.scanDismissedSession then
+                    badge = badge .. " (UNLOCKED)"
+                end
+                badgeColor = COLORS.gold
+            end
+        end
+        badgeKey.keytest = self.state.keytest
+        badgeKey.demo = self.state.demo
+        badgeKey.running = snapshotRunning
+        badgeKey.progress = snapshotProgress
+        badgeKey.hasProgress = snapshotHasProgress
+        badgeKey.subtle = snapshotSubtle
+        badgeKey.session = snapshotSession
+        badgeKey.dismissed = self.scanDismissedSession
+        badgeKey.text = badge
+        badgeKey.color = badgeColor
         self.statusBadgeText = badge
         self.titleBar.badge:SetText(badge)
+    else
+        badge = badgeKey.text or ""
+        badgeColor = badgeKey.color or COLORS.dim
     end
     local badgeShown = badge ~= ""
     if self.statusBadgeShown ~= badgeShown then
@@ -2040,40 +2197,83 @@ function UI:UpdateStatus()
     end
 
     if self.searchBar then
-        local query
-        local stats
+        local statsKey = self.statusStatsKey
+        if not statsKey then
+            statsKey = {}
+            self.statusStatsKey = statsKey
+        end
+        local query, stats
+        local changed = false
         if live then
-            query = ns.Auction:GetQueryLabel()
-            stats = ns.Auction:GetResultLabel() .. "   sort: " .. ns.Auction:GetSortLabel()
+            local queryLabel = ns.Auction:GetQueryLabel()
+            local resultLabel = ns.Auction:GetResultLabel()
+            local sortLabel = ns.Auction:GetSortLabel()
             local filterSummary = ns.Auction.GetFilterSummary and ns.Auction:GetFilterSummary() or nil
-            if filterSummary then
-                stats = stats .. "   filters: " .. filterSummary
+            if
+                statsKey.live ~= true
+                or statsKey.queryLabel ~= queryLabel
+                or statsKey.resultLabel ~= resultLabel
+                or statsKey.sortLabel ~= sortLabel
+                or statsKey.filterSummary ~= filterSummary
+            then
+                query = queryLabel
+                stats = resultLabel .. "   sort: " .. sortLabel
+                if filterSummary then
+                    stats = stats .. "   filters: " .. filterSummary
+                end
+                statsKey.live = true
+                statsKey.queryLabel = queryLabel
+                statsKey.resultLabel = resultLabel
+                statsKey.sortLabel = sortLabel
+                statsKey.filterSummary = filterSummary
+                changed = true
             end
         else
-            query = "—"
-            if self.state.search ~= "" then
-                query = "/" .. self.state.search
-            elseif self.state.filter ~= "" then
-                query = ":filter " .. self.state.filter
+            local search = self.state.search or ""
+            local filter = self.state.filter or ""
+            local sortField = self.state.sort.field
+            local sortAsc = self.state.sort.asc and true or false
+            local visibleRows = self.state:GetRowCount()
+            if
+                statsKey.live ~= false
+                or statsKey.search ~= search
+                or statsKey.filter ~= filter
+                or statsKey.sortField ~= sortField
+                or statsKey.sortAsc ~= sortAsc
+                or statsKey.visibleRows ~= visibleRows
+                or statsKey.tab ~= tab
+            then
+                query = "—"
+                if search ~= "" then
+                    query = "/" .. search
+                elseif filter ~= "" then
+                    query = ":filter " .. filter
+                end
+                local label = tab == "sell" and "bags" or tab
+                stats = string.format(
+                    "%s: %d   sort: %s %s",
+                    label,
+                    visibleRows,
+                    sortField,
+                    sortAsc and "asc" or "desc"
+                )
+                statsKey.live = false
+                statsKey.search = search
+                statsKey.filter = filter
+                statsKey.sortField = sortField
+                statsKey.sortAsc = sortAsc
+                statsKey.visibleRows = visibleRows
+                statsKey.tab = tab
+                changed = true
             end
-            local label = tab == "sell" and "bags" or tab
-            stats = string.format(
-                "%s: %d   sort: %s %s",
-                label,
-                self.state:GetRowCount(),
-                self.state.sort.field,
-                self.state.sort.asc and "asc" or "desc"
-            )
         end
-        if self.statusQueryText ~= query then
+        if changed then
             self.statusQueryText = query
-            self.searchBar.query:SetText(query)
-        end
-        setColor(self.searchBar.query, COLORS.text)
-        if self.statusStatsText ~= stats then
             self.statusStatsText = stats
+            self.searchBar.query:SetText(query)
             self.searchBar.stats:SetText(stats)
         end
+        setColor(self.searchBar.query, COLORS.text)
     end
 end
 

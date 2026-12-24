@@ -927,13 +927,7 @@ function Manage:GetMarketScanProgress()
     if not scan or not scan.active then
         return nil
     end
-    return {
-        completed = scan.completed or 0,
-        total = scan.total or 0,
-        paused = scan.paused and true or false,
-        complete = scan.complete and true or false,
-        item = scan.item,
-    }
+    return scan
 end
 
 function Manage:ResetOwnedMarket()
