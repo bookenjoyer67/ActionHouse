@@ -99,7 +99,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 ### Price history
 
 - Viewing an item's live lots records a price sample (lowest, weighted/median market price, quantity, listing count); completed Auctionator scans also update tracked items.
-- Samples are coalesced, pruned by age and count (up to 500 items × 30 samples over 45 days), and stored per realm in `ActionHouseDB.priceHistory`. The suggestion index is capped at 5,000 entries and its session lookup caches are dropped when the auction house closes.
+- Samples are coalesced and stored in compact packed arrays (decoded only for display), pruned by age and count (up to 500 items × 30 samples over 45 days), and stored per realm in `ActionHouseDB.priceHistory`. The suggestion index is capped at 5,000 entries and its session lookup caches are dropped when the auction house closes.
 - The selected item's detail line shows a compact recent trend summary.
 - `:history` opens a panel for the selected item with a chart, current/previous change, low/high/average/median, trend direction, volatility, and recent samples.
 - `:history <itemID|name>` opens a tracked item; `:history clear [itemID|name]` removes recorded history.
