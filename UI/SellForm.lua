@@ -868,14 +868,6 @@ function SellForm:CancelOrClose()
     self:Hide()
 end
 
-function SellForm:GetProgressSnapshot()
-    return self.progressSnapshot or {}
-end
-
-function SellForm:GetProgressState()
-    return self.progressState or {}
-end
-
 function SellForm:UpdateProgress()
     local job = ns.Sell and ns.Sell.GetPostJob and ns.Sell:GetPostJob() or nil
     local posting = ns.Sell and ns.Sell.IsPosting and ns.Sell:IsPosting()

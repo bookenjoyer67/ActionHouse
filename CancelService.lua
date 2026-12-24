@@ -93,7 +93,6 @@ function CancelService.RecordPending(job, key, row)
     end
     job.index = (job.index or 1) + 1
     job.awaitingConfirm = false
-    job.promptAuctionID = nil
     job.state = "awaiting-server"
     return key
 end
@@ -103,7 +102,6 @@ function CancelService.BeginPrompt(job, auctionID)
         return nil
     end
     job.awaitingConfirm = true
-    job.promptAuctionID = auctionID
     job.promptToken = (job.promptToken or 0) + 1
     job.state = "awaiting-confirm"
     return job.promptToken
@@ -114,7 +112,6 @@ function CancelService.ClearPrompt(job)
         return
     end
     job.awaitingConfirm = false
-    job.promptAuctionID = nil
     job.promptToken = (job.promptToken or 0) + 1
     if job.state == "awaiting-confirm" then
         job.state = "active"
@@ -159,14 +156,7 @@ function CancelService.Clear(job, state)
     job.pending = {}
     job.pendingOrder = {}
     job.awaitingConfirm = false
-    job.promptAuctionID = nil
     job.state = state or "done"
     return job
 end
 
-function CancelService.IsComplete(job)
-    if not job then
-        return true
-    end
-    return (job.index or 1) > (job.total or 0) and CancelService.PendingCount(job) == 0 and not job.awaitingConfirm
-end

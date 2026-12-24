@@ -817,7 +817,7 @@ function UI:IsScanLocked()
         self.scanRevision = revision
         self.scanSnapshot = snapshot
     end
-    return snapshot.running and not snapshot.subtle and snapshot.session ~= self.scanDismissedSession
+    return snapshot.running and snapshot.session ~= self.scanDismissedSession
 end
 
 function UI:BlockScanAction()
@@ -951,7 +951,7 @@ function UI:SyncScanState()
         end
     end
     local running = snapshot and snapshot.running and not self.state.demo
-    local locked = running and not snapshot.subtle and snapshot.session ~= self.scanDismissedSession
+    local locked = running and snapshot.session ~= self.scanDismissedSession
     if locked then
         if self.scanLockSession ~= snapshot.session then
             self.scanLockSession = snapshot.session
@@ -2118,7 +2118,6 @@ function UI:UpdateStatus()
     local snapshotRunning = scanSnapshot and scanSnapshot.running == true or false
     local snapshotProgress = scanSnapshot and tonumber(scanSnapshot.progress) or 0
     local snapshotHasProgress = scanSnapshot and scanSnapshot.hasProgress and true or false
-    local snapshotSubtle = scanSnapshot and scanSnapshot.subtle and true or false
     local snapshotSession = scanSnapshot and scanSnapshot.session or 0
     if
         badgeKey.keytest ~= self.state.keytest
@@ -2126,7 +2125,6 @@ function UI:UpdateStatus()
         or badgeKey.running ~= snapshotRunning
         or badgeKey.progress ~= snapshotProgress
         or badgeKey.hasProgress ~= snapshotHasProgress
-        or badgeKey.subtle ~= snapshotSubtle
         or badgeKey.session ~= snapshotSession
         or badgeKey.dismissed ~= self.scanDismissedSession
     then
@@ -2141,23 +2139,17 @@ function UI:UpdateStatus()
             local percent = scanSnapshot.hasProgress
                     and string.format(" %d%%", math.floor(scanSnapshot.progress * 100 + 0.5))
                 or ""
-            if scanSnapshot.subtle then
-                badge = "scan" .. percent
-                badgeColor = COLORS.dim
-            else
-                badge = "SCANNING" .. percent
-                if scanSnapshot.session == self.scanDismissedSession then
-                    badge = badge .. " (UNLOCKED)"
-                end
-                badgeColor = COLORS.gold
+            badge = "SCANNING" .. percent
+            if scanSnapshot.session == self.scanDismissedSession then
+                badge = badge .. " (UNLOCKED)"
             end
+            badgeColor = COLORS.gold
         end
         badgeKey.keytest = self.state.keytest
         badgeKey.demo = self.state.demo
         badgeKey.running = snapshotRunning
         badgeKey.progress = snapshotProgress
         badgeKey.hasProgress = snapshotHasProgress
-        badgeKey.subtle = snapshotSubtle
         badgeKey.session = snapshotSession
         badgeKey.dismissed = self.scanDismissedSession
         badgeKey.text = badge
@@ -2958,7 +2950,7 @@ function UI:ShowReal(options)
         return
     end
     if ns.Tutorial then
-        ns.Tutorial:OnLeaveSandbox()
+        ns.Tutorial:OnExternalDemo()
     end
     if self.sellForm and self.sellForm:IsShown() then
         self.sellForm:Hide()
@@ -3144,10 +3136,6 @@ end
 function UI:OpenConfirm(text, onYes, onNo, returnMode, meta)
     self:Init()
     self.confirm:Open(text, onYes, onNo, returnMode, meta)
-end
-
-function UI:ResolveConfirm(accepted)
-    self.confirm:Resolve(accepted)
 end
 
 function UI:GetKeyFocusName()

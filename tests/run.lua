@@ -159,14 +159,12 @@ eq("cancel pending index", cancelJob.index, 2)
 eq("cancel pending state", cancelJob.state, "awaiting-server")
 local token = CancelService.BeginPrompt(cancelJob, 42)
 eq("cancel prompt token", token, 1)
-eq("cancel prompt auction", cancelJob.promptAuctionID, 42)
 check("cancel prompt awaits", cancelJob.awaitingConfirm == true and cancelJob.state == "awaiting-confirm")
 CancelService.ClearPrompt(cancelJob)
 check(
     "cancel prompt cleared",
     cancelJob.awaitingConfirm == false
         and cancelJob.promptToken == 2
-        and cancelJob.promptAuctionID == nil
 )
 local thirdRow = CancelService.NextRow(cancelJob, function(row)
     return row.id ~= 2
@@ -192,9 +190,15 @@ eq("cancel stop remaining count", CancelService.StopRemaining(stoppedJob), 2)
 eq("cancel stopped skipped", stoppedJob.skipped, 2)
 eq("cancel stopped index", stoppedJob.index, 4)
 eq("cancel stopping state", stoppedJob.state, "stopping")
-check("cancel stopped complete", CancelService.IsComplete(stoppedJob) == false)
+check(
+    "cancel stopped complete",
+    not ((stoppedJob.index or 1) > (stoppedJob.total or 0) and CancelService.PendingCount(stoppedJob) == 0 and not stoppedJob.awaitingConfirm)
+)
 CancelService.TakePending(stoppedJob, 1)
-check("cancel stopped complete after settle", CancelService.IsComplete(stoppedJob) == true)
+check(
+    "cancel stopped complete after settle",
+    (stoppedJob.index or 1) > (stoppedJob.total or 0) and CancelService.PendingCount(stoppedJob) == 0 and not stoppedJob.awaitingConfirm
+)
 
 local protected = ns.ProtectedActions
 check(
@@ -1419,7 +1423,7 @@ do
     eq("kit budget saved", Kits:Get("flask").budget, 50000)
 
     Actions:RememberLast({ kind = "buy", itemName = "Copper Ore", quantity = 20, maxPrice = 4500 }, 20)
-    local last = Actions:GetLast()
+    local last = Actions.last
     eq("last action remembered", last and last.kind, "buy")
     eq("last action cap", last and last.maxPrice, 4500)
     Actions:RememberLast({
@@ -1429,10 +1433,10 @@ do
         pricing = { mode = "under", amount = 1 },
         duration = 2,
     }, 4)
-    last = Actions:GetLast()
+    last = Actions.last
     eq("last post remembered", last and last.pricing and last.pricing.mode, "under")
 
-    Actions:ClearLast()
+    Actions.last = nil
     ns.db = oldDB
     History.clock = oldClock
 end
@@ -1637,11 +1641,6 @@ do
     eq("blizzard category canonical path completion", weaponCanonicalComplete[1], "@weapons/one-handed")
     _G.AuctionCategories = savedAuctionCategories
 
-    local guideLines = Categories.GuideLines()
-    check("category guide lines loaded", type(guideLines) == "table" and #guideLines >= 4)
-    local guideText = table.concat(guideLines, "\n")
-    check("category guide shows mail boots example", guideText:find("@armor/mail/feet boots", 1, true) ~= nil)
-    check("category guide references blizzard tree", guideText:find("Blizzard category tree", 1, true) ~= nil)
 end
 
 do

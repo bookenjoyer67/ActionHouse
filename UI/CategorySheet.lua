@@ -334,10 +334,6 @@ function CategorySheet:RenderSearchHint(hint)
     self.searchBorderBottom:SetColorTexture(COLORS.border[1], COLORS.border[2], COLORS.border[3], COLORS.border[4])
 end
 
-function CategorySheet:IsSearchHintShown()
-    return self.searchFrame and self.searchFrame:IsShown()
-end
-
 function CategorySheet:UpdateSearchHint(text)
     if not self.searchFrame then
         return false

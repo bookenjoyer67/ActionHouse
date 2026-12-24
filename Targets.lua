@@ -107,12 +107,11 @@ function Targets:Add(itemID, name, maxPrice)
         if self:Count() >= MAX_TARGETS_PER_REALM then
             return nil, "Target board is full. Remove a target first."
         end
-        target = { itemID = itemID, key = key, createdAt = self:Now() }
+        target = { itemID = itemID, key = key }
         items[key] = target
     end
     target.name = trim(name) ~= "" and trim(name) or target.name or ("Item " .. tostring(itemID))
     target.maxPrice = maxPrice
-    target.updatedAt = self:Now()
     return target
 end
 

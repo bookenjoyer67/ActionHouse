@@ -917,10 +917,6 @@ function Tutorial:OnExternalDemo()
     end
 end
 
-function Tutorial:OnLeaveSandbox()
-    return self:OnExternalDemo()
-end
-
 function Tutorial:SetPaused(paused)
     if not self.active then
         return
