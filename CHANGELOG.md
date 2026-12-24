@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6
+
+- Fix audit regressions and complete performance cleanup
+
+
 ## 1.0.5
 
 - Clean remaining compat guards and finish audit coverage
