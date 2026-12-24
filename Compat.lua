@@ -131,15 +131,31 @@ function Compat.ScanLocked()
     return ns.UI and type(ns.UI.IsScanLocked) == "function" and ns.UI:IsScanLocked() or false
 end
 
+local cachedGetTime
+local cachedWallTime
+local cachedIsShiftDown
+
 function Compat.Now()
-    local getTime = rawget(_G, "GetTime")
+    local getTime = cachedGetTime
+    if type(getTime) ~= "function" then
+        getTime = rawget(_G, "GetTime")
+        if type(getTime) == "function" then
+            cachedGetTime = getTime
+        end
+    end
     if type(getTime) == "function" then
         local ok, value = pcall(getTime)
         if ok and tonumber(value) then
             return tonumber(value)
         end
     end
-    local timeFn = rawget(_G, "time")
+    local timeFn = cachedWallTime
+    if type(timeFn) ~= "function" then
+        timeFn = rawget(_G, "time")
+        if type(timeFn) == "function" then
+            cachedWallTime = timeFn
+        end
+    end
     if type(timeFn) == "function" then
         local ok, value = pcall(timeFn)
         if ok and tonumber(value) then
@@ -169,7 +185,13 @@ function Compat.RealmName()
 end
 
 function Compat.IsShiftDown()
-    local isShift = rawget(_G, "IsShiftKeyDown")
+    local isShift = cachedIsShiftDown
+    if type(isShift) ~= "function" then
+        isShift = rawget(_G, "IsShiftKeyDown")
+        if type(isShift) == "function" then
+            cachedIsShiftDown = isShift
+        end
+    end
     if type(isShift) ~= "function" then
         return false
     end

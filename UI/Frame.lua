@@ -1917,21 +1917,8 @@ function UI:RefreshDetails()
 end
 
 local function throttleLabel()
-    if ns.Throttle then
-        ns.Throttle:RefreshReady()
-        return ns.Throttle:GetLabel()
-    end
-    if not ns.Compat then
-        return "thr: ?"
-    end
-    if ns.Auction and ns.Auction.IsThrottleStuck and ns.Auction:IsThrottleStuck() then
-        return "thr: STUCK"
-    end
-    local ready = ns.Compat:IsThrottled()
-    if ready == nil then
-        return "thr: ?"
-    end
-    return ready and "thr: OK" or "thr: WAIT"
+    ns.Throttle:RefreshReady()
+    return ns.Throttle:GetLabel()
 end
 
 function UI:UpdateStatus()
