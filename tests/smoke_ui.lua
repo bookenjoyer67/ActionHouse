@@ -949,6 +949,7 @@ local files = {
     "UI/Board.lua",
     "UI/Filters.lua",
     "UI/Settings.lua",
+    "UI/PluginManager.lua",
     "UI/Panel.lua",
     "UI/Tutorial.lua",
     "UI/Frame.lua",
@@ -10394,17 +10395,21 @@ local function RunSettingsAndPluginsTests()
             and not settingsPanel:IsShown()
             and ns.UI.pluginsPanel.activeId == nil
             and ns.UI.state.mode == "PLUGINS"
-            and ns.UI.pluginsPanel.footer:GetText() == "No plugin pages are installed.",
+            and ns.UI.pluginsPanel.footer:GetText() == "No enabled plugin pages are currently available.",
         tostring(ns.UI.pluginsPanel.activeId) .. " / " .. tostring(ns.UI.pluginsPanel.footer:GetText())
     )
     press("Esc")
 
-    local pluginStore = { enabled = true, mode = "a", level = 4 }
+    local pluginStore = { enabled = true, mode = "a", level = 4, getCalls = 0 }
+    local enabledCallbacks = {}
     local settingsOnly = _G.ActionHouseAPI.RegisterPlugin({
         id = "test.settings-only",
         name = "Settings Only",
         version = "1",
         apiVersion = _G.ActionHouseAPI.APIVersion,
+        onEnabledChanged = function(enabled)
+            enabledCallbacks[#enabledCallbacks + 1] = enabled
+        end,
         settings = {
             title = "Settings Only",
             items = {
@@ -10414,6 +10419,7 @@ local function RunSettingsAndPluginsTests()
                     description = "Test switch from a plugin.",
                     kind = "switch",
                     get = function()
+                        pluginStore.getCalls = pluginStore.getCalls + 1
                         return pluginStore.enabled
                     end,
                     set = function(value)
@@ -10485,6 +10491,59 @@ local function RunSettingsAndPluginsTests()
         "plugin settings appear as their own settings tab",
         settingsPanel:FindTab(pluginTabId) ~= nil and settingsPanel.activeId == "actionhouse",
         tostring(settingsPanel:FindTab(pluginTabId) and settingsPanel:FindTab(pluginTabId).name)
+    )
+    check(
+        "settings includes plugin management tab",
+        settingsPanel:FindTab("plugin-manager") ~= nil
+            and settingsPanel:FindTab("plugin-manager").name == "Plugins"
+    )
+    press("]")
+    local managerPage = settingsPanel:GetManagerPage()
+    local managerIndex
+    for index, entry in ipairs(managerPage.entries) do
+        if entry.id == "test.settings-only" then
+            managerIndex = index
+            break
+        end
+    end
+    check(
+        "plugin manager lists available plugins with enabled state",
+        settingsPanel.activeId == "plugin-manager"
+            and managerPage:IsShown()
+            and managerIndex ~= nil
+            and ns.Plugins:IsEnabled("test.settings-only")
+            and _G.ActionHouseAPI.IsPluginEnabled("test.settings-only") == true,
+        tostring(managerIndex)
+    )
+    managerPage.cursor = managerIndex
+    managerPage:Render()
+    press("Enter")
+    check(
+        "disabling plugin from manager removes settings tab and notifies plugin",
+        ns.db.disabledPlugins["test.settings-only"] == true
+            and settingsPanel:FindTab(pluginTabId) == nil
+            and settingsPanel:IsShown()
+            and settingsPanel.activeId == "plugin-manager"
+            and enabledCallbacks[1] == false
+            and _G.ActionHouseAPI.IsPluginEnabled("test.settings-only") == false,
+        tostring(settingsPanel.activeId) .. " / " .. tostring(enabledCallbacks[1])
+    )
+    local disabledGetCalls = pluginStore.getCalls
+    ns.UI:Refresh()
+    ns.UI.themePicker:ApplyTheme()
+    check(
+        "disabled plugin settings receive no getter callbacks",
+        pluginStore.getCalls == disabledGetCalls,
+        tostring(pluginStore.getCalls) .. " / " .. tostring(disabledGetCalls)
+    )
+    press("Enter")
+    check(
+        "re-enabling plugin restores settings tab and notifies plugin",
+        ns.db.disabledPlugins["test.settings-only"] == nil
+            and settingsPanel:FindTab(pluginTabId) ~= nil
+            and enabledCallbacks[2] == true
+            and settingsPanel.activeId == "plugin-manager",
+        tostring(settingsPanel.activeId) .. " / " .. tostring(enabledCallbacks[2])
     )
     press("]")
     local pluginPage = settingsPanel.settingsPages[pluginTabId]
@@ -10633,6 +10692,39 @@ local function RunSettingsAndPluginsTests()
             and ns.UI.messageText:find("plugin key failed", 1, true) ~= nil,
         tostring(ns.UI.messageText)
     )
+    local hiddenBeforeDisable = pageHidden
+    local keysBeforeDisable = pageKeys
+    ns.Commands:Run("plugins disable test.page-only")
+    check(
+        "disabling active plugin page hides it and removes its tab",
+        ns.db.disabledPlugins["test.page-only"] == true
+            and pluginsPanel:FindTab("test.page-only") == nil
+            and pluginsPanel.activeId == nil
+            and pageHidden == hiddenBeforeDisable + 1,
+        tostring(pluginsPanel.activeId) .. " / " .. tostring(pageHidden - hiddenBeforeDisable)
+    )
+    press("l")
+    press("x")
+    check(
+        "disabled plugin receives no key callbacks",
+        pageKeys == keysBeforeDisable and pluginsPanel:IsShown(),
+        tostring(pageKeys) .. " / " .. tostring(keysBeforeDisable)
+    )
+    ns.Commands:Run("plugins test.page-only")
+    check(
+        "direct page command reports disabled plugin",
+        pluginsPanel.messageText:find("is disabled", 1, true) ~= nil and pluginsPanel.activeId == nil,
+        tostring(pluginsPanel.messageText)
+    )
+    ns.Commands:Run("plugins enable test.page-only")
+    check(
+        "enabling plugin restores its page tab without reload",
+        ns.db.disabledPlugins["test.page-only"] == nil
+            and pluginsPanel:FindTab("test.page-only") ~= nil
+            and pluginsPanel.activeId == "test.page-only"
+            and pageShown == 2,
+        tostring(pluginsPanel.activeId) .. " / " .. tostring(pageShown)
+    )
 
     local combinedHandle = _G.ActionHouseAPI.RegisterPlugin({
         id = "test.combined",
@@ -10694,6 +10786,24 @@ local function RunSettingsAndPluginsTests()
     check("core settings remain after plugins unregister", settingsPanel.activeId == "actionhouse")
     press("Esc")
     ns.UI:OpenPlugins()
+    ns.Commands:Run("plugins disable actionhouse.cheap-upgrades")
+    check(
+        "bundled Cheap Upgrades plugin can be disabled",
+        ns.db.disabledPlugins["actionhouse.cheap-upgrades"] == true
+            and not ns.Plugins:IsEnabled("actionhouse.cheap-upgrades")
+    )
+    ns.Commands:Run("upgrades")
+    check(
+        "upgrades command reports disabled bundled plugin",
+        ns.UI.pluginsPanel.messageText:find("is disabled", 1, true) ~= nil,
+        tostring(ns.UI.pluginsPanel.messageText)
+    )
+    ns.Commands:Run("plugins enable actionhouse.cheap-upgrades")
+    check(
+        "bundled Cheap Upgrades plugin can be re-enabled",
+        ns.db.disabledPlugins["actionhouse.cheap-upgrades"] == nil
+            and ns.Plugins:IsEnabled("actionhouse.cheap-upgrades")
+    )
     ns.Commands:Run("plugins missing")
     check(
         "unknown plugin command reports error in plugins panel",

@@ -12,6 +12,7 @@ local DEFAULTS = {
     theme = "midnight",
     textScale = 100,
     customThemes = {},
+    disabledPlugins = {},
     buyQuantityAtPrice = true,
     themeGags = true,
     updateNotices = true,

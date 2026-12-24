@@ -4,6 +4,7 @@
 
 - Add separate Settings and Plugins panels with keyboard and mouse controls, kept outside the main tab cycle
 - Let plugins contribute their own settings tabs and move Cheap Upgrades into a bundled plugin page
+- Add persistent plugin enable/disable management in Settings and :plugins enable/disable
 
 
 ## 1.0.6

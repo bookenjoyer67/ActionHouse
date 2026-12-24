@@ -77,6 +77,7 @@ function Panel:New(parent, options)
     self.tabButtons = {}
     self.tabIds = {}
     self.settingsPages = {}
+    self.managerPage = nil
     self.pluginPages = {}
     self.pluginErrors = {}
     self.tabSignature = nil
@@ -107,8 +108,11 @@ function Panel:ApplyTheme()
             page:ApplyTheme()
         end
     end
+    if self.managerPage then
+        self.managerPage:ApplyTheme()
+    end
     for _, data in pairs(self.pluginPages) do
-        if data.page then
+        if data.page and data.shown and ns.Plugins:IsEnabled(data.entry) then
             callPage(data.page, "ApplyTheme")
         end
     end
@@ -138,8 +142,15 @@ function Panel:AvailableTabs()
             kind = "settings",
             provider = ns.Settings,
         }
+        if #ns.Plugins:ManageableList() > 0 then
+            tabs[#tabs + 1] = {
+                id = "plugin-manager",
+                name = "Plugins",
+                kind = "manager",
+            }
+        end
         for _, entry in ipairs(ns.Plugins:List()) do
-            if ns.Plugins:HasSettings(entry) then
+            if ns.Plugins:HasSettings(entry) and ns.Plugins:IsEnabled(entry) then
                 tabs[#tabs + 1] = {
                     id = "plugin-settings:" .. entry.id,
                     name = ns.Plugins:SettingsTitle(entry),
@@ -151,7 +162,7 @@ function Panel:AvailableTabs()
         end
     else
         for _, entry in ipairs(ns.Plugins:List()) do
-            if ns.Plugins:HasPage(entry) and ns.Plugins:IsAvailable(entry) then
+            if ns.Plugins:HasPage(entry) and ns.Plugins:IsEnabled(entry) and ns.Plugins:IsAvailable(entry) then
                 tabs[#tabs + 1] = {
                     id = entry.id,
                     name = entry.name,
@@ -282,6 +293,14 @@ function Panel:GetSettingsPage(tab)
     return page
 end
 
+function Panel:GetManagerPage()
+    if not self.managerPage then
+        self.managerPage = ns.UI.PluginManager:New(self, self.content)
+        self.managerPage.frame:SetAllPoints(self.content)
+    end
+    return self.managerPage
+end
+
 function Panel:GetPluginPage(entry)
     local data = self.pluginPages[entry.id]
     if data then
@@ -295,7 +314,7 @@ function Panel:GetPluginPage(entry)
     frame:EnableMouse(true)
     frame:EnableMouseWheel(true)
     frame:Hide()
-    data = { frame = frame, page = nil, entry = entry }
+    data = { frame = frame, page = nil, entry = entry, shown = false }
     self.pluginPages[entry.id] = data
     local ok, page = pcall(entry.create, self:MakeContext(frame, entry.id))
     if not ok or (type(page) ~= "table" and type(page) ~= "userdata") then
@@ -352,8 +371,11 @@ function Panel:HidePages()
             page:Hide()
         end
     end
+    if self.managerPage and self.managerPage:IsShown() then
+        self.managerPage:Hide()
+    end
     for _, data in pairs(self.pluginPages) do
-        if data.page then
+        if data.page and data.shown then
             local ok, err = callPage(data.page, "Hide")
             if not ok then
                 self.pluginErrors[data.entry.id] = tostring(err)
@@ -362,6 +384,7 @@ function Panel:HidePages()
         if data.frame then
             data.frame:Hide()
         end
+        data.shown = false
     end
 end
 
@@ -376,19 +399,36 @@ function Panel:ShowActive()
         local c = theme()
         self.messageText = ""
         self.messageIsError = false
+        local empty = self.emptyText
+        if self.kind == "plugins" then
+            local hasPage = false
+            for _, entry in ipairs(ns.Plugins:List()) do
+                if ns.Plugins:HasPage(entry) then
+                    hasPage = true
+                    break
+                end
+            end
+            if hasPage then
+                empty = "No enabled plugin pages are currently available."
+            end
+        end
         setColor(self.footer, c.dim)
-        self.footer:SetText(self.emptyText)
+        self.footer:SetText(empty)
         self:StyleTabs()
         return
     end
     if tab.kind == "settings" then
         local page = self:GetSettingsPage(tab)
         page:Show()
+    elseif tab.kind == "manager" then
+        self:GetManagerPage():Show()
     elseif tab.entry then
         local page = self:GetPluginPage(tab.entry)
         if page then
-            local frame = self.pluginPages[tab.entry.id].frame
-            frame:Show()
+            local data = self.pluginPages[tab.entry.id]
+            data.frame:Show()
+            data.shown = true
+            callPage(page, "ApplyTheme")
             local ok, err = callPage(page, "Show")
             if not ok then
                 self.pluginErrors[tab.entry.id] = tostring(err)
@@ -479,6 +519,9 @@ function Panel:Layout()
             page:Layout()
         end
     end
+    if self.managerPage and self.managerPage:IsShown() then
+        self.managerPage:Layout()
+    end
     local tab = self:FindTab(self.activeId)
     if tab and tab.kind == "plugin" then
         local data = self.pluginPages[tab.entry.id]
@@ -497,6 +540,8 @@ function Panel:Render()
     if tab.kind == "settings" then
         local page = self:GetSettingsPage(tab)
         page:Render()
+    elseif tab.kind == "manager" then
+        self:GetManagerPage():Render()
     elseif tab.kind == "plugin" then
         local data = self.pluginPages[tab.entry.id]
         if data and data.page then
@@ -551,6 +596,8 @@ function Panel:Key(token, isRepeat)
     local tab = self:FindTab(self.activeId)
     if tab and tab.kind == "settings" then
         return self:GetSettingsPage(tab):Key(token, isRepeat)
+    elseif tab and tab.kind == "manager" then
+        return self:GetManagerPage():Key(token, isRepeat)
     elseif tab and tab.kind == "plugin" then
         local data = self.pluginPages[tab.entry.id]
         if data and data.page then

@@ -182,6 +182,9 @@ local function validate(descriptor)
     if descriptor.available ~= nil and type(descriptor.available) ~= "function" then
         return nil, "plugin available must be a function"
     end
+    if descriptor.onEnabledChanged ~= nil and type(descriptor.onEnabledChanged) ~= "function" then
+        return nil, "plugin onEnabledChanged must be a function"
+    end
     local settings, settingsErr = normalizeSettings(descriptor, name)
     if settingsErr then
         return nil, settingsErr
@@ -196,6 +199,7 @@ local function validate(descriptor)
         description = trim(descriptor.description),
         create = descriptor.create,
         available = descriptor.available,
+        onEnabledChanged = descriptor.onEnabledChanged,
         settings = settings,
         descriptor = descriptor,
     }
@@ -273,6 +277,62 @@ function Plugins:NameForId(id)
     return entry and entry.name or nil
 end
 
+function Plugins:IsEnabled(entryOrId)
+    local entry = type(entryOrId) == "table" and entryOrId or byId[entryOrId]
+    if not entry or not entry.active then
+        return false
+    end
+    local disabled = ns.db and ns.db.disabledPlugins
+    return not (type(disabled) == "table" and disabled[entry.id] == true)
+end
+
+function Plugins:SetEnabled(id, enabled)
+    local entry = byId[id]
+    if not entry then
+        return false, "Unknown plugin: " .. tostring(id)
+    end
+    enabled = not not enabled
+    local currentlyEnabled = self:IsEnabled(entry)
+    if currentlyEnabled == enabled then
+        return true, entry.name .. (enabled and " is already enabled." or " is already disabled.")
+    end
+    if ns.db then
+        if type(ns.db.disabledPlugins) ~= "table" then
+            ns.db.disabledPlugins = {}
+        end
+        if enabled then
+            ns.db.disabledPlugins[entry.id] = nil
+        else
+            ns.db.disabledPlugins[entry.id] = true
+        end
+    end
+    if ns.UI and ns.UI.RefreshPluginPanels then
+        ns.UI:RefreshPluginPanels()
+    end
+    local callbackError
+    if type(entry.onEnabledChanged) == "function" then
+        local ok, err = pcall(entry.onEnabledChanged, enabled)
+        if not ok then
+            callbackError = tostring(err)
+        end
+    end
+    local message = entry.name .. (enabled and " enabled." or " disabled.")
+    if callbackError then
+        return true, message .. " Callback failed: " .. callbackError, true
+    end
+    return true, message
+end
+
+function Plugins:ManageableList()
+    local result = {}
+    for _, entry in ipairs(entries) do
+        if not self:IsEnabled(entry) or self:IsAvailable(entry) then
+            result[#result + 1] = entry
+        end
+    end
+    return result
+end
+
 function Plugins:HasPage(entry)
     return entry ~= nil and type(entry.create) == "function"
 end
@@ -317,11 +377,20 @@ function API.GetPlugins()
             name = entry.name,
             version = entry.version,
             description = entry.description,
+            enabled = Plugins:IsEnabled(entry),
             hasPage = Plugins:HasPage(entry),
             hasSettings = Plugins:HasSettings(entry),
         }
     end
     return result
+end
+
+function API.IsPluginEnabled(first, second)
+    local id = type(first) == "string" and first or second
+    if type(id) ~= "string" then
+        return false
+    end
+    return Plugins:IsEnabled(id)
 end
 
 function API.UnregisterPlugin(first, second)

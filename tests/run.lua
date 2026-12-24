@@ -2205,6 +2205,81 @@ do
     check("plugin rejects inverted numeric range", badRange == nil)
     settingsOnly.Unregister()
 
+    local lifecycleCallbacks = {}
+    local lifecycle = Plugins:Register({
+        id = "test.lifecycle",
+        name = "Lifecycle",
+        apiVersion = Plugins.API_VERSION,
+        create = factory,
+        onEnabledChanged = function(enabled)
+            lifecycleCallbacks[#lifecycleCallbacks + 1] = enabled
+        end,
+    })
+    local lifecycleEntry = Plugins:Get("test.lifecycle")
+    check("plugin enabled by default", lifecycle ~= nil and Plugins:IsEnabled(lifecycleEntry) == true)
+    check("public api reports enabled plugin", _G.ActionHouseAPI.IsPluginEnabled("test.lifecycle") == true)
+    local enableOk, enableMessage = Plugins:SetEnabled("test.lifecycle", false)
+    check(
+        "plugin disable persists and notifies",
+        enableOk
+            and enableMessage == "Lifecycle disabled."
+            and ns.db.disabledPlugins["test.lifecycle"] == true
+            and Plugins:IsEnabled("test.lifecycle") == false
+            and _G.ActionHouseAPI.IsPluginEnabled("test.lifecycle") == false
+            and lifecycleCallbacks[1] == false
+    )
+    local apiEntry
+    for _, item in ipairs(_G.ActionHouseAPI.GetPlugins()) do
+        if item.id == "test.lifecycle" then
+            apiEntry = item
+            break
+        end
+    end
+    check("public plugin listing includes enabled state", apiEntry ~= nil and apiEntry.enabled == false)
+    enableOk, enableMessage = Plugins:SetEnabled("test.lifecycle", false)
+    check(
+        "disabling an already disabled plugin is idempotent",
+        enableOk and enableMessage:find("already disabled", 1, true) ~= nil and #lifecycleCallbacks == 1
+    )
+    enableOk, enableMessage = Plugins:SetEnabled("test.lifecycle", true)
+    check(
+        "plugin re-enable clears disabled state and notifies",
+        enableOk
+            and enableMessage == "Lifecycle enabled."
+            and ns.db.disabledPlugins["test.lifecycle"] == nil
+            and Plugins:IsEnabled("test.lifecycle") == true
+            and lifecycleCallbacks[2] == true
+    )
+    local unknownOk = Plugins:SetEnabled("test.unknown", false)
+    check("disabling unknown plugin fails", unknownOk == false)
+    local badCallback = Plugins:Register({
+        id = "test.bad-callback",
+        name = "Bad Callback",
+        apiVersion = Plugins.API_VERSION,
+        create = factory,
+        onEnabledChanged = true,
+    })
+    check("plugin rejects invalid enabled callback", badCallback == nil)
+    local brokenCallback = Plugins:Register({
+        id = "test.broken-callback",
+        name = "Broken Callback",
+        apiVersion = Plugins.API_VERSION,
+        create = factory,
+        onEnabledChanged = function()
+            error("callback failed")
+        end,
+    })
+    local callbackOk, callbackMessage, callbackError = Plugins:SetEnabled("test.broken-callback", false)
+    check(
+        "enabled-change callback errors are contained",
+        callbackOk
+            and callbackError == true
+            and callbackMessage:find("callback failed", 1, true) ~= nil
+            and Plugins:IsEnabled("test.broken-callback") == false
+    )
+    brokenCallback.Unregister()
+    lifecycle.Unregister()
+
     ns.Fonts, ns.Theme, ns.db, ns.UI, ns.UpdateCheck = oldFonts, oldTheme, oldDB, oldUI, oldUpdateCheck
 end
 
