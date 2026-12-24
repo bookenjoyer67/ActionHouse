@@ -1924,6 +1924,7 @@ check(
     calls.browse and calls.browse.searchString
 )
 check("category class query label", ns.Auction:GetQueryLabel() == "@weapon /copper", ns.Auction:GetQueryLabel())
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 calls.browse = nil
 ns.UI:SetSearch("iron")
@@ -1935,6 +1936,7 @@ check(
         and calls.browse.itemClassFilters[1].classID == 2
 )
 check("category text-only query label", ns.Auction:GetQueryLabel() == "@weapon /iron", ns.Auction:GetQueryLabel())
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 calls.browse = nil
 ns.UI:SetSearch("@weapon/sword copper")
@@ -1949,6 +1951,7 @@ check(
 )
 check("category subclass query label", ns.Auction:GetQueryLabel() == "@weapon/sword /copper", ns.Auction:GetQueryLabel())
 check("category query text excludes qualifier", ns.Auction:GetQueryText() == "copper", ns.Auction:GetQueryText())
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 calls.browse = nil
 ns.Auction:Refresh()
@@ -1958,6 +1961,7 @@ check(
         and calls.browse.itemClassFilters ~= nil
         and calls.browse.itemClassFilters[1].subClassID == 7
 )
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 ns.UI:OpenSearch()
 check(
@@ -1979,6 +1983,7 @@ check(
     calls.browse and calls.browse.searchString
 )
 check("category armor query label", ns.Auction:GetQueryLabel() == "@armor/plate /copper", ns.Auction:GetQueryLabel())
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 CategoryTestSavedAuctionCategories = rawget(_G, "AuctionCategories")
 _G.AuctionCategories = {
@@ -2014,6 +2019,7 @@ check(
     ns.Auction:GetQueryLabel() == "@armor/mail/feet /copper",
     ns.Auction:GetQueryLabel()
 )
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 _G.AuctionCategories = CategoryTestSavedAuctionCategories
 
 calls.browse = nil
@@ -2028,6 +2034,7 @@ check(
     calls.browse and #calls.browse.itemClassFilters
 )
 check("category clear query label", ns.Auction:GetQueryLabel() == "/copper", ns.Auction:GetQueryLabel())
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 calls.browse = nil
 ns.UI:SetSearch('@weapon "Copper Ore"')
@@ -2046,6 +2053,7 @@ check(
     ns.Auction:GetQueryLabel() == '@weapon "Copper Ore"',
     ns.Auction:GetQueryLabel()
 )
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 ns.UI:SetSearch("@weapon/sword ore")
 calls.browse = nil
@@ -2069,6 +2077,7 @@ check(
     ns.UI:SearchHistoryMatches("@weapon/sw")[1] == "@weapon/sword",
     ns.UI:SearchHistoryMatches("@weapon/sw")[1]
 )
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 calls.browse = nil
 ns.UI:SetSearch("@clear")
 check("category cleanup leaves no filter", ns.Auction.category == nil and #calls.browse.itemClassFilters == 0)
@@ -2235,6 +2244,7 @@ check(
         and calls.browse.minLevel == 10
         and calls.browse.maxLevel == 20
 )
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 calls.browse = nil
 ns.UI:SetSearch('@weapon "Copper Ore"')
@@ -2248,6 +2258,7 @@ check(
         and calls.browse.itemClassFilters[1].classID == 2,
     calls.browse and calls.browse.filters and calls.browse.filters[1]
 )
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
 ns.UI:SetSearch("@clear copper")
 calls.browse = nil
@@ -2280,7 +2291,9 @@ check(
 
 calls.browse = nil
 ns.UI:SetSearch("@weapon")
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 ns.UI:SetSearch("@clear")
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 ns.UI:SetSearch("copper")
 ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 
@@ -4432,6 +4445,7 @@ check("shift setup live", ns.UI:IsShown() and not ns.UI.state.demo)
 check("shift setup buy", ns.UI.state.tab == "buy", ns.UI.state.tab)
 
 ns.UI:SetSearch("copper")
+ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 check("shift buy browse rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 ns.UI.state:SetCursor(2)

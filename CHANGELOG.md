@@ -20,6 +20,7 @@
 
 ## 1.0.0
 
+- Make rapid Buy searches single-flight and latest-wins: queue only the newest search, skip decoding superseded results, keep the current list visible, and report coalesced/discarded counts in `:mem`.
 - Show an immediate Auctionator estimate labelled `estimate - fetching live...` on first sell-form open, prevent Auctionator/Owned scans starting while a sell prefetch or form is active, and report last sell-price fetch latency in `:mem`.
 - Prefetch the selected Sell-tab bag item after a short debounce, cache live quotes briefly, and attach the sell form to an in-flight prefetch so pricing is ready before the form opens.
 - Sell auto-pricing shows `fetching live price...` from form open, sends directly without waiting on Owned market probes, and resumes immediately when an Auctionator scan finishes.
