@@ -913,7 +913,7 @@ function SimulatePopupCancel()
 end
 local files = {
     "Compat.lua",
-    "Auctionator.lua",
+    "Market.lua",
     "CancelService.lua",
     "ProtectedActions.lua",
     "Throttle.lua",
@@ -964,6 +964,18 @@ for _, path in ipairs(files) do
     local chunk, err = loadfile(path)
     assert(chunk, path .. ": " .. tostring(err))
     chunk("ActionHouse", ns)
+end
+
+do
+    local pluginNamespace = {}
+    local function loadAddonFile(path)
+        local chunk, err = loadfile(path)
+        assert(chunk, path .. ": " .. tostring(err))
+        chunk("ActionHouse_Auctionator", pluginNamespace)
+    end
+    loadAddonFile("ActionHouse_Auctionator/Auctionator.lua")
+    loadAddonFile("ActionHouse_Auctionator/Scan.lua")
+    loadAddonFile("ActionHouse_Auctionator/ActionHouse_Auctionator.lua")
 end
 
 ns.db = {
@@ -1162,20 +1174,20 @@ end
     check("list retries unresolved icons", firstHidden and retried, tostring(calls))
 end)()
 ;(function()
-    local savedPrice = ns.Auctionator.Price
-    local savedLabel = ns.Auctionator.Label
+    local savedPrice = ns.Market.Price
+    local savedLabel = ns.Market.Label
     local savedRows = ns.UI.state.rows
     local savedCursor = ns.UI.state.cursor
     local savedDemo = ns.UI.state.demo
     local calls = 0
-    ns.Auctionator.Price = function()
+    ns.Market.Price = function()
         calls = calls + 1
         if calls >= 2 then
             return { price = 123, age = 0, source = "Auctionator" }
         end
         return nil
     end
-    ns.Auctionator.Label = function()
+    ns.Market.Label = function()
         return "labelled"
     end
     local probeRow = {
@@ -1201,8 +1213,8 @@ end)()
     ns.UI.state.rows = { probeRow }
     ns.UI:RefreshDetails()
     local restoredDetail = ns.UI.detailText or ""
-    ns.Auctionator.Price = savedPrice
-    ns.Auctionator.Label = savedLabel
+    ns.Market.Price = savedPrice
+    ns.Market.Label = savedLabel
     ns.UI.state.rows = savedRows
     ns.UI.state.cursor = savedCursor
     ns.UI.state.demo = savedDemo
@@ -10001,12 +10013,12 @@ do
             end,
         },
     }
-    ns.Auctionator.listenerRegistered = false
-    ns.Auctionator:Invalidate()
-    ns.Auctionator:Init()
+    ns.Market:Provider().listenerRegistered = false
+    ns.Market:Invalidate()
+    ns.Market:Init()
     check("auctionator init uses caller id", mock.calls.listenerCaller == "ActionHouse", mock.calls.listenerCaller)
-    ns.db.auctionatorPrices = true
-    ns.db.auctionatorAutoScan = false
+    _G.ActionHouseAuctionatorDB.auctionatorPrices = true
+    _G.ActionHouseAuctionatorDB.auctionatorAutoScan = false
     ns.db.confirm = "always"
     ns.db.autoShow = true
     ns.Compat.ahOpen = true
@@ -10163,15 +10175,15 @@ do
 
     -- Settings and autoscan.
     ns.Commands:Run("set ator=off")
-    check("set ator off", ns.db.auctionatorPrices == false)
-    check("ator off disables fallback", ns.Auctionator:Price(2770) == nil)
+    check("set ator off", _G.ActionHouseAuctionatorDB.auctionatorPrices == false)
+    check("ator off disables fallback", ns.Market:Price(2770) == nil)
     ns.Commands:Run("set ator=on")
-    check("set ator on", ns.db.auctionatorPrices == true)
+    check("set ator on", _G.ActionHouseAuctionatorDB.auctionatorPrices == true)
     ns.Commands:Run("set autoscan=off")
-    check("set autoscan off", ns.db.auctionatorAutoScan == false)
+    check("set autoscan off", _G.ActionHouseAuctionatorDB.auctionatorAutoScan == false)
     check("autoscan off does not schedule", ns.Scan:ScheduleAutoStart() == false)
     ns.Commands:Run("set autoscan=on")
-    check("set autoscan on", ns.db.auctionatorAutoScan == true)
+    check("set autoscan on", _G.ActionHouseAuctionatorDB.auctionatorAutoScan == true)
     ns.Actions:OnUIHidden()
     ns.Scan:OnAuctionHouseShow()
     check("autoscan schedules when enabled", ns.Scan:ScheduleAutoStart() == true)
@@ -10184,10 +10196,10 @@ do
     end
     ns.Scan:Poll()
     check("autoscan cleanup clears running state", (ns.Scan:IsScanning()) == false)
-    check("completed scan records timestamp", (tonumber(ns.db.auctionatorLastScanAt) or 0) > 0)
+    check("completed scan records timestamp", (tonumber(_G.ActionHouseAuctionatorDB.auctionatorLastScanAt) or 0) > 0)
 
-    ns.db.auctionatorAutoScan = false
-    ns.db.auctionatorScanAfterAction = true
+    _G.ActionHouseAuctionatorDB.auctionatorAutoScan = false
+    _G.ActionHouseAuctionatorDB.auctionatorScanAfterAction = true
     mock.incrementalCalls = 0
     check("action autoscan schedules when enabled", ns.Scan:NotifyAuctionAction() == true)
     flushTimers(2.1)
@@ -10197,11 +10209,11 @@ do
         scanListener:ReceiveEvent("full_incremental_scan_complete")
     end
     ns.Scan:Poll()
-    ns.db.auctionatorScanAfterAction = false
+    _G.ActionHouseAuctionatorDB.auctionatorScanAfterAction = false
 
-    ns.db.auctionatorPeriodicScan = true
-    ns.db.auctionatorScanInterval = 5
-    ns.db.auctionatorLastScanAt = 0
+    _G.ActionHouseAuctionatorDB.auctionatorPeriodicScan = true
+    _G.ActionHouseAuctionatorDB.auctionatorScanInterval = 5
+    _G.ActionHouseAuctionatorDB.auctionatorLastScanAt = 0
     mock.incrementalCalls = 0
     check("periodic scan becomes due when stale", ns.Scan:CheckPeriodic() == true)
     flushTimers(1.1)
@@ -10211,19 +10223,45 @@ do
         scanListener:ReceiveEvent("full_incremental_scan_complete")
     end
     ns.Scan:Poll()
-    ns.db.auctionatorLastScanAt = time()
+    _G.ActionHouseAuctionatorDB.auctionatorLastScanAt = time()
     check("recent scan suppresses periodic reschedule", ns.Scan:CheckPeriodic() == false)
-    ns.db.auctionatorPeriodicScan = false
-    ns.db.auctionatorScanInterval = 60
+    _G.ActionHouseAuctionatorDB.auctionatorPeriodicScan = false
+    _G.ActionHouseAuctionatorDB.auctionatorScanInterval = 60
 
-    ns.db.auctionatorAutoScan = false
+    ns.UI.settingsPanel:RefreshTabs()
+    check(
+        "auctionator plugin contributes settings tab",
+        ns.UI.settingsPanel:FindTab("plugin-settings:actionhouse.auctionator") ~= nil
+    )
+    ns.Commands:Run("plugins disable actionhouse.auctionator")
+    ns.UI.settingsPanel:RefreshTabs()
+    check(
+        "disabling auctionator plugin hides settings tab and disables provider",
+        ns.UI.settingsPanel:FindTab("plugin-settings:actionhouse.auctionator") == nil
+            and ns.Market:Available() == false
+    )
+    ns.Commands:Run("auctionator status")
+    check(
+        "auctionator command reports disabled plugin addon",
+        tostring(ns.UI.messageText):find("plugin addon is not enabled", 1, true) ~= nil,
+        ns.UI.messageText
+    )
+    check(
+        "scan status reports disabled auctionator plugin addon",
+        ns.Scan:Status():find("not enabled", 1, true) ~= nil,
+        ns.Scan:Status()
+    )
+    ns.Commands:Run("plugins enable actionhouse.auctionator")
+    check("re-enabling auctionator plugin restores provider", ns.Market:Available() == true)
+
+    _G.ActionHouseAuctionatorDB.auctionatorAutoScan = false
     ns.db.auctionatorOwnedScan = true
     ns.History.clock = nil
     ns.Kits:Delete("AuctionatorImport")
     ns.Targets:ClearAll()
     _G.Auctionator = nil
-    ns.Auctionator.listenerRegistered = false
-    ns.Auctionator:Invalidate()
+    ns.Market:Provider().listenerRegistered = false
+    ns.Market:Invalidate()
     ns.UI:Hide()
 end
 

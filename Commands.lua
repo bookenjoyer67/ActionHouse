@@ -609,9 +609,9 @@ local COMMANDS = {
     {
         name = "set",
         usage = "set <key>=<value>",
-        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, update, theme, text, lens, postrules, ator, autoscan, actionscan, periodicscan, scaninterval, ownedscan.",
+        desc = "Change ActionHouse or enabled plugin settings.",
         complete = function()
-            return {
+            local values = {
                 "auto=",
                 "confirm=",
                 "scrolloff=",
@@ -622,13 +622,14 @@ local COMMANDS = {
                 "text=",
                 "lens=",
                 "postrules=",
-                "ator=",
-                "autoscan=",
-                "actionscan=",
-                "periodicscan=",
-                "scaninterval=",
                 "ownedscan=",
             }
+            if ns.Plugins and type(ns.Plugins.SettingCompletions) == "function" then
+                for _, item in ipairs(ns.Plugins:SettingCompletions()) do
+                    values[#values + 1] = item
+                end
+            end
+            return values
         end,
         run = function(rest)
             local key, value = rest:match("^([%w_]+)%s*=%s*(.*)$")
@@ -639,6 +640,18 @@ local COMMANDS = {
             key = key:lower()
             value = value:lower():gsub("%s+$", "")
             local ok, message = ns.Settings:SetByKey(key, value)
+            if
+                not ok
+                and type(message) == "string"
+                and message:find("Unknown setting:", 1, true) == 1
+                and ns.Plugins
+                and type(ns.Plugins.FindSetting) == "function"
+            then
+                local _, provider = ns.Plugins:FindSetting(key)
+                if provider then
+                    ok, message = provider:SetByKey(key, value)
+                end
+            end
             ns.UI:SetMessage(message or "", not ok)
             if ok and ns.UI.RefreshPluginPanels then
                 ns.UI:RefreshPluginPanels()
@@ -788,8 +801,8 @@ local COMMANDS = {
         desc = "Open Auctionator, share shopping lists, or import Auctionator price data.",
         complete = function()
             local values = { "status", "lists", "import", "export", "history", "sync", "search", "exact" }
-            if ns.Auctionator and type(ns.Auctionator.ListNames) == "function" then
-                local ok, names = pcall(ns.Auctionator.ListNames, ns.Auctionator)
+            if ns.Market and type(ns.Market.ListNames) == "function" then
+                local ok, names = pcall(ns.Market.ListNames, ns.Market)
                 if ok and type(names) == "table" then
                     for _, name in ipairs(names) do
                         values[#values + 1] = "import " .. name
@@ -808,9 +821,13 @@ local COMMANDS = {
             local sub, tail = text:match("^(%S+)%s*(.*)$")
             sub = (sub or ""):lower()
             tail = ns.Compat.Trim(tail)
-            local Auctionator = ns.Auctionator
+            local Auctionator = ns.Market
             if not Auctionator or not Auctionator:Available() then
-                ns.UI:SetMessage("Auctionator is not installed or not loaded.", true)
+                local message = "Auctionator is not installed or not loaded."
+                if not Auctionator or not Auctionator:Provider() then
+                    message = "ActionHouse: Auctionator plugin addon is not enabled."
+                end
+                ns.UI:SetMessage(message, true)
                 return
             end
             if sub == "" then
@@ -1057,7 +1074,7 @@ local COMMANDS = {
     {
         name = "scan",
         usage = "scan [incremental|replicate|status]",
-        desc = "Start an Auctionator auction house scan.",
+        desc = "Start an Auctionator auction house scan when the Auctionator plugin addon is enabled.",
         complete = function()
             return { "incremental", "replicate", "status" }
         end,

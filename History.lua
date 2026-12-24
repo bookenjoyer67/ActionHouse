@@ -818,8 +818,8 @@ function History:FormatAge(t, now)
 end
 
 function History:PriceFromAuctionator(itemID, itemKey)
-    local Auctionator = ns.Auctionator
-    if not Auctionator or type(Auctionator.Price) ~= "function" then
+    local Auctionator = ns.Market
+    if not Auctionator or not Auctionator:Available() or type(Auctionator.Price) ~= "function" then
         return nil
     end
     local info = Auctionator:Price(itemID, { itemKey = itemKey })
@@ -831,8 +831,8 @@ function History:PriceFromAuctionator(itemID, itemKey)
 end
 
 function History:ImportAuctionatorHistory(itemID, itemKey, name, opts)
-    local Auctionator = ns.Auctionator
-    if not Auctionator or type(Auctionator.History) ~= "function" then
+    local Auctionator = ns.Market
+    if not Auctionator or not Auctionator:Available() or type(Auctionator.History) ~= "function" then
         return 0, 0
     end
     opts = opts or {}
@@ -912,7 +912,7 @@ end
 
 function History:SyncAuctionator(scope)
     scope = tostring(scope or "tracked"):lower()
-    local Auctionator = ns.Auctionator
+    local Auctionator = ns.Market
     local result = { checked = 0, updated = 0, samples = 0, scope = scope }
     if not Auctionator or not Auctionator:Available() then
         return result

@@ -678,8 +678,8 @@ end
 function Actions:GetAuctionatorImportCap(job, entry, detail)
     local cap = tonumber(entry and entry.maxPrice)
     if not cap or cap < 1 then
-        local Auctionator = ns.Auctionator
-        if not Auctionator or type(Auctionator.Price) ~= "function" then
+        local Auctionator = ns.Market
+        if not Auctionator or not Auctionator:Available() or type(Auctionator.Price) ~= "function" then
             return nil
         end
         local cacheKey = detail.__atorPriceKey

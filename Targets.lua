@@ -247,11 +247,8 @@ function Targets:AuctionatorEstimate(target)
     if not target or not target.itemID then
         return nil
     end
-    if ns.db and ns.db.auctionatorPrices == false then
-        return nil
-    end
-    local Auctionator = ns.Auctionator
-    if not Auctionator or type(Auctionator.Price) ~= "function" then
+    local Auctionator = ns.Market
+    if not Auctionator or not Auctionator:Available() or type(Auctionator.Price) ~= "function" then
         return nil
     end
     local cacheKey = target.__atorPriceKey

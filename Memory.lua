@@ -115,9 +115,7 @@ function Memory:Snapshot()
         end
     end
     local sellRows = ns.Sell and type(ns.Sell.rows) == "table" and #ns.Sell.rows or 0
-    local atorCache = ns.Auctionator and type(ns.Auctionator.priceCache) == "table"
-            and ns.Auctionator.cacheCount
-        or 0
+    local atorCache = ns.Market and type(ns.Market.CacheCount) == "function" and ns.Market:CacheCount() or 0
     local valueCache = 0
     if ns.Value and type(ns.Value.CacheCounts) == "function" then
         valueCache = ns.Value:CacheCounts()

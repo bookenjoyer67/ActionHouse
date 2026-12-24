@@ -143,6 +143,18 @@ local function normalizeSettings(descriptor, name)
             end
             definition.unavailable = item.unavailable
         end
+        if item.aliases ~= nil then
+            if type(item.aliases) ~= "table" then
+                return nil, "plugin setting " .. id .. " aliases must be a table"
+            end
+            for _, alias in ipairs(item.aliases) do
+                alias = trim(alias)
+                if alias == "" or not alias:match("^[%w_%-%.]+$") then
+                    return nil, "plugin setting " .. id .. " has an invalid alias"
+                end
+                definition.aliases[#definition.aliases + 1] = alias
+            end
+        end
         definitions[#definitions + 1] = definition
     end
     return {
@@ -355,6 +367,48 @@ function Plugins:SettingsTitle(entry)
     return entry.settings.title
 end
 
+function Plugins:FindSetting(key)
+    key = tostring(key or ""):lower()
+    for _, entry in ipairs(entries) do
+        if self:IsEnabled(entry) then
+            local provider = self:SettingsFor(entry)
+            if provider and type(provider.DefinitionForKey) == "function" then
+                local definition = provider:DefinitionForKey(key)
+                if definition then
+                    return entry, provider, definition
+                end
+            end
+        end
+    end
+    return nil
+end
+
+function Plugins:SettingCompletions()
+    local result = {}
+    local seen = {}
+    local function add(key)
+        key = tostring(key or ""):lower()
+        if key ~= "" and not seen[key] then
+            seen[key] = true
+            result[#result + 1] = key .. "="
+        end
+    end
+    for _, entry in ipairs(entries) do
+        if self:IsEnabled(entry) then
+            local provider = self:SettingsFor(entry)
+            if provider then
+                for _, definition in ipairs(provider:Definitions()) do
+                    add(definition.key or definition.id)
+                    for _, alias in ipairs(definition.aliases or {}) do
+                        add(alias)
+                    end
+                end
+            end
+        end
+    end
+    return result
+end
+
 local API = {}
 API.APIVersion = Plugins.API_VERSION
 
@@ -399,6 +453,134 @@ function API.UnregisterPlugin(first, second)
         return false
     end
     return Plugins:Unregister(id)
+end
+
+local function providerArgs(first, second)
+    if type(first) == "table" and type(first.pluginId) == "string" then
+        return first.pluginId, first.provider
+    end
+    return first, second
+end
+
+function API.RegisterMarketData(first, second)
+    local id, provider = providerArgs(first, second)
+    if type(id) ~= "string" or type(provider) ~= "table" then
+        return false
+    end
+    if ns.Market and type(ns.Market.RegisterProvider) == "function" then
+        return ns.Market:RegisterProvider(id, provider)
+    end
+    return false
+end
+
+function API.RegisterScanProvider(first, second)
+    local id, provider = providerArgs(first, second)
+    if type(id) ~= "string" or type(provider) ~= "table" then
+        return false
+    end
+    if ns.Scan and type(ns.Scan.RegisterProvider) == "function" then
+        return ns.Scan:RegisterProvider(id, provider)
+    end
+    return false
+end
+
+function API.Notify(text, isError)
+    if type(ns.Notify) == "function" then
+        return ns:Notify(text, isError)
+    end
+end
+
+function API.Now()
+    if ns.Compat and type(ns.Compat.Now) == "function" then
+        return ns.Compat.Now()
+    end
+    return 0
+end
+
+function API.IsAuctionHouseOpen()
+    return ns.Compat and type(ns.Compat.IsAuctionHouseOpen) == "function" and ns.Compat:IsAuctionHouseOpen() or false
+end
+
+function API.IsScanBusy()
+    local UI = ns.UI
+    if UI and UI.state and UI.state.demo then
+        return true, "demo"
+    end
+    if UI and type(UI.IsPromptOpen) == "function" and UI:IsPromptOpen() then
+        return true, "prompt"
+    end
+    if UI and UI.confirm and UI.confirm:IsShown() then
+        return true, "confirm"
+    end
+    if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
+        return true, "actions"
+    end
+    if ns.Sell and (ns.Sell.form or ns.Sell.prefetch or ns.Sell.posting) then
+        return true, "sell"
+    end
+    if
+        ns.Auction
+        and (
+            (ns.Auction.IsItemBuyoutActive and ns.Auction:IsItemBuyoutActive())
+            or (ns.Auction.IsCommodityPurchaseActive and ns.Auction:IsCommodityPurchaseActive())
+        )
+    then
+        return true, "auction"
+    end
+    if ns.Manage and ns.Manage.IsCancelJobActive and ns.Manage:IsCancelJobActive() then
+        return true, "cancel"
+    end
+    return false, nil
+end
+
+function API.RecordScanHistory()
+    if ns.History and type(ns.History.RecordScan) == "function" then
+        local ok, count = pcall(ns.History.RecordScan, ns.History)
+        if ok then
+            return count or 0
+        end
+    end
+    return 0
+end
+
+function API.IsMarketQueryPending()
+    return ns.Manage and type(ns.Manage.IsMarketQueryPending) == "function" and ns.Manage:IsMarketQueryPending() or false
+end
+
+function API.ScheduleMarketCheck(delay)
+    if ns.Manage and type(ns.Manage.ScheduleMarketCheck) == "function" then
+        pcall(ns.Manage.ScheduleMarketCheck, ns.Manage, delay)
+    end
+end
+
+function API.ResumeSellPriceAfterMarket()
+    if ns.Sell and type(ns.Sell.ResumePriceAfterMarket) == "function" then
+        pcall(ns.Sell.ResumePriceAfterMarket, ns.Sell)
+    end
+end
+
+function API.NotifyExternalDataChanged()
+    if ns.Market and type(ns.Market.OnDatabaseUpdate) == "function" then
+        ns.Market:OnDatabaseUpdate()
+    end
+end
+
+function API.InvalidateMarket(refresh)
+    if ns.Market and type(ns.Market.Invalidate) == "function" then
+        ns.Market:Invalidate(refresh == true)
+    end
+end
+
+function API.RefreshUI()
+    if ns.UI and type(ns.UI.Refresh) == "function" then
+        pcall(ns.UI.Refresh, ns.UI)
+    end
+end
+
+function API.CheckPeriodicScan()
+    if ns.Scan and type(ns.Scan.CheckPeriodic) == "function" then
+        ns.Scan:CheckPeriodic()
+    end
 end
 
 _G.ActionHouseAPI = API

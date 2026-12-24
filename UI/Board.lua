@@ -196,7 +196,7 @@ function Board:BuildItems()
                     seen = string.format(
                         "Auctionator %s%s",
                         shortMoney(estimate.price),
-                        age and (" · " .. (ns.Auctionator and ns.Auctionator:FormatAge(age) or age .. "d ago")) or ""
+                        age and (" · " .. (ns.Market and ns.Market:FormatAge(age) or age .. "d ago")) or ""
                     )
                 end
             end
@@ -259,7 +259,7 @@ function Board:BuildItems()
                 seen = string.format(
                     "Auctionator %s%s",
                     shortMoney(entry.auctionator.price),
-                    age and (" · " .. (ns.Auctionator and ns.Auctionator:FormatAge(age) or age .. "d ago")) or ""
+                    age and (" · " .. (ns.Market and ns.Market:FormatAge(age) or age .. "d ago")) or ""
                 )
             end
             local text = string.format(

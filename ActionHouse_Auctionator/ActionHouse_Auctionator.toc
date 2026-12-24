@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: ActionHouse: Auctionator
+## Notes: Auctionator fallback prices, scanning, history, and shopping lists for ActionHouse.
+## Author: Argus
+## Version: 1.0.7
+## X-License-Identifier: MIT
+## Dependencies: ActionHouse, Auctionator
+## SavedVariables: ActionHouseAuctionatorDB
+## Category: Auction House
+## X-Category: Auctions
+## AllowLoadGameType: camelot
+## X-Compatible-With: forever
+
+Auctionator.lua
+Scan.lua
+ActionHouse_Auctionator.lua

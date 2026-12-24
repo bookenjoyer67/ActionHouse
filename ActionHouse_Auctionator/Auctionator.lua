@@ -20,17 +20,36 @@ local function getAPI()
     return nil
 end
 
+local function api()
+    return rawget(ns, "api")
+end
+
 local function now()
-    if ns.History and type(ns.History.Now) == "function" then
-        local ok, value = pcall(ns.History.Now, ns.History)
+    local current = api()
+    if current and type(current.Now) == "function" then
+        local ok, value = pcall(current.Now)
         if ok and tonumber(value) then
             return tonumber(value)
         end
     end
-    return ns.Compat.Now()
+    return (GetTime and GetTime() or time and time() or 0) * (GetTime and 1 or 1000)
 end
 
-local trim = ns.Compat.Trim
+local function trim(text)
+    local value = tostring(text or "")
+    local first = value:byte(1)
+    if not first then
+        return value
+    end
+    local last = value:byte(-1)
+    local function space(byte)
+        return byte == 32 or (byte and byte >= 9 and byte <= 13)
+    end
+    if not space(first) and not space(last) then
+        return value
+    end
+    return (value:gsub("^%s+", ""):gsub("%s+$", ""))
+end
 
 local function positiveNumber(value)
     local number = tonumber(value)
@@ -132,7 +151,9 @@ function Auctionator:EnsureListener()
         return false
     end
     local ok = pcall(api.RegisterForDBUpdate, CALLER_ID, function()
-        self:OnDatabaseUpdate()
+        if type(ns.onDatabaseUpdate) == "function" then
+            pcall(ns.onDatabaseUpdate)
+        end
     end)
     if ok then
         self.listenerRegistered = true
@@ -141,96 +162,15 @@ function Auctionator:EnsureListener()
     return false
 end
 
-function Auctionator:Invalidate(refresh)
-    self.revision = (tonumber(self.revision) or 0) + 1
+function Auctionator:ResetCache()
     self.priceCache = {}
     self.cacheCount = 0
     self.priceKeyCache = {}
     self.priceKeyCount = 0
-    if ns.Value and type(ns.Value.ClearCache) == "function" then
-        pcall(ns.Value.ClearCache, ns.Value)
-    end
-    if refresh then
-        self:RefreshUI()
-    end
 end
 
-function Auctionator:ScheduleItemIndexRefresh()
-    if self.itemIndexRefreshPending then
-        return
-    end
-    self.itemIndexRefreshPending = true
-    local function run()
-        self.itemIndexRefreshPending = false
-        if ns.ItemIndex and type(ns.ItemIndex.RefreshFromAuctionator) == "function" then
-            ns.ItemIndex:RefreshFromAuctionator()
-        end
-    end
-    local timer = rawget(_G, "C_Timer")
-    if type(timer) == "table" and type(timer.After) == "function" then
-        local ok = pcall(timer.After, 0.5, run)
-        if ok then
-            return
-        end
-    end
-    run()
-end
-
-function Auctionator:OnDatabaseUpdate()
-    self:Invalidate(false)
-    if ns.Manage and type(ns.Manage.InvalidateMarketResults) == "function" then
-        pcall(ns.Manage.InvalidateMarketResults, ns.Manage)
-    end
-    self:ScheduleItemIndexRefresh()
-    if self.refreshPending then
-        return
-    end
-    self.refreshPending = true
-    local function run()
-        self.refreshPending = false
-        self:RefreshUI()
-    end
-    local timer = rawget(_G, "C_Timer")
-    if type(timer) == "table" and type(timer.After) == "function" then
-        local ok = pcall(timer.After, 0, run)
-        if ok then
-            return
-        end
-    end
-    run()
-end
-
-function Auctionator:RefreshUI()
-    local UI = ns.UI
-    if not UI or not UI.state or type(UI.IsShown) ~= "function" or not UI:IsShown() then
-        return
-    end
-    if UI.state.mode == "SELLFORM" and ns.Sell and type(ns.Sell.OnAuctionatorUpdate) == "function" then
-        pcall(ns.Sell.OnAuctionatorUpdate, ns.Sell)
-    end
-    if UI.board and UI.board:IsShown() and UI.board.Render then
-        pcall(UI.board.Render, UI.board)
-    end
-    if UI.state.tab == "buy" and UI.state.mode ~= "SELLFORM" and type(UI.IsLive) == "function" and UI:IsLive() then
-        if type(UI.LoadRows) == "function" then
-            pcall(UI.LoadRows, UI, false)
-        end
-        if type(UI.Refresh) == "function" then
-            pcall(UI.Refresh, UI)
-        end
-    elseif type(UI.RefreshDetails) == "function" then
-        if
-            UI.state.tab == "owned"
-            and ns.Manage
-            and type(ns.Manage.ApplyOwnedMarketRows) == "function"
-        then
-            pcall(ns.Manage.ApplyOwnedMarketRows, ns.Manage)
-            if type(UI.Refresh) == "function" then
-                pcall(UI.Refresh, UI)
-            end
-        end
-        pcall(UI.RefreshDetails, UI)
-    end
+function Auctionator:Name()
+    return "Auctionator"
 end
 
 function Auctionator:ShouldUsePrices()
@@ -377,11 +317,34 @@ function Auctionator:FormatAge(age)
     return string.format("%dd ago", age)
 end
 
+local function formatMoneyShort(copper)
+    copper = math.max(0, math.floor(tonumber(copper) or 0))
+    local gold = math.floor(copper / 10000)
+    local silver = math.floor((copper % 10000) / 100)
+    local rest = copper % 100
+    if gold > 0 then
+        if rest > 0 and silver == 0 then
+            return gold .. "g " .. rest .. "c"
+        end
+        if silver > 0 then
+            return gold .. "g " .. silver .. "s"
+        end
+        return gold .. "g"
+    end
+    if silver > 0 then
+        if rest > 0 then
+            return silver .. "s " .. rest .. "c"
+        end
+        return silver .. "s"
+    end
+    return rest .. "c"
+end
+
 function Auctionator:Label(info)
     if not info or not tonumber(info.price) then
         return "no Auctionator data"
     end
-    local label = "Auctionator low " .. ns.Money.FormatShort(info.price)
+    local label = "Auctionator low " .. formatMoneyShort(info.price)
     if tonumber(info.age) ~= nil then
         label = label .. " (" .. self:FormatAge(info.age) .. ")"
     end
@@ -840,14 +803,15 @@ function Auctionator:MultiSearch(terms, exact)
     if #cleaned == 0 then
         return false, "No search terms."
     end
-    if not ns.Compat:IsAuctionHouseOpen() then
+    local current = api()
+    if not current or type(current.IsAuctionHouseOpen) ~= "function" or not current.IsAuctionHouseOpen() then
         return false, "Open the auction house first."
     end
-    local api = getAPI()
+    local external = getAPI()
     local name = exact and "MultiSearchExact" or "MultiSearch"
-    local fn = api and api[name]
+    local fn = external and external[name]
     if type(fn) ~= "function" then
-        fn = api and api.MultiSearch
+        fn = external and external.MultiSearch
     end
     if type(fn) ~= "function" then
         return false, "Auctionator multi-search is unavailable in this version."

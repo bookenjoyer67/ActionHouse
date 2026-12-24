@@ -16,8 +16,8 @@ This build is for Forever only. It does not target retail or other Classic clien
 ## Install
 
 1. Download the latest release zip.
-2. Extract it into `Interface/AddOns` so the folders sit at `Interface/AddOns/ActionHouse` and `Interface/AddOns/ActionHouse_CheapUpgrades`.
-3. `/reload` — the client rescans `AddOns` on a UI reload and picks the new folders up. If they are still missing, tick **ActionHouse** and **ActionHouse: Cheap Upgrades** in the AddOns list at character select.
+2. Extract it into `Interface/AddOns` so the folders sit at `Interface/AddOns/ActionHouse`, `Interface/AddOns/ActionHouse_Auctionator`, and `Interface/AddOns/ActionHouse_CheapUpgrades`.
+3. `/reload` — the client rescans `AddOns` on a UI reload and picks the new folders up. If they are still missing, tick **ActionHouse** and its companion addons in the AddOns list at character select.
 4. Open the auction house, or type `/ahv`.
 
 ## Quick start
@@ -106,6 +106,8 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - `:history <itemID|name>` opens a tracked item; `:history clear [itemID|name]` removes recorded history.
 
 ### Auctionator integration
+
+The Auctionator integration is the separate **ActionHouse: Auctionator** addon (`ActionHouse_Auctionator`) included in the ActionHouse release zip. It requires ActionHouse and Auctionator, so it only loads when both are enabled. Uncheck **ActionHouse: Auctionator** in the client's AddOns list to remove all Auctionator pricing, scanning, history, command, and settings integration; ActionHouse and Auctionator keep working normally. You can also disable the registered plugin from **Settings → Plugins** while the addon is loaded, and its settings appear in the **Auctionator** settings tab.
 
 Auctionator remains a full companion addon; ActionHouse never edits Auctionator's saved variables directly and only writes shopping lists through Auctionator's API after an explicit command.
 
@@ -252,8 +254,8 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:back` | leave item detail or the sell form |
 | `:refresh` | refresh the current view |
 | `:more` | load more buy results |
-| `:scan [incremental\|replicate\|status]` | start an Auctionator scan (when installed) |
-| `:auctionator [status\|lists\|import ...\|export ...\|history ...\|sync ...\|search ...]` | open Auctionator, share lists, import history, or search items (alias `:ator`) |
+| `:scan [incremental\|replicate\|status]` | start an Auctionator scan (when ActionHouse: Auctionator is enabled) |
+| `:auctionator [status\|lists\|import ...\|export ...\|history ...\|sync ...\|search ...]` | open Auctionator, share lists, import history, or search items (alias `:ator`; requires ActionHouse: Auctionator) |
 | `:history [itemID\|name\|clear]` | show recorded price history and trend for the selected or named item |
 | `:settings` | open the Settings panel |
 | `:plugins [id\|name]` | open the Plugins panel, optionally selecting a plugin page; `:plugins enable\|disable <id\|name>` changes state, and `:plugins list` reports state |
@@ -319,7 +321,7 @@ These diagnostics are safe to leave enabled; `:probe` does not make mutating auc
 
 ## Compatibility
 
-ActionHouse uses the modern `C_AuctionHouse` API and Blizzard's auction house frames. Auctionator is supported as an optional companion: ActionHouse can use its prices as labelled fallbacks, import its daily history, share shopping lists as kits, hand searches off to Auctionator, and start scans without replacing Auctionator's UI or settings. Other auction house addons (TSM, Auctioneer, etc.) may also hook the same APIs. If you see duplicate windows or missing results, try ActionHouse with the other auction house addon disabled. Please report compatibility problems on the CurseForge project page.
+ActionHouse uses the modern `C_AuctionHouse` API and Blizzard's auction house frames. Auctionator is supported through the separate ActionHouse: Auctionator addon included in the release zip: ActionHouse can use its prices as labelled fallbacks, import its daily history, share shopping lists as kits, hand searches off to Auctionator, and start scans without replacing Auctionator's UI or settings. Disable that addon in the AddOns list to remove the integration completely. Other auction house addons (TSM, Auctioneer, etc.) may also hook the same APIs. If you see duplicate windows or missing results, try ActionHouse with the other auction house addon disabled. Please report compatibility problems on the CurseForge project page.
 
 ## Development
 

@@ -99,6 +99,8 @@ local LINES = {
     "                  stage a ruled commodity post; Enter still submits",
     "  :rules [forget <item>|clear]  remembered duration + relative rule",
     "  price fallback  uses Auctionator's last low when a live quote is absent",
+    "  ActionHouse: Auctionator addon supplies Auctionator prices, scans and lists;",
+    "  uncheck it in the AddOns list to remove the integration completely",
     "  Esc             close the form and unlock the item",
     "  r               refresh the bag list",
     "",
