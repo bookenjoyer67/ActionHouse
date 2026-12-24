@@ -3,8 +3,8 @@ local Actions = {}
 
 ns.Actions = Actions
 
-local DURATION_BY_TEXT = { ["12h"] = 1, ["24h"] = 2, ["48h"] = 3 }
-local DURATION_LABEL = { [1] = "12h", [2] = "24h", [3] = "48h" }
+local DURATION_BY_TEXT = { ["2h"] = 1, ["8h"] = 2, ["24h"] = 3 }
+local DURATION_LABEL = { [1] = "2h", [2] = "8h", [3] = "24h" }
 local RULES_VERSION = 1
 local MAX_RULES = 500
 local KIT_STEP_DELAY = 0.9
@@ -54,7 +54,7 @@ local function durationErrorText()
     if ns.Sell and ns.Sell.DurationErrorText then
         return ns.Sell:DurationErrorText()
     end
-    return "Duration must be 12, 24, or 48 hours."
+    return "Duration must be 2, 8, or 24 hours."
 end
 
 local function parseDuration(text)
@@ -116,7 +116,7 @@ function Actions:ParsePost(text)
     text = trim(text)
     local quantityText, rest = tostring(text or ""):match("^(%d+)%s+(.+)$")
     if not quantityText then
-        return nil, "Usage: :post <qty> <item> [under <amount>|match|at <price>] [12h|24h|48h]"
+        return nil, "Usage: :post <qty> <item> [under <amount>|match|at <price>] [2h|8h|24h]"
     end
     local quantity, err = parsePositiveInteger(quantityText, "Quantity")
     if not quantity then
@@ -314,7 +314,7 @@ function Actions:SetRule(itemID, pricing, duration, name)
     if ns.Sell and ns.Sell.NormalizeDuration then
         normalizedDuration = ns.Sell:NormalizeDuration(duration)
     else
-        normalizedDuration = tonumber(duration) or 2
+        normalizedDuration = tonumber(duration) or 3
     end
     store.items[itemID] = {
         name = name and trim(name) ~= "" and trim(name) or nil,
@@ -912,7 +912,7 @@ function Actions:StagePost(job)
         self:FailJob("No posting rule for that item. Add under <amount>, match, or at <price>.")
         return
     end
-    local defaultDuration = ns.Sell and ns.Sell.DefaultDuration and ns.Sell:DefaultDuration() or 2
+    local defaultDuration = ns.Sell and ns.Sell.DefaultDuration and ns.Sell:DefaultDuration() or 3
     local duration = spec.duration
         or (rule and rule.duration)
         or tonumber(ns.charDB and ns.charDB.sellDuration)

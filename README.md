@@ -222,7 +222,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:set <key>=<value>` | `auto`, `confirm`, `scrolloff`, `text` (50–200%), `lens`, `postrules` |
 | `:buy [qty]` | buy the selected commodity quantity |
 | `:buy <qty> <item> <= <unit-price>` | capped commodity order with rechecked quote |
-| `:post <qty> <item> [under <amount>\|match\|at <price>] [12h\|24h\|48h]` | stage a ruled commodity post |
+| `:post <qty> <item> [under <amount>\|match\|at <price>] [2h\|8h\|24h]` | stage a ruled commodity post |
 | `:want <item> <= <unit-price>` | add or update a price flag |
 | `:wants` | open the target board |
 | `:unwant <item\|itemID>` | remove a target |

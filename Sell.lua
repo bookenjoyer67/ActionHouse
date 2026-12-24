@@ -5,31 +5,23 @@ ns.Sell = Sell
 
 local BAG_IDS = { 0, 1, 2, 3, 4, 5 }
 local DURATION_ORDER = { 1, 2, 3 }
-local FOREVER_DURATION_LABELS = { [1] = "2h", [2] = "8h", [3] = "24h" }
-local FOREVER_DURATION_HOURS = { [1] = 2, [2] = 8, [3] = 24 }
-local RETAIL_DURATION_LABELS = { [1] = "12h", [2] = "24h", [3] = "48h" }
-local RETAIL_DURATION_HOURS = { [1] = 12, [2] = 24, [3] = 48 }
-
-local function isForeverClient()
-    return ns.Compat:IsForever()
-end
+local DURATION_LABELS = { [1] = "2h", [2] = "8h", [3] = "24h" }
+local DURATION_HOURS = { [1] = 2, [2] = 8, [3] = 24 }
 
 function Sell:DurationLabels()
-    return isForeverClient() and FOREVER_DURATION_LABELS or RETAIL_DURATION_LABELS
+    return DURATION_LABELS
 end
 
 function Sell:DurationHours()
-    return isForeverClient() and FOREVER_DURATION_HOURS or RETAIL_DURATION_HOURS
+    return DURATION_HOURS
 end
 
 function Sell:DefaultDuration()
-    -- The addon has always defaulted to a 24 hour listing, which is index 3
-    -- on Forever (2/8/24h) and index 2 on modern retail (12/24/48h).
-    return isForeverClient() and 3 or 2
+    return 3
 end
 
 function Sell:DurationChoicesText()
-    return isForeverClient() and "2, 8, or 24 hours" or "12, 24, or 48 hours"
+    return "2, 8, or 24 hours"
 end
 
 function Sell:DurationErrorText()
@@ -61,20 +53,10 @@ function Sell:NormalizeDuration(value, fallback)
     if number >= 1 and number <= 3 then
         return number
     end
-    if isForeverClient() then
-        if number == 8 then
-            return 2
-        elseif number == 24 then
-            return 3
-        end
-    else
-        if number == 12 then
-            return 1
-        elseif number == 24 then
-            return 2
-        elseif number == 48 then
-            return 3
-        end
+    if number == 8 then
+        return 2
+    elseif number == 24 then
+        return 3
     end
     return default
 end
