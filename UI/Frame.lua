@@ -3667,7 +3667,7 @@ function UI:SearchUpgrade(row)
     local name = row.name
     self:RememberSearch(name)
     self:SetTab("buy")
-    ns.Auction:Search(name)
+    ns.Auction:Search(name, true)
     self:SetMessage("Searching Buy for " .. name)
 end
 
@@ -3959,7 +3959,7 @@ function UI:SearchSelected()
     end
     self:RememberSearch(row.name or "")
     if self:IsLive() then
-        ns.Auction:Search(row.name or "")
+        ns.Auction:Search(row.name or "", true)
         return
     end
     self.state:SetSearch(row.name or "")

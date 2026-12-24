@@ -858,7 +858,7 @@ function Actions:SendItemQuery(spec)
         self.job.stage = "resolve"
         self.job.armed = true
     end
-    ns.Auction:Search('"' .. query .. '"')
+    ns.Auction:Search('"' .. query .. '"', true)
 end
 
 function Actions:StagePost(job)

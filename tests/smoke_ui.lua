@@ -1889,6 +1889,39 @@ check("browse rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
 check("browse row view", ns.UI.state.rows[1].view == "browse", ns.UI.state.rows[1].view)
 check("browse row name", ns.UI.state.rows[1].name == "Copper Ore", ns.UI.state.rows[1].name)
 
+do
+    local searchDedupe = {
+        queuedBefore = ns.Auction.diagnostics and ns.Auction.diagnostics.queuedSearches or 0,
+    }
+    calls.browse = nil
+    ns.UI:SetSearch("copper")
+    check("fresh repeated search does not resend", calls.browse == nil)
+    check("fresh repeated search keeps results", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
+
+    ns.Auction:Refresh()
+    check("explicit refresh resends the same query", calls.browse ~= nil)
+    calls.browse = nil
+    ns.UI:SetSearch("copper")
+    check(
+        "same search while browse pending does not queue",
+        calls.browse == nil
+            and ns.Auction.browseQueued == nil
+            and (ns.Auction.diagnostics.queuedSearches or 0) == searchDedupe.queuedBefore,
+        tostring(ns.Auction.browseQueued)
+    )
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("pending duplicate does not send after results", calls.browse == nil)
+    check("pending duplicate keeps result rows", ns.UI.state:GetRowCount() == 2, ns.UI.state:GetRowCount())
+
+    calls.browse = nil
+    ns.UI:SetSearch("copper")
+    check("repeated search inside freshness window does not resend", calls.browse == nil)
+    advanceTime(3)
+    ns.UI:SetSearch("copper")
+    check("repeated search after freshness window refreshes", calls.browse ~= nil)
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+end
+
 local itemInfoRow = browseResults[1] and ns.UI.state.rows[1]
 itemInfoRow.name = "Stale item name"
 ns.Auction:RemoveCache("itemMeta", 2770)
