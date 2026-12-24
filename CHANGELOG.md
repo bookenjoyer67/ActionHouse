@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3
+
+- Base owned market status on live price buckets
+
+
 ## 1.0.2
 
 - Run subtle Auctionator scan when Owned opens
