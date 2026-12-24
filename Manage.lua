@@ -152,6 +152,9 @@ local function stripColorCodes(text)
     if type(text) ~= "string" then
         return nil
     end
+    if not text:find("|", 1, true) then
+        return text
+    end
     return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
 

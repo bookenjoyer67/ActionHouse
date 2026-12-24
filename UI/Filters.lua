@@ -234,34 +234,62 @@ function Filters:Render()
     end
     self:Clamp()
     local visible = self.visibleRows or ROW_COUNT
-    self.note:SetText(
-        "Changes are staged until applied.  Active: " .. tostring(ns.Auction:GetFilterSummary() or "defaults")
-    )
+    local noteText = "Changes are staged until applied.  Active: "
+        .. tostring(ns.Auction:GetFilterSummary() or "defaults")
+    if self.noteText ~= noteText then
+        self.noteText = noteText
+        self.note:SetText(noteText)
+    end
     for index = 1, ROW_COUNT do
         local frame = self.rows[index]
         local itemIndex = self.top + index - 1
         local item = self.items[itemIndex]
+        local render = rawget(frame, "render")
+        if not render then
+            render = {}
+            frame.render = render
+        end
         if index <= visible and item then
             local highlighted = itemIndex == self.cursor
-            frame:Show()
+            if render.shown ~= true then
+                frame:Show()
+                render.shown = true
+            end
             if highlighted then
-                frame.bg:SetColorTexture(theme.tabActiveBg[1], theme.tabActiveBg[2], theme.tabActiveBg[3], 0.9)
-                frame.bar:SetColorTexture(theme.cursorBar[1], theme.cursorBar[2], theme.cursorBar[3], 1)
-                frame.bar:Show()
+                ns.SetTextureColor(frame.bg, theme.tabActiveBg, 0.9)
+                ns.SetTextureColor(frame.bar, theme.cursorBar, 1)
+                if render.barShown ~= true then
+                    frame.bar:Show()
+                    render.barShown = true
+                end
             else
-                frame.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], 0.35)
-                frame.bar:Hide()
+                ns.SetTextureColor(frame.bg, theme.panelBg, 0.35)
+                if render.barShown ~= false then
+                    frame.bar:Hide()
+                    render.barShown = false
+                end
             end
-            local label = item.label
-            if item.kind == "toggle" or item.kind == "rarity" then
-                label = (item.checked and "[x] " or "[ ] ") .. label
+            if render.item ~= item or render.label == nil then
+                local label = item.label
+                if item.kind == "toggle" or item.kind == "rarity" then
+                    label = (item.checked and "[x] " or "[ ] ") .. label
+                end
+                local value = tostring(item.value or "")
+                render.item = item
+                if render.label ~= label then
+                    render.label = label
+                    frame.label:SetText(label)
+                end
+                if render.value ~= value then
+                    render.value = value
+                    frame.value:SetText(value)
+                end
             end
-            frame.label:SetText(label)
-            frame.value:SetText(tostring(item.value or ""))
             setColor(frame.label, highlighted and (theme.selectedText or theme.text) or theme.text)
             setColor(frame.value, item.kind == "level" and theme.gold or theme.dim)
-        else
+        elseif render.shown ~= false then
             frame:Hide()
+            render.shown = false
         end
     end
 end

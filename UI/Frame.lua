@@ -13,7 +13,6 @@ local THEME_GAGS = {
 
 local SCAN_SPINNER = { "|", "/", "-", "\\" }
 local SCAN_BAR_WIDTH = 420
-local textColorCache = setmetatable({}, { __mode = "k" })
 local buttonStyleCache = setmetatable({}, { __mode = "k" })
 
 local DETAIL_FIELDS = {
@@ -66,18 +65,7 @@ local function S(value)
     return ns.Fonts:Scale(value)
 end
 
-local function setColor(text, color)
-    local red, green, blue = color[1], color[2], color[3]
-    local cache = textColorCache[text]
-    if not cache then
-        cache = {}
-        textColorCache[text] = cache
-    end
-    if cache[1] ~= red or cache[2] ~= green or cache[3] ~= blue then
-        cache[1], cache[2], cache[3] = red, green, blue
-        text:SetTextColor(red, green, blue)
-    end
-end
+local setColor = ns.SetTextColor
 
 local function styleToggleButton(button, active)
     if not button or not button.bg or not button.text then

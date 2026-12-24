@@ -68,8 +68,21 @@ local function getGlobal(name)
     return rawget(_G, name)
 end
 
+local function isSpaceByte(byte)
+    return byte == 32 or (byte >= 9 and byte <= 13)
+end
+
 function Compat.Trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    local value = tostring(text or "")
+    local first = value:byte(1)
+    if not first then
+        return value
+    end
+    local last = value:byte(-1)
+    if not isSpaceByte(first) and not isSpaceByte(last) then
+        return value
+    end
+    return (value:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
 function Compat.GetAuctionHouseAPI()
@@ -85,8 +98,9 @@ function Compat.AuctionFunction(name)
 end
 
 function Compat.CallAuction(name, ...)
-    local fn = Compat.AuctionFunction(name)
-    if not fn then
+    local api = rawget(_G, "C_AuctionHouse")
+    local fn = api and api[name]
+    if type(fn) ~= "function" then
         return false, "missing " .. name
     end
     local ok, first, second, third = pcall(fn, ...)
@@ -96,13 +110,18 @@ function Compat.CallAuction(name, ...)
     return true, first, second, third
 end
 
-function Compat.SafeText(value)
+local function safeIsSecret(value)
     local isSecret = rawget(_G, "issecretvalue")
-    if type(isSecret) == "function" then
-        local ok, secret = pcall(isSecret, value)
-        if ok and secret then
-            return nil
-        end
+    if type(isSecret) ~= "function" then
+        return false
+    end
+    local ok, secret = pcall(isSecret, value)
+    return ok and secret and true or false
+end
+
+function Compat.SafeText(value)
+    if safeIsSecret(value) then
+        return nil
     end
     local ok, text = pcall(tostring, value)
     return ok and text or nil
@@ -349,15 +368,6 @@ function Compat:IsThrottled()
         return ready
     end
     return nil
-end
-
-local function safeIsSecret(value)
-    local isSecret = getGlobal("issecretvalue")
-    if type(isSecret) ~= "function" then
-        return false
-    end
-    local ok, secret = pcall(isSecret, value)
-    return ok and secret and true or false
 end
 
 local function describeValue(value, depth, seen)

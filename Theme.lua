@@ -3,9 +3,39 @@ local Theme = {}
 
 ns.Theme = Theme
 
+local textColorCache = setmetatable({}, { __mode = "k" })
+local textureColorCache = setmetatable({}, { __mode = "k" })
+
 function ns.SetTextColor(text, color)
-    if text and color then
-        text:SetTextColor(color[1], color[2], color[3])
+    if not text or not color then
+        return
+    end
+    local cache = textColorCache[text]
+    if not cache then
+        cache = {}
+        textColorCache[text] = cache
+    end
+    local red, green, blue = color[1], color[2], color[3]
+    if cache[1] ~= red or cache[2] ~= green or cache[3] ~= blue then
+        cache[1], cache[2], cache[3] = red, green, blue
+        text:SetTextColor(red, green, blue)
+    end
+end
+
+function ns.SetTextureColor(texture, color, alphaOverride)
+    if not texture or not color then
+        return
+    end
+    local cache = textureColorCache[texture]
+    if not cache then
+        cache = {}
+        textureColorCache[texture] = cache
+    end
+    local red, green, blue = color[1], color[2], color[3]
+    local alpha = alphaOverride or color[4] or 1
+    if cache[1] ~= red or cache[2] ~= green or cache[3] ~= blue or cache[4] ~= alpha then
+        cache[1], cache[2], cache[3], cache[4] = red, green, blue, alpha
+        texture:SetColorTexture(red, green, blue, alpha)
     end
 end
 

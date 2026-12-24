@@ -356,6 +356,9 @@ function Auction:PutCache(name, key, value)
         self.cacheSizes[name] = size
     end
     cache[key] = value
+    if name == "favoriteCache" then
+        self.favoriteRevision = (self.favoriteRevision or 0) + 1
+    end
 end
 
 function Auction:RemoveCache(name, key)
@@ -372,6 +375,9 @@ function Auction:ClearCache(name)
     self[name] = {}
     self.cacheSizes = self.cacheSizes or {}
     self.cacheSizes[name] = 0
+    if name == "favoriteCache" then
+        self.favoriteRevision = (self.favoriteRevision or 0) + 1
+    end
 end
 
 function Auction:ResetBrowseRequests()
