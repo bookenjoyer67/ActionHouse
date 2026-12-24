@@ -47,6 +47,10 @@ local function setColor(fontString, color)
     fontString:SetTextColor(color[1], color[2], color[3])
 end
 
+local function W(value, widthFactor)
+    return S(value) * widthFactor
+end
+
 local function signedPercent(value)
     value = tonumber(value) or 0
     if value >= 0 then
@@ -237,9 +241,6 @@ function HistoryPanel:Layout()
 
     local baseWidth = math.max(1, S(680))
     local widthFactor = width / baseWidth
-    local function W(value)
-        return S(value) * widthFactor
-    end
 
     local chartTop = S(86)
     local chartLeft = S(30)
@@ -285,14 +286,14 @@ function HistoryPanel:Layout()
     local columnLayout = {}
     local cursor = S(16)
     for _, column in ipairs(COLUMN_SPECS) do
-        local columnWidth = W(column.width)
+        local columnWidth = W(column.width, widthFactor)
         columnLayout[#columnLayout + 1] = {
             key = column.key,
             x = cursor,
             width = columnWidth,
             justify = column.justify,
         }
-        cursor = cursor + columnWidth + W(column.gap)
+        cursor = cursor + columnWidth + W(column.gap, widthFactor)
     end
     self.columnLayout = columnLayout
 
@@ -362,6 +363,7 @@ function HistoryPanel:ApplyTheme()
     end
     setColor(self.footer, COLORS.dim)
     self.chartBg:SetColorTexture(COLORS.rowStripe1[1], COLORS.rowStripe1[2], COLORS.rowStripe1[3], 1)
+    self.chartCacheValid = false
     for _, row in ipairs(self.rows) do
         for _, key in ipairs(COLUMN_KEYS) do
             setColor(row[key], COLORS.text)
@@ -419,36 +421,46 @@ function HistoryPanel:Render()
     local values = self.summary.values or {}
     local total = #values
     local barCount = math.min(MAX_BARS, total)
-    local color = trendColor(self.summary.trend)
     local chartWidth = self.chartWidth or S(CHART_WIDTH)
     local chartHeight = self.chartHeight or S(CHART_HEIGHT)
-    local barGap = S(BAR_GAP)
-    local slotWidth = chartWidth / math.max(1, barCount)
-    local barWidth = math.max(1, math.floor(slotWidth) - barGap)
-    local range = (self.summary.max or 0) - (self.summary.min or 0)
-    for index = 1, MAX_BARS do
-        local bar = self.bars[index]
-        if index <= barCount then
-            local valueIndex = index
-            if total > MAX_BARS then
-                valueIndex = math.floor(((index - 1) * (total - 1)) / (MAX_BARS - 1)) + 1
+    local cacheValid = self.chartCacheValid
+        and self.chartCacheSummary == self.summary
+        and self.chartCacheWidth == chartWidth
+        and self.chartCacheHeight == chartHeight
+    if not cacheValid then
+        local color = trendColor(self.summary.trend)
+        local barGap = S(BAR_GAP)
+        local slotWidth = chartWidth / math.max(1, barCount)
+        local barWidth = math.max(1, math.floor(slotWidth) - barGap)
+        local range = (self.summary.max or 0) - (self.summary.min or 0)
+        for index = 1, MAX_BARS do
+            local bar = self.bars[index]
+            if index <= barCount then
+                local valueIndex = index
+                if total > MAX_BARS then
+                    valueIndex = math.floor(((index - 1) * (total - 1)) / (MAX_BARS - 1)) + 1
+                end
+                local value = values[valueIndex] or self.summary.min
+                local normalized = 0.5
+                if range > 0 then
+                    normalized = (value - self.summary.min) / range
+                end
+                local height = math.max(2, math.floor(S(4) + normalized * (chartHeight - S(8))))
+                local x = math.floor((index - 1) * slotWidth) + math.floor(barGap / 2)
+                bar:ClearAllPoints()
+                bar:SetPoint("BOTTOMLEFT", self.chart, "BOTTOMLEFT", x, S(2))
+                bar:SetSize(barWidth, height)
+                local alpha = (index == barCount) and 1 or 0.82
+                bar:SetColorTexture(color[1], color[2], color[3], alpha)
+                bar:Show()
+            else
+                bar:Hide()
             end
-            local value = values[valueIndex] or self.summary.min
-            local normalized = 0.5
-            if range > 0 then
-                normalized = (value - self.summary.min) / range
-            end
-            local height = math.max(2, math.floor(S(4) + normalized * (chartHeight - S(8))))
-            local x = math.floor((index - 1) * slotWidth) + math.floor(barGap / 2)
-            bar:ClearAllPoints()
-            bar:SetPoint("BOTTOMLEFT", self.chart, "BOTTOMLEFT", x, S(2))
-            bar:SetSize(barWidth, height)
-            local alpha = (index == barCount) and 1 or 0.82
-            bar:SetColorTexture(color[1], color[2], color[3], alpha)
-            bar:Show()
-        else
-            bar:Hide()
         end
+        self.chartCacheValid = true
+        self.chartCacheSummary = self.summary
+        self.chartCacheWidth = chartWidth
+        self.chartCacheHeight = chartHeight
     end
 
     for _, label in ipairs(self.headerFields) do

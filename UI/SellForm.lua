@@ -45,11 +45,15 @@ local function moneyParts(copper)
 end
 
 local function firstPricePart(copper)
-    local values = moneyParts(copper)
-    for _, definition in ipairs(PRICE_PARTS) do
-        if (values[definition.key] or 0) > 0 then
-            return definition.key
-        end
+    copper = math.max(0, math.floor(tonumber(copper) or 0))
+    if math.floor(copper / 10000) > 0 then
+        return "gold"
+    end
+    if math.floor((copper % 10000) / 100) > 0 then
+        return "silver"
+    end
+    if copper % 100 > 0 then
+        return "copper"
     end
     return "gold"
 end
@@ -693,6 +697,12 @@ function SellForm:Layout()
     self.cancelButton:SetSize(cancelWidth, buttonHeight)
     self.cancelButton:ClearAllPoints()
     self.cancelButton:SetPoint("BOTTOMRIGHT", self.postButton, "BOTTOMLEFT", -buttonGap, 0)
+    self.layoutParentWidth = parentWidth
+    self.layoutParentHeight = parentHeight
+    self.layoutScale = ns.Fonts:GetPercent()
+    self.layoutScroll = self.scroll
+    self.layoutSelected = selected
+    self.layoutFieldCount = form and form.fields and #form.fields or 0
 end
 
 function SellForm:IsShown()
@@ -1059,7 +1069,22 @@ function SellForm:Render()
     if not form then
         return
     end
-    self:Layout()
+    local parent = self.frame:GetParent()
+    local parentWidth = parent and parent.GetWidth and parent:GetWidth() or 0
+    local parentHeight = parent and parent.GetHeight and parent:GetHeight() or 0
+    local selected = form.fields and tonumber(form.selected) or 0
+    local fieldCount = form.fields and #form.fields or 0
+    if
+        self.ensureSelected
+        or self.layoutParentWidth ~= parentWidth
+        or self.layoutParentHeight ~= parentHeight
+        or self.layoutScale ~= ns.Fonts:GetPercent()
+        or self.layoutScroll ~= (self.scroll or 0)
+        or self.layoutSelected ~= selected
+        or self.layoutFieldCount ~= fieldCount
+    then
+        self:Layout()
+    end
 
     if form.stacks then
         self.itemLine:SetText(
@@ -1098,7 +1123,10 @@ function SellForm:Render()
             local prefix = index == form.selected and "> " or "  "
             if field.kind == "money" then
                 row.label:SetText(prefix .. ns.Sell:FieldLabel(field))
-                local values = moneyParts(field.value)
+                local copper = math.max(0, math.floor(tonumber(field.value) or 0))
+                local gold = math.floor(copper / 10000)
+                local silver = math.floor((copper % 10000) / 100)
+                local rest = copper % 100
                 for _, part in ipairs(self.priceParts[index] or {}) do
                     if self.input and self.input.row == index and self.input.part == part.key then
                         if self.input.replace then
@@ -1107,7 +1135,14 @@ function SellForm:Render()
                             part.label:SetText(self.input.text ~= "" and (self.input.text .. "_") or "_")
                         end
                     else
-                        local value = values[part.key] or 0
+                        local value
+                        if part.key == "gold" then
+                            value = gold
+                        elseif part.key == "silver" then
+                            value = silver
+                        else
+                            value = rest
+                        end
                         part.label:SetText(value > 0 and tostring(value) or "")
                     end
                     part:Show()

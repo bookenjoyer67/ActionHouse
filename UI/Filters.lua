@@ -92,6 +92,7 @@ function Filters:New(parent)
     self.top = 1
     self.visibleRows = ROW_COUNT
     self.items = {}
+    self.itemsDirty = true
     self.draft = nil
     self.editing = nil
     self.editPreview = nil
@@ -141,6 +142,8 @@ function Filters:Layout()
     self.footer:ClearAllPoints()
     self.footer:SetPoint("BOTTOMLEFT", S(12), S(12))
     self.footer:SetPoint("BOTTOMRIGHT", -S(12), S(12))
+    self.layoutHeight = height
+    self.layoutScale = ns.Fonts:GetPercent()
 end
 
 function Filters:ApplyTheme()
@@ -227,8 +230,14 @@ function Filters:Render()
         return
     end
     local theme = colors()
-    self:Layout()
-    self.items = self:BuildItems()
+    local height = self.frame:GetHeight() or 0
+    if self.layoutHeight ~= height or self.layoutScale ~= ns.Fonts:GetPercent() then
+        self:Layout()
+    end
+    if self.itemsDirty or not self.items or #self.items == 0 then
+        self.items = self:BuildItems()
+        self.itemsDirty = false
+    end
     self:Clamp()
     local visible = self.visibleRows or ROW_COUNT
     self.note:SetText(
@@ -283,6 +292,7 @@ function Filters:EditLevel(which)
     local initial = self.draft[field] and tostring(self.draft[field]) or ""
     self.editing = which
     self.editPreview = initial
+    self.itemsDirty = true
     self:Render()
     ns.UI.prompt:Open(
         prefix,
@@ -291,6 +301,7 @@ function Filters:EditLevel(which)
         function(text)
             self.editing = nil
             self.editPreview = nil
+            self.itemsDirty = true
             local value, err = ns.Filters.ParseLevel(text)
             if err then
                 ns.UI:SetMessage(err, true)
@@ -303,11 +314,13 @@ function Filters:EditLevel(which)
             if not ok then
                 self.draft[field] = previous
                 ns.UI:SetMessage(validateErr or "Invalid level range.", true)
+                self.itemsDirty = true
                 self:Render()
                 return
             end
             local label = which == "min" and "Minimum level" or "Maximum level"
             ns.UI:SetMessage(label .. ": " .. (value and tostring(value) or "any"))
+            self.itemsDirty = true
             self:Render()
         end,
         nil,
@@ -318,12 +331,14 @@ function Filters:EditLevel(which)
                 return
             end
             self.editPreview = text
+            self.itemsDirty = true
             self:Render()
         end,
         function()
             if self.editing == which then
                 self.editing = nil
                 self.editPreview = nil
+                self.itemsDirty = true
                 self:Render()
             end
         end
@@ -341,6 +356,7 @@ function Filters:ToggleSelected()
     end
     if item.kind == "toggle" then
         self.draft[item.key] = not self.draft[item.key]
+        self.itemsDirty = true
         self:Render()
         return
     end
@@ -357,6 +373,7 @@ function Filters:ToggleSelected()
             return
         end
         self.draft.rarities[item.key] = not current
+        self.itemsDirty = true
         ns.UI:SetMessage("")
         self:Render()
     end
@@ -409,6 +426,7 @@ function Filters:Show()
     self.draft = ns.Filters.Copy(applied)
     self.editing = nil
     self.editPreview = nil
+    self.itemsDirty = true
     self.cursor = 1
     self.top = 1
     self.pendingG = false
@@ -475,14 +493,11 @@ function Filters:Key(token, isRepeat)
         self:Move(-1)
     elseif token == "g" then
         self.pendingG = true
-    elseif token == "G" then
+    elseif token == "G" or token == "End" then
         self.cursor = #self.items
         self:Render()
     elseif token == "Home" then
         self.cursor = 1
-        self:Render()
-    elseif token == "End" then
-        self.cursor = #self.items
         self:Render()
     elseif token == "C-d" or token == "PageDown" then
         self:Move(self.visibleRows or 5)

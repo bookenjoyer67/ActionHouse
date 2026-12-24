@@ -316,7 +316,7 @@ function Board:Clamp()
     end
 end
 
-function Board:Render()
+function Board:Render(keepItems)
     if not self.frame then
         return
     end
@@ -389,7 +389,9 @@ function Board:Render()
         self.note:SetText("")
     end
 
-    self.items = self:BuildItems()
+    if not keepItems or not self.items or #self.items == 0 then
+        self.items = self:BuildItems()
+    end
     self:Clamp()
     for index = 1, ROW_COUNT do
         local frame = self.rows[index]
@@ -398,12 +400,12 @@ function Board:Render()
         if item then
             local highlighted = itemIndex == self.cursor
             frame:Show()
-            frame.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], highlighted and 0.95 or 0.35)
             if highlighted then
                 frame.bg:SetColorTexture(theme.tabActiveBg[1], theme.tabActiveBg[2], theme.tabActiveBg[3], 0.9)
                 frame.bar:SetColorTexture(theme.cursorBar[1], theme.cursorBar[2], theme.cursorBar[3], 1)
                 frame.bar:Show()
             else
+                frame.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], 0.35)
                 frame.bar:Hide()
             end
             local gutterNumber = highlighted and tostring(itemIndex) or tostring(math.abs(itemIndex - self.cursor))
@@ -542,7 +544,7 @@ end
 function Board:Move(delta)
     self.cursor = self.cursor + (delta or 1)
     self.pendingG = false
-    self:Render()
+    self:Render(true)
 end
 
 function Board:SelectAllRefresh()
@@ -760,7 +762,7 @@ function Board:Key(token)
         if token == "g" then
             self.cursor = 1
             self.top = 1
-            self:Render()
+            self:Render(true)
         end
         return true
     end
@@ -775,7 +777,7 @@ function Board:Key(token)
         self.pendingG = true
     elseif token == "G" then
         self.cursor = #self.items
-        self:Render()
+        self:Render(true)
     elseif token == "C-d" or token == "PageDown" then
         self:Move(5)
     elseif token == "C-u" or token == "PageUp" then
