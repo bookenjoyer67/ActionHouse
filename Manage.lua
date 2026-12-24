@@ -2196,6 +2196,7 @@ function Manage:MarkOwnedStatus(auctionID, status, text)
         else
             if targetRow.status ~= status then
                 targetRow.status = status
+                self.marketRowIndex = nil
                 changed = true
             end
         end

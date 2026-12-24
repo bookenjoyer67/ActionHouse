@@ -310,7 +310,7 @@ function Board:Clamp()
     end
 end
 
-function Board:Render(keepItems)
+function Board:Render()
     if not self.frame then
         return
     end
@@ -383,9 +383,7 @@ function Board:Render(keepItems)
         self.note:SetText("")
     end
 
-    if not keepItems or not self.items or #self.items == 0 then
-        self.items = self:BuildItems()
-    end
+    self.items = self:BuildItems()
     self:Clamp()
     for index = 1, ROW_COUNT do
         local frame = self.rows[index]
@@ -538,7 +536,7 @@ end
 function Board:Move(delta)
     self.cursor = self.cursor + (delta or 1)
     self.pendingG = false
-    self:Render(true)
+    self:Render()
 end
 
 function Board:SelectAllRefresh()
@@ -756,7 +754,7 @@ function Board:Key(token)
         if token == "g" then
             self.cursor = 1
             self.top = 1
-            self:Render(true)
+            self:Render()
         end
         return true
     end
@@ -771,7 +769,7 @@ function Board:Key(token)
         self.pendingG = true
     elseif token == "G" then
         self.cursor = #self.items
-        self:Render(true)
+        self:Render()
     elseif token == "C-d" or token == "PageDown" then
         self:Move(5)
     elseif token == "C-u" or token == "PageUp" then

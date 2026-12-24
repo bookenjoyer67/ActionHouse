@@ -1603,22 +1603,27 @@ function Auction:UpdateBrowseRowsMeta(itemID, meta)
     for _, row in ipairs(self:GetBrowseRowsForItem(itemID) or {}) do
         if meta.name and row.name ~= meta.name then
             row.name = meta.name
+            row.__detailAuctionatorRevision = nil
             changed = true
         end
         if meta.link and not row.itemLink then
             row.itemLink = meta.link
+            row.__detailAuctionatorRevision = nil
             changed = true
         end
         if meta.quality and row.quality ~= meta.quality then
             row.quality = meta.quality
+            row.__detailAuctionatorRevision = nil
             changed = true
         end
         if meta.icon and row.icon ~= meta.icon then
             row.icon = meta.icon
+            row.__detailAuctionatorRevision = nil
             changed = true
         end
         if meta.itemLevel and (tonumber(row.level) or 0) == 0 and meta.itemLevel > 0 then
             row.level = meta.itemLevel
+            row.__detailAuctionatorRevision = nil
             changed = true
         end
     end

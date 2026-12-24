@@ -136,12 +136,14 @@ function Compat.RealmName()
     if cachedRealmName then
         return cachedRealmName
     end
-    local getRealm = rawget(_G, "GetNormalizedRealmName") or rawget(_G, "GetRealmName")
-    if type(getRealm) == "function" then
-        local ok, value = pcall(getRealm)
-        if ok and value and tostring(value) ~= "" then
-            cachedRealmName = tostring(value)
-            return cachedRealmName
+    for _, name in ipairs({ "GetNormalizedRealmName", "GetRealmName" }) do
+        local getRealm = rawget(_G, name)
+        if type(getRealm) == "function" then
+            local ok, value = pcall(getRealm)
+            if ok and value and tostring(value) ~= "" then
+                cachedRealmName = tostring(value)
+                return cachedRealmName
+            end
         end
     end
     return "?"
