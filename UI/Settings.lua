@@ -141,7 +141,10 @@ function SettingsPage:New(tools, parent, provider)
             end
             local definition = row.definition
             self.cursor = row.itemIndex
-            if button == 2 and (definition.kind == "switch" or definition.kind == "choice") then
+            if
+                (button == "RightButton" or button == 2)
+                and (definition.kind == "switch" or definition.kind == "choice")
+            then
                 self:Change(definition.id, nil, 1)
             elseif button == 1 and definition.kind == "action" then
                 self:Render()

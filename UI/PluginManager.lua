@@ -70,7 +70,7 @@ function PluginManager:New(host, parent)
                 return
             end
             self.cursor = row.itemIndex
-            if button == 2 then
+            if button == "RightButton" or button == 2 then
                 self:Change(row.entryId)
             else
                 self:Render()

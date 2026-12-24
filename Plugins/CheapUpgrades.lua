@@ -538,7 +538,7 @@ function Page:New(context)
             end
             self.cursor = row.dataIndex
             self:Render()
-            if button == 2 then
+            if button == "RightButton" or button == 2 then
                 self:SearchSelected()
             end
         end)
