@@ -2672,6 +2672,22 @@ check(
 )
 flushTimers()
 check("filter editor cancel restores key catcher focus", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
+filtersPanel.top = 1
+filtersPanel.cursor = 1
+filtersPanel:Render()
+filtersPanel.rows[1].__scripts.OnEnter(filtersPanel.rows[1])
+ns.Keymap:OnKey("i", "i")
+check("i over hovered filter level opens editor", filtersPanel:IsEditingText())
+ns.Keymap:OnKey("Esc", "ESCAPE")
+filtersPanel.hoveredIndex = 1
+ns.Keymap:OnKey("4", "4")
+check(
+    "number over hovered filter level opens editor with digit",
+    filtersPanel:IsEditingText() and filtersPanel.editorBox:GetText() == "4",
+    tostring(filtersPanel.editorBox:GetText())
+)
+ns.Keymap:OnKey("Esc", "ESCAPE")
+filtersPanel.rows[1].__scripts.OnLeave(filtersPanel.rows[1])
 ns.Keymap:OnKey("Esc", "ESCAPE")
 check("filter panel still closes from navigation mode", not filtersPanel:IsShown())
 end)();
@@ -10498,6 +10514,18 @@ local function RunSettingsAndPluginsTests()
         ns.db.autoShow == autoBeforeLeft
     )
 
+    scrollRow.valueHit.__scripts.OnEnter(scrollRow.valueHit)
+    press("i")
+    check("i over hovered settings value opens numeric editor", corePage:IsEditingText())
+    press("Esc")
+    press("6")
+    check(
+        "number over hovered settings value opens editor with digit",
+        corePage:IsEditingText() and corePage.editorBox:GetText() == "6",
+        tostring(corePage.editorBox:GetText())
+    )
+    press("Esc")
+    scrollRow.valueHit.__scripts.OnLeave(scrollRow.valueHit)
     check(
         "settings uses sidebar navigation",
         settingsPanel.sidebar ~= nil
