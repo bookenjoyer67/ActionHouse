@@ -10453,19 +10453,82 @@ local function RunSettingsAndPluginsTests()
     check("settings numeric plus click increments", ns.db.scrolloff == 4, tostring(ns.db.scrolloff))
     scrollRow.minus.__scripts.OnClick(scrollRow.minus)
     check("settings numeric minus click decrements", ns.db.scrolloff == 3, tostring(ns.db.scrolloff))
+    local scaleBeforeSettingsWheel = ns.db.textScale
+    scrollRow.__scripts.OnMouseWheel(scrollRow, 1)
+    check(
+        "settings wheel adjusts numeric row without zooming",
+        ns.db.scrolloff == 4 and ns.db.textScale == scaleBeforeSettingsWheel,
+        tostring(ns.db.scrolloff) .. " / " .. tostring(ns.db.textScale)
+    )
+    scrollRow.__scripts.OnMouseWheel(scrollRow, -1)
+    check("settings wheel reverses numeric row", ns.db.scrolloff == 3)
 
+    corePage.cursor = itemIndexFor(corePage, "auto")
+    corePage:Render()
+    local autoRow
+    for _, row in ipairs(corePage.rows) do
+        if type(row.definition) == "table" and row.definition.id == "auto" then
+            autoRow = row
+            break
+        end
+    end
+    local autoBeforeLeft = ns.db.autoShow
+    autoRow.__scripts.OnMouseDown(autoRow, 1)
+    check(
+        "settings left click selects without toggling",
+        ns.db.autoShow == autoBeforeLeft and corePage.cursor == itemIndexFor(corePage, "auto")
+    )
+    autoRow.__scripts.OnMouseDown(autoRow, 2)
+    check("settings right click toggles switch", ns.db.autoShow == not autoBeforeLeft)
+    autoRow.__scripts.OnMouseDown(autoRow, 2)
+    check("settings right click toggles switch back", ns.db.autoShow == autoBeforeLeft)
+
+    check(
+        "settings uses sidebar navigation",
+        settingsPanel.sidebar ~= nil
+            and settingsPanel.tabButtons.actionhouse ~= nil
+            and settingsPanel.tabButtons.actionhouse:IsShown()
+    )
+    check("settings find selects matching row", settingsPanel:FindSetting("Text size") == true)
+    check(
+        "settings find selected Text size",
+        corePage.cursor == itemIndexFor(corePage, "text")
+            and settingsPanel.activeId == "actionhouse"
+    )
+    corePage.cursor = itemIndexFor(corePage, "auto")
+    corePage:Render()
+    corePage:JumpSection(1)
+    check(
+        "settings section jump moves to next section setting",
+        corePage.items[corePage.cursor].definition ~= nil
+            and corePage.items[corePage.cursor].definition.group ~= "General"
+    )
+
+    corePage.cursor = itemIndexFor(corePage, "scrolloff")
+    corePage:Render()
     press("Enter")
     check(
-        "settings number opens exact entry while keeping settings open",
-        ns.UI.prompt:IsShown() and settingsPanel:IsShown() and ns.UI.state.mode == "SETTINGS",
-        tostring(ns.UI.prompt:IsShown()) .. " / " .. tostring(ns.UI.state.mode)
+        "settings number opens filter-style exact editor",
+        corePage:IsEditingText()
+            and not ns.UI.prompt:IsShown()
+            and settingsPanel:IsShown()
+            and ns.UI.state.mode == "SETTINGS",
+        tostring(corePage:IsEditingText()) .. " / " .. tostring(ns.UI.state.mode)
     )
-    ns.UI.prompt.edit:SetText("7")
-    ns.UI.prompt:Submit()
+    press("l")
+    check(
+        "letters in settings numeric editor do not switch tabs",
+        settingsPanel:IsShown()
+            and settingsPanel.activeId == "actionhouse"
+            and corePage:IsEditingText()
+    )
+    corePage.editorBox:SetText("7")
+    press("Enter")
     flushTimers()
     check(
         "settings exact number entry applies and returns to settings",
         ns.db.scrolloff == 7
+            and not corePage:IsEditingText()
             and not ns.UI.prompt:IsShown()
             and settingsPanel:IsShown()
             and ns.UI.state.mode == "SETTINGS"

@@ -25,6 +25,10 @@ function PluginManager:New(host, parent)
     self.frame = CreateFrame("Frame", nil, parent)
     self.frame:SetAllPoints(parent)
     self.frame:EnableMouse(true)
+    self.frame:EnableMouseWheel(true)
+    self.frame:SetScript("OnMouseWheel", function(_, delta)
+        self:Scroll(delta > 0 and -2 or 2)
+    end)
     self.frame:Hide()
 
     self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
@@ -34,6 +38,8 @@ function PluginManager:New(host, parent)
     for index = 1, MAX_VISIBLE do
         local row = CreateFrame("Frame", nil, self.frame)
         row:EnableMouse(true)
+        row:EnableMouseWheel(true)
+        row.hovered = false
         row.bg = row:CreateTexture(nil, "BACKGROUND")
         row.bg:SetAllPoints()
         row.bar = row:CreateTexture(nil, "BORDER")
@@ -60,13 +66,32 @@ function PluginManager:New(host, parent)
         row.value:SetWordWrap(false)
 
         row:SetScript("OnMouseDown", function(_, button)
-            if button ~= 1 or not row.entryId then
+            if not row.entryId then
                 return
             end
             self.cursor = row.itemIndex
-            self:Change(row.entryId)
+            if button == 2 then
+                self:Change(row.entryId)
+            else
+                self:Render()
+            end
             if ns.UI then
                 ns.UI:FocusKeys()
+            end
+        end)
+        row:SetScript("OnMouseWheel", function(_, delta)
+            self:Scroll(delta > 0 and -2 or 2)
+        end)
+        row:SetScript("OnEnter", function()
+            row.hovered = true
+            if self:IsShown() then
+                self:Render()
+            end
+        end)
+        row:SetScript("OnLeave", function()
+            row.hovered = false
+            if self:IsShown() then
+                self:Render()
             end
         end)
         row:Hide()
@@ -140,17 +165,30 @@ function PluginManager:Layout()
     local height = self.frame:GetHeight() or 0
     local bodyHeight = math.max(S(ROW_HEIGHT), height - S(26))
     self.visibleRows = math.max(1, math.min(MAX_VISIBLE, math.floor(bodyHeight / S(ROW_HEIGHT))))
-    if self.cursor < self.top then
-        self.top = self.cursor
-    elseif self.cursor >= self.top + self.visibleRows then
-        self.top = self.cursor - self.visibleRows + 1
-    end
     local maxTop = math.max(1, #self.entries - self.visibleRows + 1)
     if self.top > maxTop then
         self.top = maxTop
     end
     if self.top < 1 then
         self.top = 1
+    end
+end
+
+function PluginManager:EnsureCursorVisible()
+    local visible = self.visibleRows or 8
+    if self.cursor < self.top then
+        self.top = self.cursor
+    elseif self.cursor >= self.top + visible then
+        self.top = self.cursor - visible + 1
+    end
+end
+
+function PluginManager:Scroll(delta)
+    local maxTop = math.max(1, #self.entries - (self.visibleRows or 8) + 1)
+    self.top = math.max(1, math.min(maxTop, (self.top or 1) + delta))
+    self:Render()
+    if ns.UI then
+        ns.UI:FocusKeys()
     end
 end
 
@@ -179,6 +217,7 @@ function PluginManager:Move(delta)
         return
     end
     self.cursor = math.max(1, math.min(#self.entries, self.cursor + delta))
+    self:EnsureCursorVisible()
     self:Layout()
     self:Render()
 end
@@ -188,8 +227,21 @@ function PluginManager:MoveTo(index)
         return
     end
     self.cursor = math.max(1, math.min(#self.entries, index))
+    self:EnsureCursorVisible()
     self:Layout()
     self:Render()
+end
+
+function PluginManager:SelectId(id)
+    for index, entry in ipairs(self.entries) do
+        if entry.id == id then
+            self.cursor = index
+            self:EnsureCursorVisible()
+            self:Render()
+            return true
+        end
+    end
+    return false
 end
 
 function PluginManager:Render()
@@ -233,6 +285,9 @@ function PluginManager:Render()
                 row.bg:SetColorTexture(c.cursorFill[1], c.cursorFill[2], c.cursorFill[3], c.cursorFill[4])
                 row.bar:SetColorTexture(c.cursorBar[1], c.cursorBar[2], c.cursorBar[3], c.cursorBar[4])
                 row.bar:Show()
+            elseif row.hovered then
+                row.bg:SetColorTexture(c.tabInactiveBg[1], c.tabInactiveBg[2], c.tabInactiveBg[3], 0.45)
+                row.bar:Hide()
             else
                 row.bg:SetColorTexture(0, 0, 0, 0)
                 row.bar:Hide()
