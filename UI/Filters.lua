@@ -137,6 +137,18 @@ function Filters:New(parent)
             self.cursor = itemIndex
             self:AdjustLevel(item.which, (delta > 0 and 1 or -1) * self:AdjustStep())
         end)
+        row:SetScript("OnEnter", function()
+            row.hovered = true
+            if row.itemIndex then
+                self.hoveredIndex = row.itemIndex
+            end
+        end)
+        row:SetScript("OnLeave", function()
+            row.hovered = false
+            if self.hoveredIndex == row.itemIndex then
+                self.hoveredIndex = nil
+            end
+        end)
         row:Hide()
         self.rows[index] = row
     end
@@ -225,6 +237,7 @@ function Filters:New(parent)
     self.editPreview = nil
     self.previousMode = nil
     self.pendingG = false
+    self.hoveredIndex = nil
 
     self:ApplyTheme()
     return self
@@ -387,6 +400,10 @@ function Filters:Render()
         local frame = self.rows[index]
         local itemIndex = self.top + index - 1
         local item = self.items[itemIndex]
+        frame.itemIndex = itemIndex
+        if frame.hovered then
+            self.hoveredIndex = item and itemIndex or nil
+        end
         local render = rawget(frame, "render")
         if not render then
             render = {}
@@ -526,9 +543,12 @@ function Filters:PositionEditor()
     self.editorFrame:Show()
 end
 
-function Filters:BeginLevelEdit(which)
+function Filters:BeginLevelEdit(which, initialText)
     local field = which == "min" and "minLevel" or "maxLevel"
-    local initial = self.draft[field] and tostring(self.draft[field]) or ""
+    local initial = initialText
+    if initial == nil then
+        initial = self.draft[field] and tostring(self.draft[field]) or ""
+    end
     self.editing = which
     self.editPreview = initial
     self.itemsDirty = true
@@ -536,8 +556,10 @@ function Filters:BeginLevelEdit(which)
     self:PositionEditor()
     self.editorBox:SetText(initial)
     self.editorBox:SetFocus()
-    if self.editorBox.HighlightText then
+    if initialText == nil and self.editorBox.HighlightText then
         self.editorBox:HighlightText()
+    elseif self.editorBox.SetCursorPosition then
+        self.editorBox:SetCursorPosition(#initial)
     end
 end
 
@@ -764,6 +786,20 @@ function Filters:Key(token, isRepeat)
             self:Render()
         end
         return true
+    end
+    if not self:IsEditingText() then
+        local hovered = self.hoveredIndex and self.items[self.hoveredIndex]
+        if hovered and hovered.kind == "level" then
+            if token == "i" or token == "e" then
+                self.cursor = self.hoveredIndex
+                self:BeginLevelEdit(hovered.which)
+                return true
+            elseif type(token) == "string" and token:match("^%d$") then
+                self.cursor = self.hoveredIndex
+                self:BeginLevelEdit(hovered.which, token)
+                return true
+            end
+        end
     end
     if token == "Esc" or token == "q" or token == "Q" then
         self:Hide()

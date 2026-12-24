@@ -169,12 +169,16 @@ function SettingsPage:New(tools, parent, provider)
         end)
         row.valueHit:SetScript("OnEnter", function()
             row.valueHovered = true
+            self.hoveredValueRow = row
             if self:IsShown() then
                 self:Render()
             end
         end)
         row.valueHit:SetScript("OnLeave", function()
             row.valueHovered = false
+            if self.hoveredValueRow == row then
+                self.hoveredValueRow = nil
+            end
             if self:IsShown() then
                 self:Render()
             end
@@ -484,16 +488,21 @@ function SettingsPage:PositionEditor()
     self.editorFrame:Show()
 end
 
-function SettingsPage:BeginLevelEdit(definition)
-    local initial = tostring(self.provider:Get(definition.id) or "")
+function SettingsPage:BeginLevelEdit(definition, initialText)
+    local initial = initialText
+    if initial == nil then
+        initial = tostring(self.provider:Get(definition.id) or "")
+    end
     self.editing = definition.id
     self.editPreview = initial
     self:Render()
     self:PositionEditor()
     self.editorBox:SetText(initial)
     self.editorBox:SetFocus()
-    if self.editorBox.HighlightText then
+    if initialText == nil and self.editorBox.HighlightText then
         self.editorBox:HighlightText()
+    elseif self.editorBox.SetCursorPosition then
+        self.editorBox:SetCursorPosition(#initial)
     end
 end
 
@@ -638,6 +647,10 @@ function SettingsPage:Render()
                 row.minus:Hide()
                 row.plus:Hide()
                 row.valueHit:Hide()
+                if self.hoveredValueRow == row then
+                    self.hoveredValueRow = nil
+                    row.valueHovered = false
+                end
                 row.bar:Hide()
                 row.bg:SetColorTexture(0, 0, 0, 0)
             else
@@ -721,6 +734,10 @@ function SettingsPage:Render()
             row.definition = nil
             row.heading = nil
             row.valueHit:Hide()
+            if self.hoveredValueRow == row then
+                self.hoveredValueRow = nil
+                row.valueHovered = false
+            end
             row:Hide()
         end
     end
@@ -796,6 +813,20 @@ function SettingsPage:JumpSection(direction)
 end
 
 function SettingsPage:Key(token, isRepeat)
+    if not self:IsEditingText() and self.hoveredValueRow and self.hoveredValueRow.definition then
+        local definition = self.hoveredValueRow.definition
+        if definition.kind == "number" then
+            if token == "i" or token == "e" then
+                self.cursor = self.hoveredValueRow.itemIndex
+                self:BeginLevelEdit(definition)
+                return true
+            elseif type(token) == "string" and token:match("^%d$") then
+                self.cursor = self.hoveredValueRow.itemIndex
+                self:BeginLevelEdit(definition, token)
+                return true
+            end
+        end
+    end
     if token == "{" then
         self:JumpSection(-1)
     elseif token == "}" then
