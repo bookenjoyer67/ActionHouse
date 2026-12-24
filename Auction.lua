@@ -825,6 +825,7 @@ function Auction:OnClose()
     self.keyWaiters = {}
     self.favoritesQuery = false
     self.exactSearch = false
+    self.browseQueued = nil
     self.queryRaw = ""
     self.category = nil
     self.filters = ns.Filters and ns.Filters.Default() or nil
@@ -921,6 +922,25 @@ function Auction:Search(text)
     else
         previousRows = self.browseSnapshot or {}
     end
+
+    if self.pending == "browse" then
+        if parsed then
+            self.queryText = parsed.text
+            self.queryRaw = parsed.raw
+            self.exactSearch = parsed.exact
+        end
+        self.category = nextCategory
+        self.hasQueried = true
+        self.favoritesQuery = false
+        self.mode = "browse"
+        self.detail = nil
+        self.browseQueued = text
+        self.diagnostics = self.diagnostics or {}
+        self.diagnostics.queuedSearches = (self.diagnostics.queuedSearches or 0) + 1
+        self:Notify("Search queued...")
+        return
+    end
+    self.browseQueued = nil
 
     if parsed then
         self.queryText = parsed.text
@@ -2840,6 +2860,14 @@ function Auction:OnEvent(event, ...)
         end
         self:ClearPending()
         self.lastError = nil
+        if self.browseQueued then
+            local queued = self.browseQueued
+            self.browseQueued = nil
+            self.diagnostics = self.diagnostics or {}
+            self.diagnostics.supersededSearches = (self.diagnostics.supersededSearches or 0) + 1
+            self:Search(queued)
+            return
+        end
         local ok, results = call("GetBrowseResults")
         self:SetBrowseResults((ok and type(results) == "table") and results or {}, false)
         self:Changed(true)
@@ -2876,6 +2904,12 @@ function Auction:OnEvent(event, ...)
         end
         self:ResetBrowseRequests()
         self:ClearPending()
+        if self.browseQueued then
+            local queued = self.browseQueued
+            self.browseQueued = nil
+            self:Search(queued)
+            return
+        end
         self.lastError = "Auction house browse failed."
         self:Notify(self.lastError, true)
         if ns.Actions and ns.Actions.OnAuctionFailed then

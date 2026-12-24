@@ -161,6 +161,8 @@ function Memory:Snapshot()
         browseUpdates = diagnostics.browseUpdates or 0,
         browseBuildsDuringScan = diagnostics.browseBuildsDuringScan or 0,
         ignoredBrowseEvents = diagnostics.ignoredBrowseEvents or 0,
+        queuedSearches = diagnostics.queuedSearches or 0,
+        supersededSearches = diagnostics.supersededSearches or 0,
         maxBrowseRows = diagnostics.maxBrowseRows or 0,
         snapshotCalls = scan.snapshotCalls or 0,
         marketCache = marketCount,
@@ -234,11 +236,13 @@ function Memory:Format(snapshot)
             delta("uiRows")
         ),
         string.format(
-            "browse work: %d updates, %d full builds, %d during scans, %d unsolicited ignored%s",
+            "browse work: %d updates, %d full builds, %d during scans, %d unsolicited ignored, %d searches coalesced (%d discarded)%s",
             snapshot.browseUpdates,
             snapshot.buildRowsCalls,
             snapshot.browseBuildsDuringScan,
             snapshot.ignoredBrowseEvents,
+            snapshot.queuedSearches or 0,
+            snapshot.supersededSearches or 0,
             delta("browseUpdates")
         ),
         string.format(
