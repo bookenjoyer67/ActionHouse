@@ -652,10 +652,7 @@ function Sell:ResumePriceAfterMarket()
 end
 
 function Sell:RequestPrice(form, isRetry)
-    if scanLocked() then
-        return false
-    end
-    if self.form ~= form or self.posting or form.priceQueryToken then
+    if self.form ~= form or self.posting then
         return false
     end
     if not form.autoPrice or form.priceTouched or type(form.itemKey) ~= "table" then
@@ -663,10 +660,19 @@ function Sell:RequestPrice(form, isRetry)
         form.priceWaitingForMarket = nil
         return false
     end
+    form.priceFetching = true
+    if scanLocked() then
+        form.priceWaitingForMarket = true
+        form.priceLookup = "searching"
+        self:RenderForm()
+        return false
+    end
+    if form.priceQueryToken then
+        return false
+    end
     if ns.Manage and type(ns.Manage.StopMarketScan) == "function" then
         ns.Manage:StopMarketScan()
     end
-    form.priceFetching = true
     if ns.Manage and type(ns.Manage.IsMarketQueryPending) == "function" and ns.Manage:IsMarketQueryPending() then
         form.priceWaitingForMarket = true
         form.priceLookup = "searching"
@@ -1605,6 +1611,9 @@ function Sell:OpenForm(row)
     }
     self.form.itemKey, self.form.itemKeyInfo = self:GetItemKey(location, info.itemID)
     self:ApplyDefaultPrice(self.form)
+    if self.form.autoPrice then
+        self.form.priceFetching = true
+    end
 
     if ns.UI and ns.UI.ShowSellForm then
         ns.UI:ShowSellForm(self.form)
@@ -1747,6 +1756,9 @@ function Sell:OpenBatchForm(rows)
     }
     self.form.itemKey, self.form.itemKeyInfo = self:GetItemKey(firstStack.location, itemID)
     self:ApplyDefaultPrice(self.form)
+    if self.form.autoPrice then
+        self.form.priceFetching = true
+    end
 
     if ns.UI and ns.UI.ShowSellForm then
         ns.UI:ShowSellForm(self.form)
