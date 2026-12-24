@@ -128,12 +128,18 @@ local function eachSample(record, callback)
     end
 end
 
+local cachedRealmName
+
 local function realmName()
+    if cachedRealmName then
+        return cachedRealmName
+    end
     local getRealm = rawget(_G, "GetNormalizedRealmName") or rawget(_G, "GetRealmName")
     if type(getRealm) == "function" then
         local ok, value = pcall(getRealm)
         if ok and value and tostring(value) ~= "" then
-            return tostring(value)
+            cachedRealmName = tostring(value)
+            return cachedRealmName
         end
     end
     return "?"
@@ -315,24 +321,32 @@ function History:EnforceItemLimit(keepKey)
         return
     end
     local count = itemCount(store)
-    while count > MAX_ITEMS do
-        local oldestKey, oldestUpdated
-        for key, record in pairs(store.items) do
-            if key ~= keepKey then
-                local updated = tonumber(record.updated) or 0
-                if not oldestUpdated or updated < oldestUpdated then
-                    oldestKey = key
-                    oldestUpdated = updated
-                end
-            end
+    local excess = count - MAX_ITEMS
+    if excess <= 0 then
+        storeCounts[store] = count
+        return
+    end
+    local candidates = {}
+    for key, record in pairs(store.items) do
+        if key ~= keepKey then
+            candidates[#candidates + 1] = {
+                key = key,
+                updated = tonumber(record.updated) or 0,
+            }
         end
-        if not oldestKey then
+    end
+    table.sort(candidates, function(left, right)
+        return left.updated < right.updated
+    end)
+    local removed = 0
+    for index = 1, #candidates do
+        if removed >= excess then
             break
         end
-        store.items[oldestKey] = nil
-        count = count - 1
+        store.items[candidates[index].key] = nil
+        removed = removed + 1
     end
-    storeCounts[store] = count
+    storeCounts[store] = count - removed
 end
 
 function History:Record(itemID, sample, opts)
@@ -397,47 +411,75 @@ function History:Record(itemID, sample, opts)
     end
 
     normalizeRecord(record)
-    local samples = unpackSamples(record.packed)
-    local last = samples[#samples]
+    local packed = record.packed
+    local count = sampleCount(record)
     local added = true
-    local qty = tonumber(sample.qty) or 0
-    local count = tonumber(sample.count) or 0
-    if last and coalesceWindow > 0 and t >= last.t and (t - last.t) < coalesceWindow then
-        last.min = minPrice
-        last.market = marketPrice
-        last.qty = qty
-        last.count = count
-        last.src = source
+    local sampleQty = tonumber(sample.qty) or 0
+    local sampleCountValue = tonumber(sample.count) or 0
+    local lastOffset = count > 0 and ((count - 1) * SAMPLE_STRIDE + 1) or nil
+    local lastT = lastOffset and (tonumber(packed[lastOffset]) or 0) or nil
+    if lastOffset and coalesceWindow > 0 and t >= lastT and (t - lastT) < coalesceWindow then
+        packed[lastOffset + 1] = minPrice
+        packed[lastOffset + 2] = marketPrice
+        packed[lastOffset + 3] = sampleQty
+        packed[lastOffset + 4] = sampleCountValue
+        packed[lastOffset + 5] = source
         added = false
     else
-        if last and t < last.t and not opts.outOfOrder then
-            t = last.t
+        if lastOffset and t < lastT and not opts.outOfOrder then
+            t = lastT
         end
-        local entry = {
-            t = t,
-            min = minPrice,
-            market = marketPrice,
-            qty = qty,
-            count = count,
-            src = source,
-        }
-        if opts.outOfOrder and #samples > 0 and t < samples[#samples].t then
-            local index = #samples + 1
-            for candidateIndex, candidate in ipairs(samples) do
-                if t < candidate.t then
-                    index = candidateIndex
+        if opts.outOfOrder and count > 0 and t < lastT then
+            local insertIndex = count + 1
+            for index = 1, count do
+                local offset = (index - 1) * SAMPLE_STRIDE + 1
+                if t < (tonumber(packed[offset]) or 0) then
+                    insertIndex = index
                     break
                 end
             end
-            table.insert(samples, index, entry)
+            local combined = {}
+            local target = 1
+            for index = 1, count do
+                if index == insertIndex then
+                    combined[target] = t
+                    combined[target + 1] = minPrice
+                    combined[target + 2] = marketPrice
+                    combined[target + 3] = sampleQty
+                    combined[target + 4] = sampleCountValue
+                    combined[target + 5] = source
+                    target = target + SAMPLE_STRIDE
+                end
+                local offset = (index - 1) * SAMPLE_STRIDE + 1
+                for field = 0, SAMPLE_STRIDE - 1 do
+                    combined[target + field] = packed[offset + field]
+                end
+                target = target + SAMPLE_STRIDE
+            end
+            if insertIndex > count then
+                combined[target] = t
+                combined[target + 1] = minPrice
+                combined[target + 2] = marketPrice
+                combined[target + 3] = sampleQty
+                combined[target + 4] = sampleCountValue
+                combined[target + 5] = source
+            end
+            record.packed = combined
         else
-            samples[#samples + 1] = entry
+            local offset = count * SAMPLE_STRIDE + 1
+            packed[offset] = t
+            packed[offset + 1] = minPrice
+            packed[offset + 2] = marketPrice
+            packed[offset + 3] = sampleQty
+            packed[offset + 4] = sampleCountValue
+            packed[offset + 5] = source
         end
     end
 
-    record.packed = packSamples(samples)
     self:PruneRecord(record, now)
-    self:EnforceItemLimit(key)
+    if not opts.deferLimit then
+        self:EnforceItemLimit(key)
+    end
     bumpRevision(store)
     return record, added
 end
@@ -861,12 +903,16 @@ function History:ImportAuctionatorHistory(itemID, itemKey, name, opts)
                     name = name,
                     coalesce = 0,
                     outOfOrder = true,
+                    deferLimit = true,
                 })
                 if added then
                     recorded = recorded + 1
                 end
             end
         end
+    end
+    if not opts.deferLimit then
+        self:EnforceItemLimit(nil)
     end
     return recorded, considered
 end
@@ -949,12 +995,14 @@ function History:SyncAuctionator(scope)
         local added = self:ImportAuctionatorHistory(candidate.itemID, candidate.itemKey, candidate.name, {
             itemLink = candidate.itemLink,
             dbKey = candidate.dbKey,
+            deferLimit = true,
         })
         if added > 0 then
             result.updated = result.updated + 1
             result.samples = result.samples + added
         end
     end
+    self:EnforceItemLimit(nil)
     return result
 end
 
@@ -1017,6 +1065,7 @@ function History:RecordScan()
                 key = candidate.key,
                 itemKey = candidate.itemKey,
                 name = candidate.name,
+                deferLimit = true,
             })
             if added then
                 recorded = recorded + 1
@@ -1024,9 +1073,11 @@ function History:RecordScan()
         end
         local imported = self:ImportAuctionatorHistory(candidate.itemID, candidate.itemKey, candidate.name, {
             itemLink = candidate.itemLink,
+            deferLimit = true,
         })
         recorded = recorded + (tonumber(imported) or 0)
     end
+    self:EnforceItemLimit(nil)
     return recorded
 end
 
