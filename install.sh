@@ -23,6 +23,7 @@ fi
 if [[ ${#excludes[@]} -eq 0 ]]; then
     excludes=(--exclude=.git --exclude=.github --exclude=.gitignore --exclude=.pkgmeta
               --exclude=.selene.toml --exclude=stylua.toml --exclude=install.sh
+              --exclude=release.sh --exclude=AGENTS.md --exclude=INPUT.md
               --exclude=tests --exclude=dist --exclude=.release
               --exclude=ActionHouse_Auctionator --exclude=ActionHouse_CheapUpgrades)
 fi

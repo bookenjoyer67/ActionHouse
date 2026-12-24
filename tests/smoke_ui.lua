@@ -11589,7 +11589,32 @@ function InputSim.runContractTests()
         filtersPanel.draft.uncollected == filterUncollected and filtersPanel.cursor == 3,
         tostring(filtersPanel.draft.uncollected)
     )
+    for _, token in ipairs({ "l", "d", "Tab" }) do
+        filtersPanel:Hide(true)
+        ns.UI:SetTab("buy")
+        filtersPanel:Show()
+        flushTimers()
+        send(token)
+        check(
+            "contract: filter next tab alias " .. token,
+            not filtersPanel:IsShown() and ns.UI.state.tab ~= "buy",
+            tostring(ns.UI.state.tab) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "h", "a", "S-Tab" }) do
+        filtersPanel:Hide(true)
+        ns.UI:SetTab("buy")
+        filtersPanel:Show()
+        flushTimers()
+        send(token)
+        check(
+            "contract: filter previous tab alias " .. token,
+            not filtersPanel:IsShown() and ns.UI.state.tab ~= "buy",
+            tostring(ns.UI.state.tab) .. " for " .. token
+        )
+    end
     filtersPanel:Hide()
+    ns.UI:SetTab("buy")
     InputSim.simulatePointer(nil)
     flushTimers()
 
