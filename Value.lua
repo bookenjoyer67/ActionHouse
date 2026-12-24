@@ -99,7 +99,25 @@ local function summarize(key, record)
     return cached
 end
 
-function Value:Compare(row)
+local function historyKeyFor(row)
+    local itemID = row.itemID
+    local itemKey = row.itemKey
+    if row.__valueHistoryKeyReady and row.__valueHistoryKeyID == itemID and row.__valueHistoryKeyItemKey == itemKey then
+        return row.__valueHistoryKey or nil
+    end
+    local History = ns.History
+    if not History or type(History.KeyFor) ~= "function" then
+        return nil
+    end
+    local key = History:KeyFor(itemID, itemKey)
+    row.__valueHistoryKeyReady = true
+    row.__valueHistoryKeyID = itemID
+    row.__valueHistoryKeyItemKey = itemKey
+    row.__valueHistoryKey = key or false
+    return key
+end
+
+local function compareValues(self, row)
     if not eligible(row) then
         return nil
     end
@@ -107,15 +125,11 @@ function Value:Compare(row)
     if not price or price <= 0 then
         return nil
     end
-    local History = ns.History
-    if not History or type(History.KeyFor) ~= "function" then
-        return nil
-    end
-    local key = History:KeyFor(row.itemID, row.itemKey)
+    local key = historyKeyFor(row)
     if not key then
         return nil
     end
-    local record = History:GetRecordByKey(key)
+    local record = ns.History:GetRecordByKey(key)
     if not record then
         return nil
     end
@@ -125,6 +139,28 @@ function Value:Compare(row)
     end
     local pct = ((price - cached.typical) / cached.typical) * 100
     local rounded = math.floor(pct + 0.5)
+    return key, price, cached, pct, rounded
+end
+
+local function labelFor(cached, rounded)
+    local labels = cached.labels
+    if not labels then
+        labels = {}
+        cached.labels = labels
+    end
+    local label = labels[rounded]
+    if label == nil then
+        label = rounded == 0 and "typ" or string.format("%+d%%", rounded)
+        labels[rounded] = label
+    end
+    return label
+end
+
+function Value:Compare(row)
+    local key, price, cached, pct, rounded = compareValues(self, row)
+    if not key then
+        return nil
+    end
     return {
         key = key,
         price = price,
@@ -134,7 +170,7 @@ function Value:Compare(row)
         count = cached.count,
         span = cached.span,
         auctionatorCount = cached.auctionatorCount or 0,
-        label = rounded == 0 and "typ" or string.format("%+d%%", rounded),
+        label = labelFor(cached, rounded),
     }
 end
 
@@ -142,23 +178,37 @@ function Value:Annotate(row)
     if type(row) ~= "table" then
         return row
     end
-    local compare = self:Compare(row)
-    row.valuePct = compare and compare.pct or nil
-    row.valueText = compare and compare.label or nil
-    row.valueDetail = nil
-    if compare then
+    local key, _, cached, pct, rounded = compareValues(self, row)
+    if not key then
+        row.valuePct = nil
+        row.valueText = nil
+        row.valueDetail = nil
+        return row
+    end
+    local label = labelFor(cached, rounded)
+    local details = cached.details
+    if not details then
+        details = {}
+        cached.details = details
+    end
+    local detail = details[rounded]
+    if detail == nil then
         local sourceNote = ""
-        if (compare.auctionatorCount or 0) > 0 then
-            sourceNote = string.format(", %d Auctionator", compare.auctionatorCount)
+        if (cached.auctionatorCount or 0) > 0 then
+            sourceNote = string.format(", %d Auctionator", cached.auctionatorCount)
         end
-        row.valueDetail = string.format(
+        detail = string.format(
             "%s vs typical (%s, %d samples%s)",
-            compare.label,
-            ns.Money.FormatShort(compare.typical),
-            compare.count,
+            label,
+            ns.Money.FormatShort(cached.typical),
+            cached.count,
             sourceNote
         )
+        details[rounded] = detail
     end
+    row.valuePct = pct
+    row.valueText = label
+    row.valueDetail = detail
     return row
 end
 

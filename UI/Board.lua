@@ -315,8 +315,8 @@ function Board:Render()
         return
     end
     local theme = colors()
-    self.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], theme.panelBg[4])
-    self.borderTop:SetColorTexture(theme.border[1], theme.border[2], theme.border[3], theme.border[4])
+    ns.SetTextureColor(self.bg, theme.panelBg)
+    ns.SetTextureColor(self.borderTop, theme.border)
     local title = "Targets"
     local header = ""
     local footer = ""
@@ -389,39 +389,73 @@ function Board:Render()
         local frame = self.rows[index]
         local itemIndex = self.top + index - 1
         local item = self.items[itemIndex]
+        local render = rawget(frame, "render")
+        if not render then
+            render = {}
+            frame.render = render
+        end
         if item then
             local highlighted = itemIndex == self.cursor
-            frame:Show()
+            if render.shown ~= true then
+                frame:Show()
+                render.shown = true
+            end
             if highlighted then
-                frame.bg:SetColorTexture(theme.tabActiveBg[1], theme.tabActiveBg[2], theme.tabActiveBg[3], 0.9)
-                frame.bar:SetColorTexture(theme.cursorBar[1], theme.cursorBar[2], theme.cursorBar[3], 1)
-                frame.bar:Show()
+                ns.SetTextureColor(frame.bg, theme.tabActiveBg, 0.9)
+                ns.SetTextureColor(frame.bar, theme.cursorBar, 1)
+                if render.barShown ~= true then
+                    frame.bar:Show()
+                    render.barShown = true
+                end
             else
-                frame.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], 0.35)
-                frame.bar:Hide()
+                ns.SetTextureColor(frame.bg, theme.panelBg, 0.35)
+                if render.barShown ~= false then
+                    frame.bar:Hide()
+                    render.barShown = false
+                end
             end
             local gutterNumber = highlighted and tostring(itemIndex) or tostring(math.abs(itemIndex - self.cursor))
-            frame.gutter:SetText(gutterNumber)
+            if render.gutter ~= gutterNumber then
+                render.gutter = gutterNumber
+                frame.gutter:SetText(gutterNumber)
+            end
             setColor(frame.gutter, highlighted and theme.gold or theme.dim)
-            frame.text:SetText(tostring(item.text or ""))
+            local text = tostring(item.text or "")
+            if render.text ~= text then
+                render.text = text
+                frame.text:SetText(text)
+            end
             setColor(frame.text, rowColor(item.status, highlighted))
-        else
+        elseif render.shown ~= false then
             frame:Hide()
+            render.shown = false
         end
     end
     if #self.items == 0 then
         local empty = self.rows[1]
-        empty:Show()
-        empty.bg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], 0)
-        empty.bar:Hide()
+        if empty.render.shown ~= true then
+            empty:Show()
+            empty.render.shown = true
+        end
+        ns.SetTextureColor(empty.bg, theme.panelBg, 0)
+        if empty.render.barShown ~= false then
+            empty.bar:Hide()
+            empty.render.barShown = false
+        end
         local text = "No wants yet. Add one with :want <item> <= <price>."
         if self.kind == "kits" then
             text = "No kits yet. Add a component with :kit add <name> <qty> <item> <= <price>."
         elseif self.kind == "kit" then
             text = "This kit has no components."
         end
-        empty.gutter:SetText("")
-        empty.text:SetText(text)
+        if empty.render.gutter ~= "" then
+            empty.render.gutter = ""
+            empty.gutter:SetText("")
+        end
+        if empty.render.text ~= text then
+            empty.render.text = text
+            empty.text:SetText(text)
+        end
         setColor(empty.text, theme.dim)
     end
 end

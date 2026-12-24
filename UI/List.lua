@@ -85,9 +85,36 @@ local QUALITY_FALLBACK = {
 
 local COLORS = ns.Theme:Current()
 
+local ROW_SIGNATURE_FIELDS = {
+    "name",
+    "valueText",
+    "view",
+    "itemKey",
+    "itemID",
+    "quality",
+    "level",
+    "qty",
+    "quantity",
+    "price",
+    "bid",
+    "buyout",
+    "unitPrice",
+    "time",
+    "kind",
+    "status",
+    "marketLabel",
+    "marketCode",
+    "slot",
+    "pct",
+    "specText",
+    "replacesText",
+    "upgradeText",
+    "gain",
+    "valuePct",
+}
+
 local function qualityColor(quality)
-    local theme = ns.Theme and ns.Theme:Current()
-    local override = theme and theme.quality and theme.quality[quality]
+    local override = COLORS.quality and COLORS.quality[quality]
     if override and override[1] then
         return override[1], override[2], override[3]
     end
@@ -718,13 +745,16 @@ function List:CreateRow(index)
     row.render = {
         text = {},
         color = {},
+        rowValues = {},
         visualColor = {},
         cursorColor = {},
         cursorTopColor = {},
         cursorBottomColor = {},
         nameBoxBgColor = {},
         nameBoxEdgeColor = {},
+        shown = false,
     }
+    row:Hide()
     self.rowFrames[index] = row
     return row
 end
@@ -761,10 +791,14 @@ function List:Refresh()
     local first = self.state.top
     local last = math.min(#self.state.rows, first + visible - 1)
     local visualFrom, visualTo = self.state:GetVisualRange()
+    local favoriteRevision = ns.Auction and ns.Auction.favoriteRevision or 0
+    local cursor = self.state.cursor
+    local shownCount = math.max(0, last - first + 1)
 
-    for index, row in ipairs(self.rowFrames) do
+    for index = 1, shownCount do
+        local row = self.rowFrames[index]
         local dataIndex = first + index - 1
-        if dataIndex <= last then
+        if row then
             local data = self.state.rows[dataIndex]
             local render = row.render
             row.dataIndex = dataIndex
@@ -852,12 +886,37 @@ function List:Refresh()
                 end
             end
 
+            local dataChanged = false
+            local rowValues = render.rowValues
+            for valueIndex, field in ipairs(ROW_SIGNATURE_FIELDS) do
+                local fieldValue = data[field]
+                if rowValues[valueIndex] ~= fieldValue then
+                    rowValues[valueIndex] = fieldValue
+                    dataChanged = true
+                end
+            end
+            if render.favoriteRevision ~= favoriteRevision then
+                render.favoriteRevision = favoriteRevision
+                dataChanged = true
+            end
+            if render.indexSlot ~= dataIndex or render.indexCursor ~= cursor then
+                render.indexSlot = dataIndex
+                render.indexCursor = cursor
+                render.indexValue = cellText("index", data, dataIndex, cursor)
+            end
             local nameText
             local nameValue
             for columnIndex, column in ipairs(self.columns) do
                 local text = row.texts[columnIndex]
                 if text then
-                    local value = cellText(column.key, data, dataIndex, self.state.cursor)
+                    local value
+                    if column.key == "index" then
+                        value = render.indexValue
+                    elseif dataChanged or render.text[columnIndex] == nil then
+                        value = cellText(column.key, data, dataIndex, cursor)
+                    else
+                        value = render.text[columnIndex]
+                    end
                     if render.text[columnIndex] ~= value then
                         text:SetText(value)
                         render.text[columnIndex] = value
@@ -918,7 +977,11 @@ function List:Refresh()
                     render.nameBoxShown = false
                 end
             end
-        else
+        end
+    end
+    for index = shownCount + 1, self.renderedRows or 0 do
+        local row = self.rowFrames[index]
+        if row then
             row.dataIndex = nil
             if row.render.shown ~= false then
                 row:Hide()
@@ -926,6 +989,7 @@ function List:Refresh()
             end
         end
     end
+    self.renderedRows = shownCount
 end
 
 function List:ApplyTheme()

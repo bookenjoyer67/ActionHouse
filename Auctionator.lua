@@ -61,16 +61,19 @@ local function stripQuotes(text)
     return text
 end
 
+local itemKeySuffixCache = setmetatable({}, { __mode = "k" })
+
 local function itemKeySuffix(itemKey)
     if type(itemKey) ~= "table" then
         return ""
     end
-    return string.format(
-        ":%d:%d:%d",
-        tonumber(itemKey.itemLevel) or 0,
-        tonumber(itemKey.itemSuffix) or 0,
-        tonumber(itemKey.battlePetSpeciesID) or 0
-    )
+    local cached = itemKeySuffixCache[itemKey]
+    if cached then
+        return cached
+    end
+    cached = ":" .. tostring(tonumber(itemKey.itemLevel) or 0) .. ":" .. tostring(tonumber(itemKey.itemSuffix) or 0) .. ":" .. tostring(tonumber(itemKey.battlePetSpeciesID) or 0)
+    itemKeySuffixCache[itemKey] = cached
+    return cached
 end
 
 local function callV1(name, ...)

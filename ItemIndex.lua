@@ -46,8 +46,10 @@ local function storeKey(itemID, lower)
     return "n:" .. lower
 end
 
-function ItemIndex:Observe(itemID, name)
-    name = trim(name)
+function ItemIndex:Observe(itemID, name, lower, key)
+    if not lower or not key then
+        name = trim(name)
+    end
     if name == "" then
         return false
     end
@@ -58,8 +60,8 @@ function ItemIndex:Observe(itemID, name)
     if not store then
         return false
     end
-    local lower = name:lower()
-    local key = storeKey(itemID, lower)
+    lower = lower or name:lower()
+    key = key or storeKey(itemID, lower)
     if store.items[key] ~= name then
         if store.items[key] == nil then
             store.count = (tonumber(store.count) or 0) + 1
@@ -94,9 +96,13 @@ function ItemIndex:ObserveRows(rows)
                 name = row.itemLink:match("h%[(.-)%]")
             end
             if name then
-                local key = storeKey(itemID, tostring(name):lower())
-                if store.items[key] ~= name and self:Observe(itemID, name) then
-                    changed = changed + 1
+                local trimmed = trim(name)
+                if trimmed ~= "" and not trimmed:match("^Item %d+$") then
+                    local lower = trimmed:lower()
+                    local key = storeKey(itemID, lower)
+                    if store.items[key] ~= trimmed and self:Observe(itemID, trimmed, lower, key) then
+                        changed = changed + 1
+                    end
                 end
             end
         end
