@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.5
+
+- Clean remaining compat guards and finish audit coverage
+- Cache clock and modifier lookups in Compat
+- Expand history and value regression tests
+- Finish helper cleanup and expand regression coverage
+- Remove dead subtle scan path and test-only APIs
+- Cache list cells, value annotations, and panel repaint state
+- Memoize detail lines and cache status components
+- Cache sell form derived values and progress updates
+- Fix cache invalidation edge cases found in audit
+- Bound search-driven item index growth and GC scheduling
+- Avoid per-lookup cache closure in Auctionator price
+- Cache auction status labels and skip unchanged item index rows
+- Remove retail duration leftovers and refresh docs
+- Consolidate shared helpers and compat wrappers
+- Remove dead code and clean up redundant branches
+- Guard panel layout and list rebuild work
+- Cache scan overlay frame work and update polling
+- Cache UI styling and reuse list headers
+- Cache remaining list textures and row layout work
+- Streamline Value lookups and history indexes
+- Remove hot-path table and string allocations
+- Bound Auctionator misses and coalesce index refreshes
+- Write packed history records in place and batch item limits
+- Skip background chat and bag work when inactive
+- Cache owned market keys and update probed rows only
+- Cache and speed up row history summaries
+
+
 ## 1.0.4
 
 - Avoid resending unchanged auction searches
