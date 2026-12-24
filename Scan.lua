@@ -330,6 +330,9 @@ function Scan:ScheduleAutoStart()
         if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
             return
         end
+        if ns.Sell and (ns.Sell.form or ns.Sell.prefetch) then
+            return
+        end
         local scanning = self:IsScanning()
         if scanning then
             return

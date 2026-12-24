@@ -497,7 +497,10 @@ function Sell:GetPriceLabel(form)
         end
         return label
     end
-    if form.priceFetching and (form.priceSource == "vendor" or form.priceSource == "off") then
+    if form.priceFetching then
+        if form.priceEstimate then
+            return "estimate - fetching live..."
+        end
         return "fetching live price..."
     end
     if form.priceQueryToken then
@@ -698,6 +701,21 @@ function Sell:ResumePriceAfterMarket()
     return self:RequestPrice(form, true)
 end
 
+function Sell:RecordPriceResponse()
+    local diag = self.priceDiag
+    if not diag then
+        return
+    end
+    diag.responseAt = nowSeconds()
+    if diag.startedAt then
+        diag.latencyMs = math.floor((diag.responseAt - diag.startedAt) * 1000 + 0.5)
+    end
+end
+
+function Sell:GetPriceDiagnostics()
+    return self.priceDiag or {}
+end
+
 function Sell:GetCachedPrice(form)
     local cached = self.priceCache and self.priceCache[priceCacheKey(form)]
     if cached and nowSeconds() - (cached.at or 0) <= PREFETCH_CACHE_TTL then
@@ -772,6 +790,7 @@ function Sell:StartPrefetch(row)
     if not sent then
         return false
     end
+    self.priceDiag = { startedAt = nowSeconds() }
     self.prefetch = prefetch
     local token = (prefetch.priceQuerySeq or 0) + 1
     prefetch.priceQuerySeq = token
@@ -818,6 +837,7 @@ function Sell:RequestPrice(form, isRetry)
     end
 
     form.priceWaitingForMarket = nil
+    self.priceDiag = { startedAt = nowSeconds() }
     local sorts
     if form.commodity then
         sorts = { { sortOrder = enumSort("Price", 0), reverseSort = false } }
@@ -889,6 +909,9 @@ function Sell:OnThrottleEvent(kind)
         local form = self.form or self.prefetch
         if form and form.priceQueryWaitingForSent and form.priceQueryToken == form.priceQueryWaitingForSent then
             form.priceQueryWaitingForSent = nil
+            if self.priceDiag then
+                self.priceDiag.sentAt = nowSeconds()
+            end
             self:ArmPriceTimeout(form, form.priceQueryToken)
         end
     elseif kind == "queued" then
@@ -983,6 +1006,7 @@ function Sell:HandleCommodityPrice(itemID)
     form.priceFallback = nil
     form.priceFetching = nil
     form.priceWaitingForMarket = nil
+    self:RecordPriceResponse()
     if form.priceTouched then
         form.priceLookup = "done"
         return
@@ -1097,6 +1121,7 @@ function Sell:HandleItemPrice(itemKey)
     form.priceFallback = nil
     form.priceFetching = nil
     form.priceWaitingForMarket = nil
+    self:RecordPriceResponse()
     if form.priceTouched then
         form.priceLookup = "done"
         return
@@ -1795,6 +1820,11 @@ function Sell:OpenForm(row)
         self.form.priceFetching = true
         self.prefetch = nil
         return true
+    end
+    if self.form.autoPrice and self:ApplyAuctionatorFallback(self.form) then
+        self.form.priceEstimate = true
+        self.form.priceFetching = true
+        self:RenderForm()
     end
     self:RequestPrice(self.form, false)
     return true

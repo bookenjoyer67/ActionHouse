@@ -1254,7 +1254,7 @@ function Manage:ScheduleMarketCheck(delay)
         if not UI or not UI.state or UI.state.demo or UI.state.tab ~= "owned" then
             return
         end
-        if ns.Sell and ns.Sell.form then
+        if ns.Sell and (ns.Sell.form or ns.Sell.prefetch) then
             return
         end
         if ns.Compat and not ns.Compat:IsAuctionHouseOpen() then
