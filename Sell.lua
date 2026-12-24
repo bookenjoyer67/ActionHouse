@@ -482,7 +482,10 @@ function Sell:GetPriceLabel(form)
         return "Auctionator - 1c"
     end
     if form.priceSource == "market" then
-        return form.priceOwn and "own listing" or "lowest -1c"
+        if form.priceOwn then
+            return form.priceCompetitive and "competitive own listing - 1c" or "own listing"
+        end
+        return "lowest -1c"
     elseif form.priceSource == "vendor" then
         if form.priceLookup == "none" then
             return "vendor (no listings)"
@@ -526,7 +529,7 @@ function Sell:ApplyDefaultPrice(form)
     end
 end
 
-function Sell:ApplyMarketPrice(form, unitPrice, bid, buyout, ownListing)
+function Sell:ApplyMarketPrice(form, unitPrice, bid, buyout, ownListing, competitive)
     if self.form ~= form or form.priceTouched then
         return false
     end
@@ -555,6 +558,7 @@ function Sell:ApplyMarketPrice(form, unitPrice, bid, buyout, ownListing)
 
     form.priceSource = "market"
     form.priceOwn = ownListing and true or false
+    form.priceCompetitive = competitive and true or false
     form.priceLookup = "done"
     self:RenderForm()
     return true
@@ -886,7 +890,7 @@ function Sell:HandleCommodityPrice(itemID)
         unitPrice = 1
     end
     form.priceLookup = "done"
-    self:ApplyMarketPrice(form, unitPrice, nil, nil, ownListing)
+    self:ApplyMarketPrice(form, unitPrice, nil, nil, ownListing, competitive)
 end
 
 local function isBetterItemResult(candidate, current)
@@ -985,7 +989,7 @@ function Sell:HandleItemPrice(itemKey)
     end
 
     form.priceLookup = "done"
-    self:ApplyMarketPrice(form, nil, bid, buyout, ownListing)
+    self:ApplyMarketPrice(form, nil, bid, buyout, ownListing, competitive)
 end
 
 function Sell:OnShow()
