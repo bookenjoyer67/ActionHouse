@@ -25,6 +25,12 @@ for index, column in ipairs(COLUMN_SPECS) do
     COLUMN_KEYS[index] = column.key
 end
 
+local SUMMARY_CACHE_LIMIT = 500
+local summaryCache = {}
+local summaryCacheCount = 0
+local summaryCacheStore = nil
+local summaryCacheRevision = nil
+
 local function S(value)
     return ns.Fonts:Scale(value)
 end
@@ -639,10 +645,30 @@ function HistoryPanel.SummaryForRow(row)
         })
         return HistoryPanel.FormatInline(summary)
     end
-    local key = ns.History:FindRecord(row.itemID, row.itemKey)
-    if not key then
-        return ""
+    local store = ns.db and ns.db.priceHistory
+    local revision = ns.History:Revision()
+    if store ~= summaryCacheStore or revision ~= summaryCacheRevision then
+        summaryCache = {}
+        summaryCacheCount = 0
+        summaryCacheStore = store
+        summaryCacheRevision = revision
     end
-    local summary = ns.History:SummarizeKey(key, WINDOW_SECONDS)
-    return HistoryPanel.FormatInline(summary)
+    local cacheKey = ns.History:KeyFor(row.itemID, row.itemKey) or ("item:" .. tostring(row.itemID))
+    local cached = summaryCache[cacheKey]
+    if cached ~= nil then
+        return cached or ""
+    end
+    local key = ns.History:FindRecord(row.itemID, row.itemKey)
+    local text = ""
+    if key then
+        local summary = ns.History:SummarizeKey(key, WINDOW_SECONDS)
+        text = HistoryPanel.FormatInline(summary)
+    end
+    if summaryCacheCount >= SUMMARY_CACHE_LIMIT then
+        summaryCache = {}
+        summaryCacheCount = 0
+    end
+    summaryCacheCount = summaryCacheCount + 1
+    summaryCache[cacheKey] = text ~= "" and text or false
+    return text
 end

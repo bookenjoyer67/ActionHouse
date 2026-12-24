@@ -7479,6 +7479,25 @@ do
             src = "scan",
         }, { coalesce = 0, itemKey = itemKey, name = "Copper Ore" })
     end
+    (function()
+        local summaryRow = { itemID = 2770, itemKey = itemKey }
+        local firstSummary = ns.UI.HistoryPanel.SummaryForRow(summaryRow)
+        local cachedSummary = ns.UI.HistoryPanel.SummaryForRow(summaryRow)
+        check("history row summary is cached", firstSummary ~= "" and cachedSummary == firstSummary, firstSummary)
+        ns.History:Record(2770, {
+            min = 900,
+            market = 1000,
+            qty = 30,
+            t = now,
+            src = "scan",
+        }, { coalesce = 0, itemKey = itemKey, name = "Copper Ore" })
+        local updatedSummary = ns.UI.HistoryPanel.SummaryForRow(summaryRow)
+        check(
+            "history row summary cache invalidates on record",
+            updatedSummary ~= firstSummary and updatedSummary:find("(5)", 1, true) ~= nil,
+            updatedSummary
+        )
+    end)()
     ns.Value:ClearCache()
     ns.Auction:ClearPending()
     ns.Auction.mode = "browse"
