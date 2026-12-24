@@ -800,7 +800,18 @@ function UI:IsScanLocked()
         return false
     end
     ns.Scan:Poll()
-    local snapshot = ns.Scan:GetSnapshot()
+    if not ns.Scan:IsRunning() then
+        return false
+    end
+    local revision = ns.Scan:GetRevision()
+    local snapshot
+    if self.scanSnapshot and self.scanRevision == revision then
+        snapshot = self.scanSnapshot
+    else
+        snapshot = ns.Scan:GetSnapshot()
+        self.scanRevision = revision
+        self.scanSnapshot = snapshot
+    end
     return snapshot.running and not snapshot.subtle and snapshot.session ~= self.scanDismissedSession
 end
 
@@ -848,31 +859,65 @@ function UI:UpdateScanOverlay(elapsed)
     if not snapshot or not snapshot.running then
         return
     end
+    local cache = self.scanOverlayCache
+    if not cache then
+        cache = {}
+        self.scanOverlayCache = cache
+    end
     self.scanAnimTime = (self.scanAnimTime or 0) + (elapsed or 0)
     local frameIndex = math.floor(self.scanAnimTime * 8) % #SCAN_SPINNER + 1
-    overlay.spinner:SetText(SCAN_SPINNER[frameIndex])
-    overlay.kind:SetText(snapshot.kindLabel or "Scan")
+    local spinnerText = SCAN_SPINNER[frameIndex]
+    if cache.spinner ~= spinnerText then
+        cache.spinner = spinnerText
+        overlay.spinner:SetText(spinnerText)
+    end
+    local kindText = snapshot.kindLabel or "Scan"
+    if cache.kind ~= kindText then
+        cache.kind = kindText
+        overlay.kind:SetText(kindText)
+    end
 
     local totalWidth = self.scanBarWidth or S(SCAN_BAR_WIDTH)
+    local fillMode
+    local fillWidth
+    local fillX
+    local percentText
     if snapshot.hasProgress then
         local fraction = math.max(0, math.min(1, tonumber(snapshot.progress) or 0))
-        local width = math.max(2, math.floor(totalWidth * fraction + 0.5))
-        overlay.barFill:ClearAllPoints()
-        overlay.barFill:SetPoint("LEFT", overlay.barBg, "LEFT", 0, 0)
-        overlay.barFill:SetWidth(width)
-        overlay.percent:SetText(string.format("%d%%", math.floor(fraction * 100 + 0.5)))
+        fillMode = "progress"
+        fillX = 0
+        fillWidth = math.max(2, math.floor(totalWidth * fraction + 0.5))
+        percentText = string.format("%d%%", math.floor(fraction * 100 + 0.5))
     else
         local indicatorWidth = self.scanBarIndicatorWidth or S(96)
         local travel = math.max(1, totalWidth - indicatorWidth)
-        local position = math.floor(((self.scanAnimTime * 0.42) % 1) * travel)
+        fillMode = "indicator"
+        fillX = math.floor(((self.scanAnimTime * 0.42) % 1) * travel)
+        fillWidth = indicatorWidth
+        percentText = "Waiting for scan data..."
+    end
+    if cache.fillMode ~= fillMode or cache.fillX ~= fillX then
+        cache.fillMode = fillMode
+        cache.fillX = fillX
         overlay.barFill:ClearAllPoints()
-        overlay.barFill:SetPoint("LEFT", overlay.barBg, "LEFT", position, 0)
-        overlay.barFill:SetWidth(indicatorWidth)
-        overlay.percent:SetText("Waiting for scan data...")
+        overlay.barFill:SetPoint("LEFT", overlay.barBg, "LEFT", fillX, 0)
+    end
+    if cache.fillWidth ~= fillWidth then
+        cache.fillWidth = fillWidth
+        overlay.barFill:SetWidth(fillWidth)
+    end
+    if cache.percent ~= percentText then
+        cache.percent = percentText
+        overlay.percent:SetText(percentText)
     end
 
-    local elapsedSeconds = scanNow() - (snapshot.startedAt or scanNow())
-    overlay.elapsed:SetText(formatElapsed(elapsedSeconds) .. " elapsed")
+    local now = scanNow()
+    local elapsedSeconds = now - (snapshot.startedAt or now)
+    local elapsedText = formatElapsed(elapsedSeconds) .. " elapsed"
+    if cache.elapsed ~= elapsedText then
+        cache.elapsed = elapsedText
+        overlay.elapsed:SetText(elapsedText)
+    end
 end
 
 function UI:SyncScanState()
@@ -2321,7 +2366,7 @@ function UI:SetUpdateDriver(active)
     end
 end
 
-function UI:IsUpdateDriverNeeded()
+function UI:IsUpdateDriverNeeded(shiftKnown)
     if not self.frame or not self.frame:IsShown() then
         return false
     end
@@ -2334,11 +2379,12 @@ function UI:IsUpdateDriverNeeded()
     if not self.state or self.state.demo then
         return false
     end
-    return self.shiftCompareState == true or shiftDown()
+    local shift = type(shiftKnown) == "boolean" and shiftKnown or shiftDown()
+    return self.shiftCompareState == true or shift
 end
 
-function UI:RefreshUpdateDriver()
-    self:SetUpdateDriver(self:IsUpdateDriverNeeded())
+function UI:RefreshUpdateDriver(shiftKnown)
+    self:SetUpdateDriver(self:IsUpdateDriverNeeded(shiftKnown))
 end
 
 function UI:StopPeriodicSync()
@@ -2351,32 +2397,27 @@ function UI:StartPeriodicSync()
     end
     local serial = {}
     self.periodicSyncSerial = serial
-    local function schedule()
+    local function tick()
         if self.periodicSyncSerial ~= serial then
             return
         end
-        C_Timer.After(0.1, function()
-            if self.periodicSyncSerial ~= serial then
-                return
-            end
-            if not self.frame or not self.frame:IsShown() then
-                self:StopPeriodicSync()
-                return
-            end
-            self.periodicSyncTicks = (self.periodicSyncTicks or 0) + 1
-            self:SyncScanState()
-            local shift = shiftDown()
-            if shift or shift ~= self.shiftCompareState then
-                self:UpdateShiftComparison()
-            end
-            self:RefreshUpdateDriver()
-            if self.periodicSyncTicks % 5 == 0 then
-                self:RefreshUpgradesIfChanged()
-            end
-            schedule()
-        end)
+        if not self.frame or not self.frame:IsShown() then
+            self:StopPeriodicSync()
+            return
+        end
+        self.periodicSyncTicks = (self.periodicSyncTicks or 0) + 1
+        self:SyncScanState()
+        local shift = shiftDown()
+        if shift or shift ~= self.shiftCompareState then
+            self:UpdateShiftComparison(shift)
+        end
+        self:RefreshUpdateDriver(shift)
+        if self.periodicSyncTicks % 5 == 0 then
+            self:RefreshUpgradesIfChanged()
+        end
+        C_Timer.After(0.1, tick)
     end
-    schedule()
+    C_Timer.After(0.1, tick)
 end
 
 function UI:RefreshUpgradesIfChanged()
@@ -2399,16 +2440,17 @@ function UI:OnUpdate(elapsed)
         self:UpdateScanOverlay(elapsed)
     end
     local shown = self.frame and self.frame:IsShown() and self.state and not self.state.demo
+    local shift
     if shown then
-        local shift = shiftDown()
+        shift = shiftDown()
         if shift or shift ~= self.shiftCompareState then
-            self:UpdateShiftComparison()
+            self:UpdateShiftComparison(shift)
         end
     elseif self.shiftCompareState then
         self:ClearShiftComparison()
         self.shiftCompareState = false
     end
-    self:RefreshUpdateDriver()
+    self:RefreshUpdateDriver(shift)
 end
 
 function UI:GetRowsVisible()
