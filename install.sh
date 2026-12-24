@@ -12,6 +12,8 @@ auctionator_src="$src/ActionHouse_Auctionator"
 auctionator_dst="$root/ActionHouse_Auctionator"
 cheap_upgrades_src="$src/ActionHouse_CheapUpgrades"
 cheap_upgrades_dst="$root/ActionHouse_CheapUpgrades"
+deal_finder_src="$src/ActionHouse_DealFinder"
+deal_finder_dst="$root/ActionHouse_DealFinder"
 
 # Build rsync excludes from .pkgmeta (fallback below if it is missing).
 excludes=()
@@ -25,19 +27,22 @@ if [[ ${#excludes[@]} -eq 0 ]]; then
               --exclude=.selene.toml --exclude=stylua.toml --exclude=install.sh
               --exclude=release.sh --exclude=AGENTS.md --exclude=INPUT.md
               --exclude=tests --exclude=dist --exclude=.release
-              --exclude=ActionHouse_Auctionator --exclude=ActionHouse_CheapUpgrades)
+              --exclude=ActionHouse_Auctionator --exclude=ActionHouse_CheapUpgrades
+              --exclude=ActionHouse_DealFinder)
 fi
-excludes+=(--exclude=.git --exclude=ActionHouse_Auctionator --exclude=ActionHouse_CheapUpgrades)
+excludes+=(--exclude=.git --exclude=ActionHouse_Auctionator --exclude=ActionHouse_CheapUpgrades --exclude=ActionHouse_DealFinder)
 
 if [[ "${1:-}" == "--link" ]]; then
     mkdir -p "$root"
-    rm -rf "$dst" "$auctionator_dst" "$cheap_upgrades_dst"
+    rm -rf "$dst" "$auctionator_dst" "$cheap_upgrades_dst" "$deal_finder_dst"
     ln -s "$src" "$dst"
     ln -s "$auctionator_src" "$auctionator_dst"
     ln -s "$cheap_upgrades_src" "$cheap_upgrades_dst"
+    ln -s "$deal_finder_src" "$deal_finder_dst"
     echo "Linked $dst -> $src"
     echo "Linked $auctionator_dst -> $auctionator_src"
     echo "Linked $cheap_upgrades_dst -> $cheap_upgrades_src"
+    echo "Linked $deal_finder_dst -> $deal_finder_src"
     echo "Note: --link exposes dev files (tests, .git) to the client; only the TOC is read."
 else
     if [[ ! -d "$root" ]]; then
@@ -45,18 +50,20 @@ else
         echo "Set WOW_FOREVER_ADDONS to the _forever_/Interface/AddOns path." >&2
         exit 1
     fi
-    rm -rf "$dst" "$auctionator_dst" "$cheap_upgrades_dst"
-    mkdir -p "$dst" "$auctionator_dst" "$cheap_upgrades_dst"
+    rm -rf "$dst" "$auctionator_dst" "$cheap_upgrades_dst" "$deal_finder_dst"
+    mkdir -p "$dst" "$auctionator_dst" "$cheap_upgrades_dst" "$deal_finder_dst"
     if command -v rsync >/dev/null 2>&1; then
         rsync -a "${excludes[@]}" "$src/" "$dst/"
         rsync -a "$auctionator_src/" "$auctionator_dst/"
         rsync -a "$cheap_upgrades_src/" "$cheap_upgrades_dst/"
+        rsync -a "$deal_finder_src/" "$deal_finder_dst/"
     else
         tar -C "$src" -cf - "${excludes[@]/#/--exclude=}" . | tar -C "$dst" -xf -
         tar -C "$auctionator_src" -cf - . | tar -C "$auctionator_dst" -xf -
         tar -C "$cheap_upgrades_src" -cf - . | tar -C "$cheap_upgrades_dst" -xf -
+        tar -C "$deal_finder_src" -cf - . | tar -C "$deal_finder_dst" -xf -
     fi
-    echo "Installed to $dst, $auctionator_dst, and $cheap_upgrades_dst"
+    echo "Installed to $dst, $auctionator_dst, $cheap_upgrades_dst, and $deal_finder_dst"
 fi
 
 echo "Then /reload (new folders are picked up by the UI reload) or restart the client, and enable ActionHouse and its companion addons in the AddOns list. Run /ahv status."

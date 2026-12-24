@@ -16,7 +16,7 @@ This build is for Forever only. It does not target retail or other Classic clien
 ## Install
 
 1. Download the latest release zip.
-2. Extract it into `Interface/AddOns` so the folders sit at `Interface/AddOns/ActionHouse`, `Interface/AddOns/ActionHouse_Auctionator`, and `Interface/AddOns/ActionHouse_CheapUpgrades`.
+2. Extract it into `Interface/AddOns` so the folders sit at `Interface/AddOns/ActionHouse`, `Interface/AddOns/ActionHouse_Auctionator`, `Interface/AddOns/ActionHouse_CheapUpgrades`, and `Interface/AddOns/ActionHouse_DealFinder`.
 3. `/reload` — the client rescans `AddOns` on a UI reload and picks the new folders up. If they are still missing, tick **ActionHouse** and its companion addons in the AddOns list at character select.
 4. Open the auction house, or type `/ahv`.
 
@@ -95,7 +95,15 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Uncheck **ActionHouse: Cheap Upgrades** in the client's AddOns list to disable it completely: it does not load, register, or receive callbacks. ActionHouse and Cheap Upgrades keep working normally. You can also disable the registered plugin from **Settings → Plugins** while the addon is loaded.
 - Results are read from Cheap Upgrades; ActionHouse does not start scans or send extra auction house queries.
 - The page keeps the original Upgrades list presentation: item icons, relative line numbers, `# ITEM SLOT SPEC REPLACES UPGRADE PRICE` columns, sortable headers, hover item tooltips, and a DETAIL strip for the selected suggestion. Use `j`/`k` or `w`/`s` to select, `/` to filter locally, `Enter` or right-click to search Buy, `f` to toggle its favorite, `r` to re-read results, and `>`/`<` to cycle or reverse the sort. Scan from `/cu` first if the list is empty.
-- Plugin pages register through the public plugin interface described in [PLUGINS.md](PLUGINS.md). They never appear in the main tab cycle, `h`/`l`, `gt`/`gT`, or `:tab`.
+- Plugin pages register through the public plugin interface described in [PLUGINS.md](PLUGINS.md). They do not appear in the main tab cycle unless the plugin explicitly contributes a main tab.
+
+### Deal Finder plugin
+
+- The plugin is the separate **ActionHouse: Deal Finder** addon (`ActionHouse_DealFinder`) included in the ActionHouse release zip. It requires only ActionHouse and adds **Flip** and **Vendor** tabs to the main tab strip after Buy.
+- Both tabs use the current Buy results only; they do not run extra scans or auction queries. Search Buy first. Enter or right-click on a deal row opens that item in the normal Buy search/detail flow; the plugin never buys, bids, posts, or vendors automatically.
+- **Flip** lists confident 30-day value-lens rows at least `30%` below their typical price (configurable with `:set flipdiscount=5-90`). Estimated profit is calculated after the 5% auction-house cut and sorted by total estimated profit: `net/unit = typical × 0.95 − buy price`.
+- **Vendor** lists rows whose unit auction price is below the NPC vendor sell price, sorted by estimated vendor profit. Items without a positive vendor price are excluded.
+- Commands: `:flip` (alias `:flips`) opens Flip and `:vendor` opens Vendor. `r` refreshes the active deal tab. Missing history or vendor prices produce a clear empty state; estimates are based on historical or vendor values and do not guarantee a resale price.
 
 ### Price history
 
@@ -157,7 +165,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 - Target and kit boards use the same relative-number gutter beside the row text.
 - Visual mode for selecting rows with a distinct cursor accent bar/outline and tinted visual-range fill.
 - Mouse controls for the main list: left click selects a row, left drag across rows enters visual mode, right click runs the contextual action on Buy (open detail or purchase on item/commodity rows), Sell (post), or Owned (cancel) using the clicked row or active visual range, and middle click goes back like `Backspace`. Confirmation dialogs have clickable Confirm/Cancel buttons, the Sell form has clickable Post Auction/Close/Cancel Remaining buttons, and clicking inside the addon keeps keyboard capture active.
-- **Settings** opens a separate two-pane panel without leaving the current main tab. A left sidebar lists **ActionHouse**, **Plugins** management, and each enabled plugin that declares settings; the right pane shows that page with section headings, descriptions, scroll position, and hover/selection highlighting. Changes apply immediately and match `:set`. Left click selects. The wheel scrolls the pane; only when directly over a setting’s value box does wheel adjust/toggle it; right-click anywhere on a switch/choice row flips it. Hovering the value box uses a thin outline rather than covering the value. Clickable `-`/`+` remain; `Enter` opens a settings-owned digits-only editor with Enter commit and Esc cancel. `j`/`k` and `w`/`s` move and skip headings, `a`/`d` switch sidebar pages, `-`/`=` adjust numeric values, `{`/`}` jump sections, `/` finds a setting across pages by label/description, and mouse wheel scrolls without zooming. The same `-`/`=` adjustment works on selected/editing filter levels. Inside an open panel, `h`/`l`, `[`/`]`, or `Tab`/`Shift-Tab` switch sidebar pages; main-window `h`/`l` still only cycle Buy/Sell/Owned/Bids.
+- **Settings** opens a separate two-pane panel without leaving the current main tab. A left sidebar lists **ActionHouse**, **Plugins** management, and each enabled plugin that declares settings; the right pane shows that page with section headings, descriptions, scroll position, and hover/selection highlighting. Changes apply immediately and match `:set`. Left click selects. The wheel scrolls the pane; only when directly over a setting’s value box does wheel adjust/toggle it; right-click anywhere on a switch/choice row flips it. Hovering the value box uses a thin outline rather than covering the value. Clickable `-`/`+` remain; `Enter` opens a settings-owned digits-only editor with Enter commit and Esc cancel. `j`/`k` and `w`/`s` move and skip headings, `a`/`d` switch sidebar pages, `-`/`=` adjust numeric values, `{`/`}` jump sections, `/` finds a setting across pages by label/description, and mouse wheel scrolls without zooming. The same `-`/`=` adjustment works on selected/editing filter levels. Inside an open panel, `h`/`l`, `[`/`]`, or `Tab`/`Shift-Tab` switch sidebar pages; main-window `h`/`l` cycle the main tabs, including plugin-contributed tabs.
 - **Plugins** opens a separate panel with enabled plugin pages such as Cheap Upgrades. Disabling a plugin in ActionHouse removes it from both panels and stops its ActionHouse callbacks without unloading its addon. Disabling the plugin addon in the client's AddOns list prevents it from loading at all. It never includes ActionHouse settings, and plugin pages never appear in Settings. Both panels are outside the main tab strip and `h`/`l` navigation; `Esc` closes the open panel and returns to the same main tab.
 - Thirty-seven built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
 - WoW-inspired themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, `molten-core`, `duskwood`, `ironforge`, `thunder-bluff`, `zandalar`, `elwynn`, `dalaran`, `blackrock-spire`, and `ungoro` (aliases `ungoro-crater`, `un'goro`, `un'goro-crater`, `crater`).
@@ -260,7 +268,9 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:settings` | open the Settings panel |
 | `:plugins [id\|name]` | open the Plugins panel, optionally selecting a plugin page; `:plugins enable\|disable <id\|name>` changes state, and `:plugins list` reports state |
 | `:upgrades` | open the Cheap Upgrades page in the Plugins panel (when its plugin addon is enabled) |
-| `:tab <name>` | switch among the main Buy, Sell, Owned, and Bids tabs |
+| `:flip` / `:flips` | open the Deal Finder Flip tab (when its plugin addon is enabled) |
+| `:vendor` | open the Deal Finder Vendor tab (when its plugin addon is enabled) |
+| `:tab <name>` | switch among the main tabs, including plugin-contributed tabs |
 | `:b` / `:blizzard` | return to Blizzard's auction house |
 | `:q` | close ActionHouse and the auction house |
 | `:messages` | recent messages |
@@ -287,6 +297,7 @@ Plugin pages live behind the separate **Plugins** button or `:plugins`; `:upgrad
 :set periodicscan=on|off  scan periodically while the AH is open (default off)
 :set scaninterval=5-1440  minutes between periodic scans (default 60)
 :set ownedscan=on|off     auto-check Owned market prices when Owned opens (default on)
+:set flipdiscount=5-90    Deal Finder minimum Flip discount (default 30)
 :set theme=<name>         switch theme, including WoW, joke, Gosling, and custom themes
 :set text=50-200          scale ActionHouse text and controls
 :theme                    open the theme picker

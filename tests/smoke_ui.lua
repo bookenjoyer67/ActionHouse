@@ -8172,6 +8172,371 @@ do
     ns.UI:Hide()
 end
 
+function RunDealFinderTests()
+    local function contains(list, value)
+        for _, item in ipairs(list or {}) do
+            if item == value then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function columnKeys(spec)
+        local keys = {}
+        for _, column in ipairs(spec or {}) do
+            keys[column.key] = true
+        end
+        return keys
+    end
+
+    local savedBrowse = browseResults
+    local savedGetItemInfo = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function(itemID)
+        if itemID == 2770 or itemID == 2771 then
+            local name, link, quality, itemLevel, requiredLevel, itemType, itemSubType, maxStack, equipLoc, icon =
+                savedGetItemInfo(itemID)
+            return name, link, quality, itemLevel, requiredLevel, itemType, itemSubType, maxStack, equipLoc, icon,
+                itemID == 2770 and 700 or 1500
+        end
+        return savedGetItemInfo(itemID)
+    end
+    ns.Auction:ClearCache("itemMeta")
+    local savedDB = _G.ActionHouseDealFinderDB
+    local savedDisabled = ns.db.disabledPlugins and ns.db.disabledPlugins["actionhouse.deal-finder"]
+    local savedRows = ns.UI.state.rows
+    local savedCursor = ns.UI.state.cursor
+    local savedTop = ns.UI.state.top
+    local savedTab = ns.UI.state.tab
+    _G.ActionHouseDealFinderDB = nil
+
+    ns.UI:Hide()
+    ns.Actions:OnUIHidden()
+    ns.db.autoShow = false
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.Auction.mode = "browse"
+    ns.Auction.detail = nil
+    ns.UI:SetTab("buy")
+
+    local now = ns.History:Now()
+    local itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+    ns.History:ClearKey(ns.History:KeyFor(2770, itemKey))
+    for index = 3, 0, -1 do
+        ns.History:Record(2770, {
+            min = 1000,
+            market = 1000,
+            qty = 30,
+            t = now - index * 86400,
+            src = "scan",
+        }, { coalesce = 0, itemKey = itemKey, name = "Copper Ore" })
+    end
+    ns.Value:ClearCache()
+
+    browseResults = {
+        {
+            itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            minPrice = 500,
+            totalQuantity = 30,
+            containsOwnerItem = false,
+        },
+        {
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            minPrice = 1200,
+            totalQuantity = 10,
+            containsOwnerItem = false,
+        },
+    }
+    ns.UI:SetSearch("copper")
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    local snapshotCopy = ns.UI:GetBuyRowsSnapshot()
+    snapshotCopy[1].name = "Mutated Snapshot"
+    snapshotCopy[1].itemKey.itemID = 999
+    check(
+        "plugin Buy snapshot is isolated from live rows",
+        ns.Auction:GetRows()[1].name == "Copper Ore" and ns.Auction:GetRows()[1].itemKey.itemID == 2770
+    )
+
+    local pluginNamespace = {}
+    local dealsChunk = assert(loadfile("ActionHouse_DealFinder/Deals.lua"))
+    dealsChunk("ActionHouse_DealFinder", pluginNamespace)
+    local mainChunk = assert(loadfile("ActionHouse_DealFinder/ActionHouse_DealFinder.lua"))
+    mainChunk("ActionHouse_DealFinder", pluginNamespace)
+    check(
+        "deal finder plugin registers and adds Flip/Vendor main tabs",
+        ns.Plugins:Get("actionhouse.deal-finder") ~= nil
+            and table.concat(ns.UI:GetTabs(), ",") == "buy,flip,vendor,sell,owned,bids",
+        table.concat(ns.UI:GetTabs(), ",")
+    )
+    check(
+        "deal finder commands appear in completion and open tabs",
+        contains(ns.Commands:Complete("fl"), "flip")
+            and contains(ns.Commands:Complete("ven"), "vendor")
+            and contains(ns.Commands:Complete("tab "), "tab flip")
+            and contains(ns.Commands:Complete("tab "), "tab vendor")
+    )
+
+    ns.Commands:Run("flip")
+    flushTimers()
+    check(
+        "flip command opens Flip tab with computed candidate",
+        ns.UI.state.tab == "flip"
+            and #ns.UI.state.rows == 1
+            and ns.UI.state.rows[1].name == "Copper Ore"
+            and ns.UI.state.rows[1].buy == 500
+            and ns.UI.state.rows[1].typical == 1000
+            and ns.UI.state.rows[1].profit == 13500
+            and ns.UI.state.rows[1].pct == -50,
+        tostring(#ns.UI.state.rows)
+    )
+    local flipColumns = columnKeys(ns.UI.list.columns)
+    check(
+        "flip tab uses deal columns",
+        flipColumns.index and flipColumns.name and flipColumns.buy and flipColumns.typical and flipColumns.pct and flipColumns.profit
+    )
+    check(
+        "flip row detail explains post-cut profit",
+        tostring(ns.UI.detail:GetText()):find("after 5% cut", 1, true) ~= nil,
+        tostring(ns.UI.detail:GetText())
+    )
+    check(
+        "deal finder settings tab is registered",
+        ns.UI.settingsPanel:FindTab("plugin-settings:actionhouse.deal-finder") ~= nil
+    )
+
+    ns.Commands:Run("set flipdiscount=60")
+    check(
+        "flipdiscount setting raises threshold and empties Flip tab",
+        _G.ActionHouseDealFinderDB.flipdiscount == 60
+            and #ns.UI.state.rows == 0
+            and tostring(ns.UI.detail:GetText()):find("No Flip candidates", 1, true) ~= nil,
+        tostring(#ns.UI.state.rows) .. " / " .. tostring(ns.UI.detail:GetText())
+    )
+    ns.Commands:Run("set flipdiscount=30")
+    check("flipdiscount setting restores Flip candidates", #ns.UI.state.rows == 1)
+
+    ns.Commands:Run("vendor")
+    check(
+        "vendor command opens Vendor tab with vendor candidates sorted by profit",
+        ns.UI.state.tab == "vendor"
+            and #ns.UI.state.rows == 2
+            and ns.UI.state.rows[1].name == "Copper Ore"
+            and ns.UI.state.rows[1].vendor == 700
+            and ns.UI.state.rows[1].profit == 6000
+            and ns.UI.state.rows[2].name == "Test Item"
+            and ns.UI.state.rows[2].buy == 1200
+            and ns.UI.state.rows[2].vendor == 1500
+            and ns.UI.state.rows[2].profit == 3000,
+        tostring(#ns.UI.state.rows)
+    )
+    local vendorColumns = columnKeys(ns.UI.list.columns)
+    check(
+        "vendor tab uses vendor profit columns",
+        vendorColumns.index and vendorColumns.name and vendorColumns.buy and vendorColumns.vendor and vendorColumns.profit
+    )
+    check(
+        "vendor row detail explains vendor profit",
+        tostring(ns.UI.detail:GetText()):find("est vendor profit", 1, true) ~= nil,
+        tostring(ns.UI.detail:GetText())
+    )
+    ns.UI.state.cursor = 1
+    InputSim.pressKey("j")
+    check("plugin main tab j moves down", ns.UI.state.cursor == 2, tostring(ns.UI.state.cursor))
+    InputSim.pressKey("k")
+    check("plugin main tab k moves up", ns.UI.state.cursor == 1)
+    InputSim.pressKey("s")
+    check("plugin main tab s moves down through the panel alias", ns.UI.state.cursor == 2)
+    InputSim.pressKey("w")
+    check("plugin main tab w moves up through the panel alias", ns.UI.state.cursor == 1)
+    InputSim.pressKey("Down")
+    check("plugin main tab Down moves down", ns.UI.state.cursor == 2)
+    InputSim.pressKey("Up")
+    check("plugin main tab Up moves up", ns.UI.state.cursor == 1)
+    shiftDown = true
+    InputSim.pressKey("G")
+    shiftDown = false
+    check("plugin main tab G jumps to the last row", ns.UI.state.cursor == 2)
+    InputSim.pressKey("g")
+    InputSim.pressKey("g")
+    check("plugin main tab gg jumps to the first row", ns.UI.state.cursor == 1)
+    local firstVendorFrame
+    for _, frame in ipairs(ns.UI.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex == 2 then
+            firstVendorFrame = frame
+            break
+        end
+    end
+    InputSim.simulateClick(firstVendorFrame, 1)
+    check("left click selects a plugin main-tab row", ns.UI.state.cursor == 2)
+
+    ns.UI:SetTab("flip")
+    flushTimers()
+    InputSim.pressKey("l")
+    check("main tab cycle moves from Flip to Vendor", ns.UI.state.tab == "vendor")
+    InputSim.pressKey("h")
+    check("main tab cycle moves from Vendor to Flip", ns.UI.state.tab == "flip")
+
+    calls.browse = nil
+    ns.Auction:ResetBrowseRequests()
+    InputSim.pressKey("Enter")
+    flushTimers()
+    check(
+        "Enter on Flip row hands off to Buy search",
+        ns.UI.state.tab == "buy"
+            and calls.browse ~= nil
+            and calls.browse.searchString == "Copper Ore",
+        tostring(calls.browse and calls.browse.searchString)
+    )
+    ns.Auction:ClearPending()
+    ns.Auction:ResetBrowseRequests()
+    ns.UI:SetTab("buy")
+    ns.UI:SetSearch("copper")
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+
+    ns.Commands:Run("vendor")
+    flushTimers()
+    calls.browse = nil
+    local vendorRowFrame
+    for _, frame in ipairs(ns.UI.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex == 1 then
+            vendorRowFrame = frame
+            break
+        end
+    end
+    check("vendor row frame is visible for right click", vendorRowFrame ~= nil)
+    InputSim.simulateClick(vendorRowFrame, "RightButton")
+    flushTimers()
+    check(
+        "right click on Vendor row hands off to Buy search",
+        ns.UI.state.tab == "buy" and calls.browse ~= nil and calls.browse.searchString == "Copper Ore",
+        tostring(calls.browse and calls.browse.searchString)
+    )
+    ns.Auction:ClearPending()
+    ns.Auction:ResetBrowseRequests()
+    ns.UI:SetTab("buy")
+    ns.UI:SetSearch("copper")
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+
+    ns.Commands:Run("vendor")
+    flushTimers()
+    InputSim.pressKey("r")
+    check("r refreshes the plugin tab in place", ns.UI.state.tab == "vendor" and #ns.UI.state.rows == 2)
+
+    browseResults = {
+        {
+            itemKey = { itemID = 2771, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            minPrice = 1000,
+            totalQuantity = 10,
+            containsOwnerItem = false,
+        },
+    }
+    ns.UI:SetTab("buy")
+    ns.Auction:Search("copper", true)
+    ns.UI:SetTab("vendor")
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check(
+        "Vendor tab refreshes when Buy results change",
+        #ns.UI.state.rows == 1
+            and ns.UI.state.rows[1].name == "Test Item"
+            and ns.UI.state.rows[1].profit == 5000,
+        tostring(#ns.UI.state.rows)
+    )
+    ns.Commands:Run("journal")
+    check(
+        "unknown journal command stays removed after revert",
+        ns.UI.messageText:find("Unknown command", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+
+    ns.Commands:Run("plugins disable actionhouse.deal-finder")
+    check(
+        "disabling Deal Finder removes its main tabs and falls back to Buy",
+        not contains(ns.UI:GetTabs(), "flip")
+            and not contains(ns.UI:GetTabs(), "vendor")
+            and ns.UI.state.tab == "buy"
+            and ns.UI.settingsPanel:FindTab("plugin-settings:actionhouse.deal-finder") == nil
+    )
+    check(
+        "disabled Deal Finder removes command completion",
+        not contains(ns.Commands:Complete("fl"), "flip")
+            and not contains(ns.Commands:Complete("ven"), "vendor")
+    )
+    local openOk, openMessage = _G.ActionHouseAPI.OpenMainTab("flip")
+    check(
+        "disabled Deal Finder cannot open a main tab through the API",
+        openOk == false and tostring(openMessage):find("disabled", 1, true) ~= nil,
+        tostring(openMessage)
+    )
+    ns.Commands:Run("flip")
+    check(
+        "disabled Deal Finder command reports disabled state",
+        tostring(ns.UI.messageText):find("Plugin Deal Finder is disabled.", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+    ns.Commands:Run("plugins enable actionhouse.deal-finder")
+    check(
+        "re-enabling Deal Finder restores main tabs",
+        contains(ns.UI:GetTabs(), "flip") and contains(ns.UI:GetTabs(), "vendor")
+    )
+
+    local tempHandle = _G.ActionHouseAPI.RegisterPlugin({
+        id = "test.main-tab-validation",
+        name = "Main Tab Validation",
+        version = "1",
+        apiVersion = _G.ActionHouseAPI.APIVersion,
+    })
+    local reservedOk = tempHandle:AddMainTab({
+        id = "buy",
+        name = "Bad",
+        columns = { { key = "name", label = "Item", width = 1, align = "LEFT" } },
+        getRows = function()
+            return {}
+        end,
+    })
+    local duplicateOk = tempHandle:AddMainTab({
+        id = "flip",
+        name = "Bad Duplicate",
+        columns = { { key = "name", label = "Item", width = 1, align = "LEFT" } },
+        getRows = function()
+            return {}
+        end,
+    })
+    check(
+        "plugin main tabs reject reserved and duplicate ids",
+        reservedOk == false and duplicateOk == false
+    )
+    tempHandle.Unregister()
+
+    local status = table.concat(_G.ActionHouseAPI.GetStatusLines(), "\n")
+    check(
+        "deal finder contributes probe status lines",
+        status:find("flip threshold: 30%", 1, true) ~= nil
+            and status:find("vendor rows:", 1, true) ~= nil,
+        status
+    )
+
+    _G.ActionHouseAPI.UnregisterPlugin("actionhouse.deal-finder")
+    C_Item.GetItemInfo = savedGetItemInfo
+    ns.Auction:ClearCache("itemMeta")
+    _G.ActionHouseDealFinderDB = savedDB
+    if savedDisabled ~= nil then
+        ns.db.disabledPlugins = ns.db.disabledPlugins or {}
+        ns.db.disabledPlugins["actionhouse.deal-finder"] = savedDisabled
+    elseif ns.db.disabledPlugins then
+        ns.db.disabledPlugins["actionhouse.deal-finder"] = nil
+    end
+    browseResults = savedBrowse
+    ns.UI.state.rows = savedRows
+    ns.UI.state.cursor = savedCursor
+    ns.UI.state.top = savedTop
+    ns.UI.state.tab = savedTab
+    ns.Auction:ClearPending()
+    ns.Auction:ResetBrowseRequests()
+    ns.UI:Hide()
+end
+RunDealFinderTests()
+
 -- Command posting, rules, and repeat -----------------------------------------
 do
     local oldBrowse = browseResults

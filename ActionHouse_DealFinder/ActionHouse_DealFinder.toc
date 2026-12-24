@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: ActionHouse: Deal Finder
+## Notes: Flip and vendor deal tabs for current ActionHouse Buy results.
+## Author: Argus
+## Version: 1.1.1
+## X-License: MIT
+## Dependencies: ActionHouse
+## SavedVariables: ActionHouseDealFinderDB
+## Category: Auction House
+## X-Category: Auctions
+## AllowLoadGameType: camelot
+## X-Compatible-With: forever
+
+Deals.lua
+ActionHouse_DealFinder.lua

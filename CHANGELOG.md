@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add the ActionHouse: Deal Finder companion addon with Flip and Vendor main tabs built from current Buy results
+- Add public plugin main-tab registration, read-only Buy row snapshots (including vendor price and value summaries), and `ActionHouseAPI.OpenMainTab`
+
 ## 1.1.1
 
 - Expand plugin API with scoped handles and capabilities

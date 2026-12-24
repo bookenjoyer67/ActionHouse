@@ -69,8 +69,20 @@ function State:TabIndex()
     return 1
 end
 
+local function isKnownTab(tab)
+    if State.TAB_LABELS[tab] then
+        return true
+    end
+    for _, candidate in ipairs(availableTabs()) do
+        if candidate == tab then
+            return true
+        end
+    end
+    return false
+end
+
 function State:SetTab(tab)
-    if not State.TAB_LABELS[tab] then
+    if not isKnownTab(tab) then
         return false
     end
     self.tab = tab

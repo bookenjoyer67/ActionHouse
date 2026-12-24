@@ -94,6 +94,9 @@ exercise them through simulated input, not by reading private script tables.
   middle click still maps to Backspace/back.
 - No movement aliases are handled only in one panel when another list panel
   shares the same action.
+- Plugin-contributed main tabs use the same main-list navigation, filter, sort,
+  mouse, and wheel behavior; pressing Enter/Space or right-click on their rows
+  hands the selected item to the normal Buy flow.
 
 ## Testing requirements
 

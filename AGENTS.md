@@ -54,7 +54,8 @@ Before bumping:
 1. Run `git fetch origin` and inspect `git status --short`.
 2. Compare the version in `ActionHouse.toc`,
    `ActionHouse_Auctionator/ActionHouse_Auctionator.toc`,
-   `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`, and `Core.lua` in
+   `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`,
+   `ActionHouse_DealFinder/ActionHouse_DealFinder.toc`, and `Core.lua` in
    the working tree with the versions in those files on `origin/main`.
 3. Bump only when the versions are equal and the local version is not already
    higher than `origin/main`.
@@ -77,7 +78,8 @@ When bumping, choose the next patch version unless the user specifies another
 version. Add the relevant changelog entries under the new version, update all
 version references in `ActionHouse.toc`,
 `ActionHouse_Auctionator/ActionHouse_Auctionator.toc`,
-`ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`, and `Core.lua`, rerun
+`ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`,
+`ActionHouse_DealFinder/ActionHouse_DealFinder.toc`, and `Core.lua`, rerun
 the required checks, import the updated addon into the active client, and
 commit the bump separately.
 
@@ -140,6 +142,10 @@ unrelated formatting churn.
 - `ActionHouse_CheapUpgrades/`: standalone plugin addon with its own TOC,
   requiring ActionHouse and CheapUpgrades. It ships in the same release zip as
   a separate top-level addon folder and can be disabled in the AddOns list.
+- `ActionHouse_DealFinder/`: standalone plugin addon with its own TOC,
+  requiring only ActionHouse. It contributes Flip and Vendor main tabs using
+  the public plugin main-tab API and ships in the same release zip as a
+  separate top-level addon folder.
 - `.pkgmeta`: files excluded from release packages and the `move-folders`
   mapping that places the companion addon folders beside `ActionHouse/` in the
   release zip.
@@ -173,13 +179,15 @@ rather than introducing a parallel abstraction.
   - Do not add unrequested network communication, telemetry, or data sharing.
 - New ActionHouse runtime Lua files must be listed in `ActionHouse.toc` in the
   correct load order. Plugin addon files must be listed in their own TOC
-  (`ActionHouse_Auctionator/ActionHouse_Auctionator.toc` or
-  `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`). CI rejects
+  (`ActionHouse_Auctionator/ActionHouse_Auctionator.toc`,
+  `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`, or
+  `ActionHouse_DealFinder/ActionHouse_DealFinder.toc`). CI rejects
   packages where packaged Lua files and TOC entries differ.
 - Development-only files must be excluded through `.pkgmeta`; `install.sh` reads
   the same ignore list so local installs match release zips. The release zip
-  always contains the `ActionHouse/`, `ActionHouse_Auctionator/`, and
-  `ActionHouse_CheapUpgrades/` top-level folders.
+  always contains the `ActionHouse/`, `ActionHouse_Auctionator/`,
+  `ActionHouse_CheapUpgrades/`, and `ActionHouse_DealFinder/` top-level
+  folders.
 
 ## WoW Forever auction data semantics
 
@@ -234,7 +242,8 @@ rather than introducing a parallel abstraction.
   version bump is not a release. Use `./release.sh X.Y.Z` only when the user
   explicitly requests a release; it updates release metadata in `CHANGELOG.md`,
   `ActionHouse.toc`, `ActionHouse_Auctionator/ActionHouse_Auctionator.toc`,
-  `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`, and `Core.lua` as
+  `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`,
+  `ActionHouse_DealFinder/ActionHouse_DealFinder.toc`, and `Core.lua` as
   part of the release commit, then pushes and tags it. Never use `./release.sh` merely to perform or undo a local
   version bump, and never push, tag, or publish unless explicitly asked.
 - The release workflow verifies the commit, preflights and checks the package,

@@ -9,6 +9,8 @@ Plugins.MIN_API_VERSION = 1
 local entries = {}
 local byId = {}
 local pluginCommands = {}
+local mainTabs = {}
+local mainTabById = {}
 
 local function trim(value)
     if type(value) ~= "string" then
@@ -55,6 +57,43 @@ local function normalizeChoices(item, id)
         choices[#choices + 1] = { value = choice.value, label = choiceLabel }
     end
     return choices
+end
+
+local function normalizeTabColumns(columns)
+    if type(columns) ~= "table" or #columns == 0 then
+        return nil, "main tab must define at least one column"
+    end
+    local normalized = {}
+    local seen = {}
+    for _, column in ipairs(columns) do
+        if type(column) ~= "table" then
+            return nil, "main tab columns must be tables"
+        end
+        local key = trim(column.key)
+        if key == "" or not key:match("^[%w_%-%.]+$") then
+            return nil, "main tab column key is invalid"
+        end
+        if seen[key] then
+            return nil, "main tab has duplicate column key: " .. key
+        end
+        seen[key] = true
+        local label = trim(column.label)
+        if label == "" then
+            return nil, "main tab column " .. key .. " needs a label"
+        end
+        local width = tonumber(column.width)
+        if not width or width <= 0 then
+            return nil, "main tab column " .. key .. " needs a positive width"
+        end
+        local align = column.align == "RIGHT" and "RIGHT" or (column.align == "CENTER" and "CENTER" or "LEFT")
+        normalized[#normalized + 1] = {
+            key = key,
+            label = label,
+            width = width,
+            align = align,
+        }
+    end
+    return normalized
 end
 
 local function normalizeSettings(descriptor, name)
@@ -240,6 +279,7 @@ local function validate(descriptor)
         settings = settings,
         commands = {},
         commandLookup = {},
+        mainTabs = {},
         events = {},
         statusCallbacks = {},
         providesMarketData = false,
@@ -259,6 +299,9 @@ local function makeHandle(entry)
     }
     function handle:AddCommand(descriptor)
         return Plugins:AddCommand(entry.id, descriptor)
+    end
+    function handle:AddMainTab(descriptor)
+        return Plugins:AddMainTab(entry.id, descriptor)
     end
     function handle:On(eventName, callback)
         return Plugins:On(entry.id, eventName, callback)
@@ -357,6 +400,94 @@ function Plugins:AddCommand(pluginId, descriptor)
         pluginCommands[candidate] = command
     end
     return true
+end
+
+function Plugins:AddMainTab(pluginId, descriptor)
+    local entry = byId[pluginId]
+    if not entry or not entry.active then
+        return false, "Unknown plugin: " .. tostring(pluginId)
+    end
+    if type(descriptor) ~= "table" then
+        return false, "main tab descriptor must be a table"
+    end
+    local id = trim(descriptor.id):lower()
+    if id == "" or not id:match("^[%w_%-%.]+$") then
+        recordError(entry, "main tab", "invalid tab id")
+        return false, "main tab id is invalid"
+    end
+    local coreLabels = ns.State and ns.State.TAB_LABELS or {}
+    if coreLabels[id] then
+        recordError(entry, "main tab", "reserved tab id " .. id)
+        return false, "main tab id is reserved: " .. id
+    end
+    if mainTabById[id] then
+        recordError(entry, "main tab", "duplicate tab id " .. id)
+        return false, "main tab id is already registered: " .. id
+    end
+    local name = trim(descriptor.name)
+    if name == "" then
+        recordError(entry, "main tab", id .. " needs a name")
+        return false, "main tab " .. id .. " needs a name"
+    end
+    if type(descriptor.getRows) ~= "function" then
+        recordError(entry, "main tab", id .. " needs getRows")
+        return false, "main tab " .. id .. " needs getRows"
+    end
+    local columns, columnErr = normalizeTabColumns(descriptor.columns)
+    if not columns then
+        recordError(entry, "main tab", columnErr)
+        return false, columnErr
+    end
+    local after = trim(descriptor.after)
+    if after == "" then
+        after = "buy"
+    end
+    if not coreLabels[after] then
+        recordError(entry, "main tab", "unknown core tab " .. after)
+        return false, "main tab after must name a core ActionHouse tab"
+    end
+    local defaultSort = descriptor.defaultSort
+    local sortField = "price"
+    local sortAsc = true
+    if defaultSort ~= nil then
+        if type(defaultSort) ~= "table" or trim(defaultSort.field) == "" then
+            recordError(entry, "main tab", "invalid defaultSort")
+            return false, "main tab defaultSort must define a field"
+        end
+        sortField = trim(defaultSort.field)
+        sortAsc = defaultSort.asc ~= false
+    end
+    local tab = {
+        id = id,
+        name = name,
+        pluginId = entry.id,
+        entry = entry,
+        columns = columns,
+        getRows = descriptor.getRows,
+        after = after,
+        defaultSort = { field = sortField, asc = sortAsc },
+        emptyText = trim(descriptor.emptyText),
+        hint = trim(descriptor.hint),
+    }
+    entry.mainTabs[#entry.mainTabs + 1] = tab
+    mainTabs[#mainTabs + 1] = tab
+    mainTabById[id] = tab
+    if ns.UI and type(ns.UI.RefreshPluginMainTabs) == "function" then
+        pcall(ns.UI.RefreshPluginMainTabs, ns.UI)
+    end
+    return true
+end
+
+local function removeMainTabs(pluginId)
+    local kept = {}
+    for _, tab in ipairs(mainTabs) do
+        if tab.pluginId == pluginId then
+            mainTabById[tab.id] = nil
+        else
+            kept[#kept + 1] = tab
+        end
+    end
+    mainTabs = kept
 end
 
 function Plugins:FindCommand(word)
@@ -504,6 +635,106 @@ function Plugins:StatusLines()
     return result
 end
 
+function Plugins:MainTabs()
+    local result = {}
+    for _, tab in ipairs(mainTabs) do
+        if tab.entry.active and self:IsEnabled(tab.entry) and self:IsAvailable(tab.entry) then
+            result[#result + 1] = tab
+        end
+    end
+    return result
+end
+
+function Plugins:MainTab(id)
+    id = trim(id):lower()
+    local tab = mainTabById[id]
+    if not tab then
+        return nil
+    end
+    if not tab.entry.active or not self:IsEnabled(tab.entry) or not self:IsAvailable(tab.entry) then
+        return nil
+    end
+    return tab
+end
+
+function Plugins:MakeMainTabContext(tab)
+    local function ui()
+        return ns.UI
+    end
+    return {
+        apiVersion = Plugins.API_VERSION,
+        pluginId = tab.pluginId,
+        tabId = tab.id,
+        getBuyRows = function()
+            local current = ui()
+            if current and type(current.GetBuyRowsSnapshot) == "function" then
+                return current:GetBuyRowsSnapshot()
+            end
+            return {}
+        end,
+        getTab = function()
+            local current = ui()
+            return current and current.state and current.state.tab or nil
+        end,
+        getMode = function()
+            local current = ui()
+            return current and current.state and current.state.mode or nil
+        end,
+        setMessage = function(text, isError)
+            local current = ui()
+            if current and type(current.PluginMessage) == "function" then
+                current:PluginMessage(text, isError)
+            elseif type(ns.Notify) == "function" then
+                ns:Notify(text, isError)
+            end
+        end,
+        formatMoney = function(copper)
+            if ns.Money and type(ns.Money.FormatShort) == "function" then
+                return ns.Money.FormatShort(tonumber(copper) or 0)
+            end
+            return tostring(copper or 0)
+        end,
+        notify = function(text, isError)
+            if type(ns.Notify) == "function" then
+                return ns:Notify(text, isError)
+            end
+        end,
+        getAuctionHouseState = function()
+            local current = ui()
+            local state = current and current.state
+            return {
+                open = ns.Compat and type(ns.Compat.IsAuctionHouseOpen) == "function"
+                        and ns.Compat:IsAuctionHouseOpen()
+                    or false,
+                shown = current and type(current.IsShown) == "function" and current:IsShown() or false,
+                demo = state and state.demo == true or false,
+                live = state and state.live == true or false,
+                scanLocked = current and type(current.IsScanLocked) == "function" and current:IsScanLocked() or false,
+            }
+        end,
+        isPluginEnabled = function(pluginId)
+            return self:IsEnabled(pluginId)
+        end,
+    }
+end
+
+function Plugins:MainTabRows(id)
+    local tab = mainTabById[trim(id):lower()]
+    if not tab or not tab.entry.active or not self:IsEnabled(tab.entry) or not self:IsAvailable(tab.entry) then
+        return {}
+    end
+    local ok, rows = pcall(tab.getRows, self:MakeMainTabContext(tab))
+    if not ok then
+        recordError(tab.entry, "main tab " .. tab.id, rows)
+        return {}, tostring(rows)
+    end
+    if type(rows) ~= "table" then
+        recordError(tab.entry, "main tab " .. tab.id, "getRows did not return a table")
+        return {}, "getRows did not return a table"
+    end
+    return rows
+end
+
 function Plugins:ProvideMarketProvider(pluginId, provider)
     local entry = byId[pluginId]
     if not entry or not entry.active then
@@ -563,6 +794,8 @@ function Plugins:Unregister(id)
     end
     entry.commandLookup = {}
     entry.commands = {}
+    entry.mainTabs = {}
+    removeMainTabs(id)
     entry.events = {}
     entry.statusCallbacks = {}
     entry.providesMarketData = false
@@ -764,6 +997,9 @@ local function pluginInfo(entry)
     if Plugins:HasSettings(entry) then
         capabilities[#capabilities + 1] = "settings"
     end
+    if #(entry.mainTabs or {}) > 0 then
+        capabilities[#capabilities + 1] = "mainTabs"
+    end
     if #commandNames > 0 then
         capabilities[#capabilities + 1] = "commands"
     end
@@ -794,6 +1030,7 @@ local function pluginInfo(entry)
         available = Plugins:IsAvailable(entry),
         hasPage = Plugins:HasPage(entry),
         hasSettings = Plugins:HasSettings(entry),
+        mainTabs = #(entry.mainTabs or {}),
         commands = commandNames,
         capabilities = capabilities,
         lastError = entry.lastError,
@@ -960,7 +1197,34 @@ function API.InvalidateMarket(refresh)
     end
 end
 
+function API.OpenMainTab(first, second)
+    local id = constStringArg(first, second)
+    if type(id) ~= "string" then
+        return false, "tab id is required"
+    end
+    id = trim(id):lower()
+    local tab = mainTabById[id]
+    if not tab then
+        return false, "Unknown main tab: " .. id
+    end
+    local entry = tab.entry
+    if not entry.active or not Plugins:IsEnabled(entry) then
+        return false, entry.name .. " is disabled. Enable it in Settings > Plugins."
+    end
+    if not Plugins:IsAvailable(entry) then
+        return false, entry.name .. " is unavailable."
+    end
+    if not ns.UI or type(ns.UI.SetTab) ~= "function" or not ns.UI:TabAvailable(id) then
+        return false, "Main tab is unavailable."
+    end
+    ns.UI:SetTab(id)
+    return true
+end
+
 function API.RefreshUI()
+    if ns.UI and type(ns.UI.RefreshPluginMainTabData) == "function" then
+        pcall(ns.UI.RefreshPluginMainTabData, ns.UI)
+    end
     if ns.UI and type(ns.UI.Refresh) == "function" then
         pcall(ns.UI.Refresh, ns.UI)
     end

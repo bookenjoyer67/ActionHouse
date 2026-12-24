@@ -2701,6 +2701,237 @@ do
     _G.ActionHouseAPI = savedAPI
 end
 
+local function RunDealFinderUnitTests()
+    local function readFile(path)
+        local handle = assert(io.open(path, "rb"))
+        local contents = handle:read("*a")
+        handle:close()
+        return (contents:gsub("\r", ""))
+    end
+
+    local toc = readFile("ActionHouse_DealFinder/ActionHouse_DealFinder.toc")
+    local mainToc = readFile("ActionHouse.toc")
+    local mainVersion = mainToc:match("\n## Version:%s*([^\n]+)")
+    check(
+        "deal finder toc declares dependency and saved variables",
+        toc:find("\n## Dependencies: ActionHouse\n", 1, true) ~= nil
+            and toc:find("\n## SavedVariables: ActionHouseDealFinderDB\n", 1, true) ~= nil
+    )
+    check(
+        "deal finder toc version matches actionhouse",
+        mainVersion ~= nil and toc:find("\n## Version: " .. mainVersion .. "\n", 1, true) ~= nil,
+        tostring(mainVersion)
+    )
+
+    local savedDB = _G.ActionHouseDealFinderDB
+    local savedAPI = _G.ActionHouseAPI
+    _G.ActionHouseDealFinderDB = nil
+    local pluginNs = {}
+    local dealsChunk, dealsErr = loadfile("ActionHouse_DealFinder/Deals.lua")
+    assert(dealsChunk, dealsErr)
+    dealsChunk("ActionHouse_DealFinder", pluginNs)
+    local Deals = pluginNs.Deals
+    local db = Deals:Init()
+    check(
+        "deal finder initializes discount default",
+        db.version == 1 and Deals:GetFlipDiscount() == 30
+    )
+    check("deal finder rejects discount below minimum", Deals:SetFlipDiscount(4) == false)
+    check("deal finder rejects discount above maximum", Deals:SetFlipDiscount(91) == false)
+    check("deal finder rejects fractional discount", Deals:SetFlipDiscount(30.5) == false)
+    check("deal finder accepts valid discount", Deals:SetFlipDiscount(30) == true and Deals:GetFlipDiscount() == 30)
+
+    local sourceRows = {
+        {
+            name = "Deep Discount",
+            itemID = 2770,
+            qty = 10,
+            unitPrice = 500,
+            value = { typical = 1000 },
+        },
+        {
+            name = "Small Discount",
+            itemID = 2771,
+            qty = 3,
+            unitPrice = 750,
+            value = { typical = 1000 },
+        },
+        {
+            name = "Cut Eats Margin",
+            itemID = 2772,
+            qty = 1,
+            unitPrice = 960,
+            value = { typical = 1000 },
+        },
+        {
+            name = "No History",
+            itemID = 2773,
+            qty = 5,
+            unitPrice = 100,
+        },
+    }
+    local flip = Deals:FlipCandidates(sourceRows, 30, function(value)
+        return value .. "c"
+    end)
+    check(
+        "deal finder flip applies discount threshold and positive net profit",
+        #flip == 1 and flip[1].name == "Deep Discount"
+    )
+    check(
+        "deal finder flip computes 5% cut net and total profit",
+        flip[1].buy == 500
+            and flip[1].typical == 1000
+            and flip[1].profitUnit == 450
+            and flip[1].profit == 4500
+            and flip[1].pct == -50
+            and flip[1].marketDetail:find("after 5% cut", 1, true) ~= nil
+    )
+    local lowThreshold = Deals:FlipCandidates(sourceRows, 5, nil)
+    check(
+        "deal finder flip excludes negative post-cut profit even below threshold",
+        #lowThreshold == 2 and lowThreshold[1].name == "Deep Discount" and lowThreshold[2].name == "Small Discount"
+    )
+    sourceRows[1].name = "Mutated"
+    check("deal finder flip copies source rows", flip[1].name == "Deep Discount")
+
+    local vendorRows = {
+        { name = "Vendor A", itemID = 1, qty = 3, unitPrice = 500, vendorPrice = 700 },
+        { name = "Vendor B", itemID = 2, qty = 10, unitPrice = 100, vendorPrice = 150 },
+        { name = "No Profit", itemID = 3, qty = 10, unitPrice = 200, vendorPrice = 200 },
+        { name = "No Vendor", itemID = 4, qty = 10, unitPrice = 100, vendorPrice = 0 },
+    }
+    local vendor = Deals:VendorCandidates(vendorRows, function(value)
+        return value .. "c"
+    end)
+    check(
+        "deal finder vendor filters below-vendor rows and sorts by total profit",
+        #vendor == 2 and vendor[1].name == "Vendor A" and vendor[2].name == "Vendor B"
+    )
+    check(
+        "deal finder vendor computes unit and total profit",
+        vendor[1].buy == 500
+            and vendor[1].vendor == 700
+            and vendor[1].profitUnit == 200
+            and vendor[1].profit == 600
+            and vendor[1].marketDetail:find("est vendor profit", 1, true) ~= nil
+    )
+
+    local registered
+    local tabs = {}
+    local commands = {}
+    local statusCallback
+    local openedTab
+    _G.ActionHouseDealFinderDB = nil
+    _G.ActionHouseAPI = {
+        APIVersion = 2,
+        RegisterPlugin = function(descriptor)
+            registered = descriptor
+            return {
+                AddMainTab = function(_, tab)
+                    tabs[tab.id] = tab
+                    return true
+                end,
+                AddCommand = function(_, command)
+                    commands[command.name] = command
+                    return true
+                end,
+                AddStatusLines = function(_, callback)
+                    statusCallback = callback
+                    return true
+                end,
+            }
+        end,
+        OpenMainTab = function(id)
+            openedTab = id
+            return true
+        end,
+        Notify = function() end,
+        RefreshUI = function() end,
+    }
+    local mainChunk, mainErr = loadfile("ActionHouse_DealFinder/ActionHouse_DealFinder.lua")
+    assert(mainChunk, mainErr)
+    mainChunk("ActionHouse_DealFinder", pluginNs)
+    check(
+        "deal finder registers plugin descriptor and setting",
+        registered
+            and registered.id == "actionhouse.deal-finder"
+            and registered.name == "Deal Finder"
+            and registered.apiVersion == 2
+            and registered.settings.title == "Deal Finder"
+            and registered.settings.items[1].id == "flipdiscount"
+            and registered.settings.items[1].min == 5
+            and registered.settings.items[1].max == 90
+            and registered.settings.items[1].step == 5
+    )
+    check(
+        "deal finder registers Flip and Vendor main tabs after Buy",
+        tabs.flip
+            and tabs.vendor
+            and tabs.flip.name == "Flip"
+            and tabs.vendor.name == "Vendor"
+            and tabs.flip.after == "buy"
+            and tabs.vendor.after == "buy"
+            and tabs.flip.defaultSort.field == "profit"
+            and tabs.flip.defaultSort.asc == false
+    )
+    local context = {
+        getBuyRows = function()
+            return {
+                {
+                    name = "Copper Ore",
+                    itemID = 2770,
+                    qty = 10,
+                    unitPrice = 500,
+                    value = { typical = 1000 },
+                },
+                {
+                    name = "Vendor Item",
+                    itemID = 2771,
+                    qty = 5,
+                    unitPrice = 1000,
+                    vendorPrice = 1500,
+                },
+            }
+        end,
+        formatMoney = function(value)
+            return value .. "c"
+        end,
+    }
+    local flipRows = tabs.flip.getRows(context)
+    local vendorRowsFromTab = tabs.vendor.getRows(context)
+    check("deal finder Flip tab produces candidates", #flipRows == 1 and flipRows[1].name == "Copper Ore")
+    check("deal finder Vendor tab produces candidates", #vendorRowsFromTab == 1 and vendorRowsFromTab[1].name == "Vendor Item")
+    registered.settings.items[1].set(60)
+    check(
+        "deal finder setting updates threshold and active tab rows",
+        Deals:GetFlipDiscount() == 60 and #tabs.flip.getRows(context) == 0
+    )
+    registered.settings.items[1].set(30)
+    tabs.flip.getRows(context)
+    check(
+        "deal finder registers flip/vendor commands and status",
+        commands.flip ~= nil
+            and commands.flip.aliases[1] == "flips"
+            and commands.vendor ~= nil
+            and type(statusCallback) == "function"
+    )
+    commands.flip.run("")
+    commands.vendor.run("")
+    check("deal finder commands open their main tabs", openedTab == "vendor")
+    local status = statusCallback()
+    check(
+        "deal finder status reports threshold and candidate counts",
+        status:find("flip threshold: 30%", 1, true) ~= nil
+            and status:find("flip rows: 1", 1, true) ~= nil
+            and status:find("vendor rows: 1", 1, true) ~= nil,
+        tostring(status)
+    )
+
+    _G.ActionHouseDealFinderDB = savedDB
+    _G.ActionHouseAPI = savedAPI
+end
+RunDealFinderUnitTests()
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
     os.exit(1)

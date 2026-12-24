@@ -303,34 +303,7 @@ function UI:CreateFrame()
     tabBar:SetHeight(24)
 
     self.tabButtons = {}
-    local previous
-    local tabs = {}
-    for _, tab in ipairs(ns.State.TABS) do
-        tabs[#tabs + 1] = tab
-    end
-    self.tabOrder = tabs
-    for _, tab in ipairs(tabs) do
-        local button = CreateFrame("Button", nil, tabBar)
-        button:SetSize(90, 22)
-        if previous then
-            button:SetPoint("LEFT", previous, "RIGHT", 4, 0)
-        else
-            button:SetPoint("LEFT", 10, 0)
-        end
-        button.bg = button:CreateTexture(nil, "BACKGROUND")
-        button.bg:SetAllPoints()
-        button.text = fs(button, "GameFontNormalSmall")
-        button.text:SetAllPoints()
-        button.text:SetJustifyH("CENTER")
-        button.text:SetText(ns.State.TAB_LABELS[tab])
-        setColor(button.text, COLORS.dim)
-        button:SetScript("OnClick", function()
-            self:SetTab(tab)
-            self:FocusKeys()
-        end)
-        self.tabButtons[tab] = button
-        previous = button
-    end
+    self:RefreshMainTabButtons()
 
     local pluginsButton = CreateFrame("Button", nil, tabBar)
     self.pluginsButton = pluginsButton
@@ -1310,19 +1283,47 @@ function UI:GetLog()
     return self.log
 end
 
+function UI:GetPluginTab(id)
+    if ns.Plugins and type(ns.Plugins.MainTab) == "function" then
+        return ns.Plugins:MainTab(id)
+    end
+    return nil
+end
+
+function UI:TabLabel(tab)
+    if ns.State.TAB_LABELS[tab] then
+        return ns.State.TAB_LABELS[tab]
+    end
+    local pluginTab = self:GetPluginTab(tab)
+    return pluginTab and pluginTab.name or tostring(tab)
+end
+
 function UI:ColumnsForTab()
+    local pluginTab = self:GetPluginTab(self.state.tab)
+    if pluginTab then
+        return pluginTab.columns
+    end
     local columns = ns.UI.List.COLUMNS
     return columns[self.state.tab] or columns.buy
 end
 
 function UI:TabAvailable(tab)
-    return ns.State.TAB_LABELS[tab] ~= nil
+    if ns.State.TAB_LABELS[tab] then
+        return true
+    end
+    return self:GetPluginTab(tab) ~= nil
 end
 
 function UI:GetTabs()
     local tabs = {}
+    local pluginTabs = ns.Plugins and type(ns.Plugins.MainTabs) == "function" and ns.Plugins:MainTabs() or {}
     for _, tab in ipairs(ns.State.TABS) do
         tabs[#tabs + 1] = tab
+        for _, pluginTab in ipairs(pluginTabs) do
+            if pluginTab.after == tab then
+                tabs[#tabs + 1] = pluginTab.id
+            end
+        end
     end
     return tabs
 end
@@ -1334,7 +1335,81 @@ function UI:RefreshTabs()
     end
 end
 
+function UI:RefreshMainTabButtons()
+    if not self.tabBar then
+        return
+    end
+    local tabs = self:GetTabs()
+    local known = {}
+    for _, tab in ipairs(tabs) do
+        known[tab] = true
+    end
+    for tab, button in pairs(self.tabButtons or {}) do
+        if not known[tab] then
+            button:Hide()
+        end
+    end
+    self.tabButtons = self.tabButtons or {}
+    local previous
+    for _, tab in ipairs(tabs) do
+        local button = self.tabButtons[tab]
+        if not button then
+            button = CreateFrame("Button", nil, self.tabBar)
+            button:SetSize(90, 22)
+            button.bg = button:CreateTexture(nil, "BACKGROUND")
+            button.bg:SetAllPoints()
+            button.text = fs(button, "GameFontNormalSmall")
+            button.text:SetAllPoints()
+            button.text:SetJustifyH("CENTER")
+            setColor(button.text, COLORS.dim)
+            local tabId = tab
+            button:SetScript("OnClick", function()
+                self:SetTab(tabId)
+                self:FocusKeys()
+            end)
+            self.tabButtons[tab] = button
+        end
+        button:ClearAllPoints()
+        if previous then
+            button:SetPoint("LEFT", previous, "RIGHT", 4, 0)
+        else
+            button:SetPoint("LEFT", 10, 0)
+        end
+        button.text:SetText(self:TabLabel(tab))
+        button:Show()
+        previous = button
+    end
+    self.tabOrder = tabs
+end
+
+function UI:RefreshPluginMainTabs()
+    self:RefreshMainTabButtons()
+    if self.state and not self:TabAvailable(self.state.tab) then
+        if self.list and self.frame then
+            self:SetTab("buy")
+        else
+            self.state:SetTab("buy")
+        end
+    end
+    if self.list and self.frame and self.frame:IsShown() then
+        self:Refresh()
+    end
+end
+
+function UI:RefreshPluginMainTabData()
+    if not self.list or not self.state then
+        return
+    end
+    if self:GetPluginTab(self.state.tab) then
+        self:LoadRows(false)
+    end
+end
+
 local function defaultSortFor(tab)
+    local pluginTab = ns.UI and ns.UI.GetPluginTab and ns.UI:GetPluginTab(tab)
+    if pluginTab and pluginTab.defaultSort then
+        return pluginTab.defaultSort.field, pluginTab.defaultSort.asc ~= false
+    end
     if tab == "sell" then
         return "name", true
     elseif tab == "owned" or tab == "bids" then
@@ -1394,7 +1469,12 @@ function UI:SetTab(tab)
         owned = "Owned: v select, x/Enter/Space or right click cancels (visual/Nx), r refresh.",
         bids = "Bids: Enter/b raise, B buyout, r refresh.",
     }
-    self:SetMessage(hints[tab] or ("Tab: " .. ns.State.TAB_LABELS[self.state.tab]))
+    local pluginTab = self:GetPluginTab(tab)
+    local hint = hints[tab] or (pluginTab and pluginTab.hint) or ("Tab: " .. self:TabLabel(self.state.tab))
+    if pluginTab and #self.state.rows == 0 and pluginTab.emptyText ~= "" then
+        hint = pluginTab.emptyText
+    end
+    self:SetMessage(hint)
     self:Refresh()
 
     if not self.state.demo then
@@ -1460,9 +1540,89 @@ function UI:ApplyValueLens(rows)
     return result
 end
 
+function UI:GetBuyRowsSnapshot()
+    local source = ns.Auction and type(ns.Auction.GetRows) == "function" and ns.Auction:GetRows() or {}
+    local result = {}
+    local fields = {
+        "name",
+        "itemID",
+        "itemLink",
+        "quality",
+        "icon",
+        "level",
+        "qty",
+        "quantity",
+        "price",
+        "buyout",
+        "bid",
+        "minBid",
+        "time",
+        "timeValue",
+        "kind",
+        "view",
+        "status",
+        "seller",
+    }
+    for _, row in ipairs(source) do
+        if type(row) == "table" then
+            local copy = {}
+            for _, field in ipairs(fields) do
+                copy[field] = row[field]
+            end
+            if type(row.itemKey) == "table" then
+                copy.itemKey = {}
+                for key, value in pairs(row.itemKey) do
+                    if type(value) ~= "table" and type(value) ~= "function" then
+                        copy.itemKey[key] = value
+                    end
+                end
+            end
+            copy.unitPrice = ns.Value and type(ns.Value.PriceForRow) == "function"
+                    and ns.Value:PriceForRow(row)
+                or tonumber(row.price)
+                or tonumber(row.buyout)
+                or 0
+            if row.view == "item" and tonumber(row.buyout) and tonumber(row.buyout) > 0 then
+                copy.unitPrice = tonumber(row.buyout)
+            end
+            local meta = ns.Auction and type(ns.Auction.GetItemMeta) == "function"
+                    and ns.Auction:GetItemMeta(tonumber(row.itemID))
+                or nil
+            copy.vendorPrice = tonumber(meta and meta.vendorPrice) or 0
+            local compare = ns.Value and type(ns.Value.Compare) == "function" and ns.Value:Compare(row) or nil
+            if compare then
+                copy.value = {
+                    key = compare.key,
+                    typical = compare.typical,
+                    pct = compare.pct,
+                    rounded = compare.rounded,
+                    count = compare.count,
+                    span = compare.span,
+                    auctionatorCount = compare.auctionatorCount,
+                }
+                copy.valuePct = compare.pct
+                copy.valueText = compare.label
+            end
+            result[#result + 1] = copy
+        end
+    end
+    return result
+end
+
 function UI:LoadRows(reset)
     reset = reset ~= false
-    if self.state.demo then
+    if self:GetPluginTab(self.state.tab) then
+        self.state.live = false
+        if self.state.demo then
+            self.state:SetRows({}, reset)
+        else
+            local rows, err = ns.Plugins:MainTabRows(self.state.tab)
+            self.state:SetRows(rows, reset)
+            if err then
+                self:SetMessage("Plugin tab failed: " .. tostring(err), true)
+            end
+        end
+    elseif self.state.demo then
         self.state.live = false
         self.state:SetRows(ns.Demo.GetRows(self.state.tab), reset)
     elseif self.state.tab == "buy" then
@@ -1805,9 +1965,11 @@ function UI:RefreshDetails()
     local row = self.state:GetSelected()
     if not row then
         self.detailMemo = nil
-        if self.detailText ~= "No rows." then
-            self.detailText = "No rows."
-            self.detail:SetText("No rows.")
+        local pluginTab = self:GetPluginTab(self.state.tab)
+        local noRows = pluginTab and pluginTab.emptyText ~= "" and pluginTab.emptyText or "No rows."
+        if self.detailText ~= noRows then
+            self.detailText = noRows
+            self.detail:SetText(noRows)
         end
         setColor(self.detail, COLORS.dim)
         return
@@ -1988,6 +2150,8 @@ function UI:UpdateStatus()
             mouseHint = "right click posts"
         elseif tab == "owned" then
             mouseHint = "right click cancels"
+        elseif self:GetPluginTab(tab) then
+            mouseHint = "right click opens in Buy"
         end
         local hint = mouseHint and (mouseHint .. "    ? help    :q quit") or "? help    :q quit"
         if self.titleHintText ~= hint then
@@ -3231,6 +3395,7 @@ function UI:OpenPlugins(id)
 end
 
 function UI:RefreshPluginPanels()
+    self:RefreshPluginMainTabs()
     for _, panel in ipairs({ self.settingsPanel, self.pluginsPanel }) do
         if panel then
             panel:RefreshTabs()
@@ -3242,6 +3407,7 @@ function UI:RefreshPluginPanels()
 end
 
 function UI:RemovePluginPanels(id)
+    self:RefreshPluginMainTabs()
     for _, panel in ipairs({ self.settingsPanel, self.pluginsPanel }) do
         if panel then
             panel:RemovePlugin(id)
@@ -3423,12 +3589,19 @@ function UI:OnAuctionDataChanged(reset)
     if not self.frame or not self:IsShown() then
         return
     end
-    if self.state.demo or self.state.tab ~= "buy" then
+    if self.state.demo then
         return
     end
-    self.state.live = true
-    self.state:SetRows(self:ApplyValueLens(ns.Auction:GetRows()), reset ~= false)
-    self:Refresh()
+    if self.state.tab == "buy" then
+        self.state.live = true
+        self.state:SetRows(self:ApplyValueLens(ns.Auction:GetRows()), reset ~= false)
+        self:Refresh()
+        return
+    end
+    if self:GetPluginTab(self.state.tab) then
+        self:LoadRows(reset ~= false)
+        self:Refresh()
+    end
 end
 
 function UI:OnSellDataChanged(reset)
@@ -3863,6 +4036,10 @@ function UI:RefreshAll()
         ns.Manage:RefreshOwned()
     elseif self.state.tab == "bids" then
         ns.Manage:RefreshBids()
+    elseif self:GetPluginTab(self.state.tab) then
+        self:LoadRows(false)
+        self:Refresh()
+        self:SetMessage("Refreshed " .. self:TabLabel(self.state.tab) .. ".")
     end
 end
 
@@ -4107,6 +4284,19 @@ function UI:PrimaryAction(action, count)
     local tab = self.state.tab
     local row = self.state:GetSelected()
 
+    if self:GetPluginTab(tab) then
+        if action ~= nil then
+            self:SetMessage("Press Enter to open the selected item in Buy.", true)
+            return
+        end
+        if not row or not row.name then
+            self:SetMessage("No item selected.", true)
+            return
+        end
+        self:PluginSearchBuy(row.name)
+        return
+    end
+
     if tab == "buy" then
         if not self:IsLive() then
             self:SetMessage("Live Buy is unavailable.", true)
@@ -4288,6 +4478,15 @@ function UI:MouseContextAction()
         return
     end
     local tab = self.state.tab
+    if self:GetPluginTab(tab) then
+        local row = self.state:GetSelected()
+        if row and row.name then
+            self:PluginSearchBuy(row.name)
+        else
+            self:SetMessage("No item selected.", true)
+        end
+        return
+    end
     if tab ~= "buy" and tab ~= "sell" and tab ~= "owned" then
         return
     end
