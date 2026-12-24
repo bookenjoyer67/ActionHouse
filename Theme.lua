@@ -1714,6 +1714,7 @@ function Theme:Set(name, persist, preview)
     if not (PALETTES[name] or getCustom(name)) then
         return false, "Unknown theme: " .. tostring(name)
     end
+    local previousName = currentName
     currentName = name
     loadPalette(name)
     if persist ~= false and ns.db then
@@ -1724,6 +1725,9 @@ function Theme:Set(name, persist, preview)
     end
     if not preview and ns.UI and type(ns.UI.PlayThemeGag) == "function" then
         ns.UI:PlayThemeGag(name)
+    end
+    if previousName ~= name and ns.Plugins and type(ns.Plugins.Emit) == "function" then
+        pcall(ns.Plugins.Emit, ns.Plugins, "theme_changed", { name = name, preview = preview == true })
     end
     return true
 end

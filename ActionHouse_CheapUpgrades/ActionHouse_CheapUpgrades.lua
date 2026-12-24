@@ -1127,7 +1127,7 @@ end
 
 local function registerPlugin()
     local api = rawget(_G, "ActionHouseAPI")
-    if type(api) ~= "table" or api.APIVersion ~= 1 or type(api.RegisterPlugin) ~= "function" then
+    if type(api) ~= "table" or type(api.APIVersion) ~= "number" or api.APIVersion < 1 or type(api.RegisterPlugin) ~= "function" then
         return
     end
     api.RegisterPlugin({

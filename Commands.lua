@@ -1512,6 +1512,10 @@ for _, command in ipairs(COMMANDS) do
     end
 end
 
+function Commands:IsCoreCommand(word)
+    return LOOKUP[tostring(word or ""):lower()] ~= nil
+end
+
 function Commands:Complete(text)
     text = tostring(text or "")
     local leading = text:match("^%s*") or ""
@@ -1524,16 +1528,35 @@ function Commands:Complete(text)
 
     if rest == "" and not hasTrailingSpace then
         local results = {}
+        local seen = {}
         local lowerWord = word:lower()
+        local function addName(name)
+            if seen[name] then
+                return
+            end
+            seen[name] = true
+            if name:sub(1, #lowerWord) == lowerWord then
+                results[#results + 1] = prefix .. name
+            end
+        end
         for _, command in ipairs(COMMANDS) do
-            if command.name:sub(1, #lowerWord) == lowerWord then
-                results[#results + 1] = prefix .. command.name
+            addName(command.name)
+        end
+        if ns.Plugins and type(ns.Plugins.CommandNames) == "function" then
+            for _, name in ipairs(ns.Plugins:CommandNames()) do
+                addName(name)
             end
         end
         return results
     end
 
     local command = LOOKUP[word:lower()]
+    if not command and ns.Plugins and type(ns.Plugins.FindCommand) == "function" then
+        local pluginCommand, pluginEntry = ns.Plugins:FindCommand(word)
+        if pluginCommand and pluginEntry and ns.Plugins:IsEnabled(pluginEntry) then
+            command = pluginCommand
+        end
+    end
     if not command or not command.complete then
         return {}
     end
@@ -1563,25 +1586,38 @@ function Commands:Run(text)
     local word, rest = text:match("^(%S+)%s*(.*)$")
     word = (word or ""):lower()
     rest = rest or ""
+    local command = LOOKUP[word]
+    local pluginEntry
+    if not command and ns.Plugins and type(ns.Plugins.FindCommand) == "function" then
+        command, pluginEntry = ns.Plugins:FindCommand(word)
+    end
     if ns.UI:IsScanLocked() then
         local allowed = word == "status"
             or word == "mem"
             or word == "update"
             or (word == "scan" and rest:lower() == "status")
+            or (pluginEntry ~= nil and command.allowDuringScan == true)
         if not allowed then
             ns.UI:SetMessage("Scan lock active. Press Esc to unlock controls while the scan continues.", true)
             return
         end
     end
-    local command = LOOKUP[word]
     if not command then
         ns.UI:SetMessage("Unknown command: " .. word .. " (try :help)", true)
+        return
+    end
+    if pluginEntry and not ns.Plugins:IsEnabled(pluginEntry) then
+        ns.UI:SetMessage("Plugin " .. tostring(pluginEntry.name) .. " is disabled.", true)
         return
     end
 
     local ok, err = pcall(command.run, rest)
     if not ok then
-        ns.UI:SetMessage("Command error: " .. tostring(err), true)
+        if pluginEntry then
+            ns.UI:SetMessage("Plugin " .. tostring(pluginEntry.name) .. " command failed: " .. tostring(err), true)
+        else
+            ns.UI:SetMessage("Command error: " .. tostring(err), true)
+        end
     end
     if ns.Tutorial then
         ns.Tutorial:Notify("command_ran", { command = word, rest = rest, ok = ok })

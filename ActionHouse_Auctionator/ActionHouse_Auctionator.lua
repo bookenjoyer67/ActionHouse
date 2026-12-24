@@ -78,7 +78,7 @@ end
 
 local function register()
     local api = rawget(_G, "ActionHouseAPI")
-    if type(api) ~= "table" or api.APIVersion ~= 1 or type(api.RegisterPlugin) ~= "function" then
+    if type(api) ~= "table" or type(api.APIVersion) ~= "number" or api.APIVersion < 1 or type(api.RegisterPlugin) ~= "function" then
         return
     end
     ns.api = api
@@ -173,7 +173,7 @@ local function register()
         },
     }
 
-    api.RegisterPlugin({
+    local handle = api.RegisterPlugin({
         id = "actionhouse.auctionator",
         name = "Auctionator",
         version = addonVersion(),
@@ -196,11 +196,20 @@ local function register()
         end,
         settings = settings,
     })
-    if type(api.RegisterMarketData) == "function" then
+    if handle and type(handle.ProvideMarketData) == "function" then
+        handle:ProvideMarketData(provider)
+    elseif type(api.RegisterMarketData) == "function" then
         api.RegisterMarketData("actionhouse.auctionator", provider)
     end
-    if type(api.RegisterScanProvider) == "function" then
+    if handle and type(handle.ProvideScanner) == "function" then
+        handle:ProvideScanner(scan)
+    elseif type(api.RegisterScanProvider) == "function" then
         api.RegisterScanProvider("actionhouse.auctionator", scan)
+    end
+    if handle and type(handle.AddStatusLines) == "function" then
+        handle:AddStatusLines(function()
+            return provider:StatusLines()
+        end)
     end
 end
 

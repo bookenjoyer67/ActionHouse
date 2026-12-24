@@ -11273,6 +11273,134 @@ local function RunSettingsAndPluginsTests()
     press("Esc")
     ns.UI:SetTab("buy")
     ns.UI:Hide()
+
+    do
+        local commandCalls = {}
+        local tabEvents = {}
+        local contextRef
+        local apiHandle, apiErr = _G.ActionHouseAPI.RegisterPlugin({
+            id = "test.api-page",
+            name = "API Page",
+            version = "2.0.0",
+            apiVersion = _G.ActionHouseAPI.APIVersion,
+            create = function(context)
+                contextRef = context
+                return {
+                    ApplyTheme = function() end,
+                    Layout = function() end,
+                    Render = function() end,
+                    Show = function() end,
+                    Hide = function() end,
+                    Key = function() end,
+                }
+            end,
+        })
+        check("v2 plugin registers handle with page", apiHandle ~= nil and apiErr == nil and apiHandle.apiVersion == 2)
+        local commandOk, commandErr = apiHandle:AddCommand({
+            name = "apiprobe",
+            aliases = { "ap" },
+            usage = "apiprobe <value>",
+            desc = "API probe command",
+            complete = function()
+                return { "alpha", "beta" }
+            end,
+            run = function(rest)
+                commandCalls[#commandCalls + 1] = rest
+            end,
+        })
+        check("v2 plugin command registers", commandOk == true and commandErr == nil)
+        check(
+            "plugin command is offered in command completion",
+            table.concat(ns.Commands:Complete("apip"), "|"):find("apiprobe", 1, true) ~= nil,
+            table.concat(ns.Commands:Complete("apip"), "|")
+        )
+        check(
+            "plugin command argument completion runs",
+            table.concat(ns.Commands:Complete("apiprobe a"), "|"):find("apiprobe alpha", 1, true) ~= nil,
+            table.concat(ns.Commands:Complete("apiprobe a"), "|")
+        )
+        local coreConflict = apiHandle:AddCommand({
+            name = "help",
+            run = function() end,
+        })
+        check("plugin command cannot override a core command", coreConflict == false)
+        ns.Commands:Run("apiprobe one")
+        check("plugin command runs through ActionHouse", #commandCalls == 1 and commandCalls[1] == "one")
+        apiHandle:AddCommand({
+            name = "apifail",
+            run = function()
+                error("probe failure")
+            end,
+        })
+        ns.Commands:Run("apifail")
+        check(
+            "plugin command errors are attributed to the plugin",
+            tostring(ns.UI.messageText):find("Plugin API Page command failed", 1, true) ~= nil
+                and tostring(ns.UI.messageText):find("probe failure", 1, true) ~= nil,
+            tostring(ns.UI.messageText)
+        )
+        apiHandle:On("tab_changed", function(payload)
+            tabEvents[#tabEvents + 1] = payload.tab
+        end)
+        ns.UI:ShowDemo("buy")
+        flushTimers()
+        ns.UI.state:SetCursor(1)
+        ns.UI:OpenPlugins("test.api-page")
+        flushTimers()
+        local context = contextRef
+        check(
+            "plugin page receives read-only context snapshots",
+            context ~= nil
+                and context.apiVersion == 2
+                and context.getTab() == "buy"
+                and context.getMode() == "PLUGINS"
+                and type(context.getAuctionHouseState()) == "table"
+                and context.getAuctionHouseState().demo == true
+                and context.formatMoney(12345) == "1g 23s"
+                and context.isPluginEnabled("test.api-page") == true
+                and context.isPluginEnabled("test.missing") == false,
+            tostring(context and context.getTab()) .. "/" .. tostring(context and context.getMode())
+        )
+        local selected = context.getSelection()
+        local liveSelected = ns.UI.state:GetSelected()
+        check(
+            "plugin selection snapshot copies the selected row",
+            selected ~= nil and liveSelected ~= nil and selected.name == liveSelected.name and selected ~= liveSelected
+        )
+        if selected then
+            selected.name = "Mutated copy"
+            check("plugin selection mutation does not change ActionHouse row", liveSelected.name ~= "Mutated copy")
+        end
+        ns.UI.pluginsPanel:Hide()
+        ns.UI:SetTab("sell")
+        check(
+            "plugin receives tab_changed events while enabled",
+            #tabEvents == 1 and tabEvents[1] == "sell",
+            tostring(#tabEvents) .. "/" .. tostring(tabEvents[1])
+        )
+        ns.UI:SetTab("buy")
+        ns.Plugins:SetEnabled("test.api-page", false)
+        ns.Commands:Run("apiprobe blocked")
+        check(
+            "disabled plugin command reports disabled state",
+            #commandCalls == 1 and tostring(ns.UI.messageText):find("Plugin API Page is disabled", 1, true) ~= nil,
+            tostring(ns.UI.messageText)
+        )
+        check(
+            "disabled plugin is removed from command completion",
+            table.concat(ns.Commands:Complete("apip"), "|"):find("apiprobe", 1, true) == nil
+        )
+        ns.Plugins:SetEnabled("test.api-page", true)
+        ns.UI:SetTab("sell")
+        ns.UI:SetTab("buy")
+        check("re-enabled plugin receives events again", #tabEvents == 4 and tabEvents[3] == "sell")
+        check("plugin receives tab events for buy changes", tabEvents[2] == "buy" and tabEvents[4] == "buy")
+        apiHandle.Unregister()
+        ns.UI:SetTab("sell")
+        check("unregistered plugin receives no events", #tabEvents == 4)
+        ns.UI:SetTab("buy")
+        check("unregistered plugin removes its command", ns.Plugins:FindCommand("apiprobe") == nil)
+    end
 end
 RunSettingsAndPluginsTests()
 

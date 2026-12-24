@@ -650,6 +650,21 @@ function Compat:Probe(live)
     end
 
     add("")
+    add("Plugin status")
+    if ns.Plugins and type(ns.Plugins.StatusLines) == "function" then
+        local lines = ns.Plugins:StatusLines()
+        if #lines == 0 then
+            add("  none")
+        else
+            for _, line in ipairs(lines) do
+                add("  " .. tostring(line))
+            end
+        end
+    else
+        add("  none")
+    end
+
+    add("")
     add("Events expected: AUCTION_HOUSE_SHOW, AUCTION_HOUSE_CLOSED, AUCTION_HOUSE_BROWSE_RESULTS_UPDATED,")
     add("  AUCTION_HOUSE_BROWSE_RESULTS_ADDED, AUCTION_HOUSE_BROWSE_FAILURE, COMMODITY_SEARCH_RESULTS_UPDATED,")
     add("  COMMODITY_SEARCH_RESULTS_ADDED, ITEM_SEARCH_RESULTS_UPDATED, ITEM_SEARCH_RESULTS_ADDED,")

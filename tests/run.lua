@@ -2125,12 +2125,31 @@ do
     unavailable.Unregister()
     broken.Unregister()
 
-    local noContent = Plugins:Register({
+    local noContentV1 = Plugins:Register({
         id = "test.empty",
         name = "Empty",
+        apiVersion = 1,
+    })
+    check("v1 plugin requires a page or settings", noContentV1 == nil)
+    local v1Plugin = Plugins:Register({
+        id = "test.v1",
+        name = "V1",
+        apiVersion = 1,
+        create = factory,
+    })
+    check("v1 plugin remains accepted", v1Plugin ~= nil and v1Plugin.apiVersion == 1)
+    if v1Plugin then
+        v1Plugin.Unregister()
+    end
+    local v2Plugin = Plugins:Register({
+        id = "test.v2-empty",
+        name = "V2 Empty",
         apiVersion = Plugins.API_VERSION,
     })
-    check("plugin requires a page or settings", noContent == nil)
+    check("v2 plugin can register without a page or settings", v2Plugin ~= nil)
+    if v2Plugin then
+        v2Plugin.Unregister()
+    end
 
     local store = { enabled = true, mode = "alpha", level = 4 }
     local settingsOnly = Plugins:Register({
@@ -2364,6 +2383,224 @@ do
     lifecycle.Unregister()
 
     ns.Fonts, ns.Theme, ns.db, ns.UI, ns.UpdateCheck = oldFonts, oldTheme, oldDB, oldUI, oldUpdateCheck
+end
+
+do
+    local oldDB, oldUI = ns.db, ns.UI
+    ns.db = { disabledPlugins = {} }
+    local handle, registerErr = ns.Plugins:Register({
+        id = "test.api-v2",
+        name = "API V2",
+        version = "1.2.3",
+        description = "API contract test plugin",
+        apiVersion = 2,
+    })
+    check("v2 plugin handle registration", handle ~= nil and registerErr == nil and handle.apiVersion == 2)
+
+    local runCalls = {}
+    local added, addErr = handle:AddCommand({
+        name = "hello",
+        aliases = { "hi" },
+        usage = "hello <name>",
+        desc = "Say hello",
+        allowDuringScan = true,
+        complete = function()
+            return { "world", "there" }
+        end,
+        run = function(rest)
+            runCalls[#runCalls + 1] = rest
+        end,
+    })
+    check("plugin handle registers command", added == true and addErr == nil)
+    local duplicateCommand = handle:AddCommand({
+        name = "hi",
+        run = function() end,
+    })
+    check("plugin command rejects duplicate alias", duplicateCommand == false)
+    local command, commandEntry = ns.Plugins:FindCommand("HI")
+    check(
+        "plugin command lookup resolves aliases",
+        command ~= nil and command.name == "hello" and commandEntry ~= nil and commandEntry.id == "test.api-v2"
+    )
+    local names = ns.Plugins:CommandNames()
+    check("plugin command names include enabled command", names[1] == "hello")
+
+    local eventCalls = {}
+    local unsubscribe = handle:On("test_event", function(payload)
+        eventCalls[#eventCalls + 1] = payload and payload.value or "missing"
+    end)
+    check("plugin event subscription returns unsubscribe", type(unsubscribe) == "function")
+    ns.Plugins:Emit("test_event", { value = 1 })
+    check("plugin event delivered when enabled", #eventCalls == 1 and eventCalls[1] == 1)
+    check("unsubscribe stops plugin event delivery", unsubscribe() == true)
+    ns.Plugins:Emit("test_event", { value = 2 })
+    check("unsubscribed plugin event is not delivered again", #eventCalls == 1)
+    handle:On("broken_event", function()
+        error("event boom")
+    end)
+    ns.Plugins:Emit("broken_event", {})
+    check(
+        "plugin event errors are contained and recorded",
+        type(ns.Plugins:Get("test.api-v2").lastError) == "string"
+            and ns.Plugins:Get("test.api-v2").lastError:find("event boom", 1, true) ~= nil
+    )
+
+    local toggleEvents = {}
+    handle:On("toggle_event", function(payload)
+        toggleEvents[#toggleEvents + 1] = payload.enabled
+    end)
+    handle:On("plugin_enabled_changed", function(payload)
+        toggleEvents[#toggleEvents + 1] = "self:" .. tostring(payload.enabled)
+    end)
+    local observerHandle = ns.Plugins:Register({
+        id = "test.api-v2-observer",
+        name = "Observer",
+        apiVersion = 2,
+    })
+    local observed = {}
+    observerHandle:On("plugin_enabled_changed", function(payload)
+        if payload.pluginId == "test.api-v2" then
+            observed[#observed + 1] = payload.enabled
+        end
+    end)
+    observerHandle:On("toggle_event", function(payload)
+        observed[#observed + 1] = "toggle:" .. tostring(payload.enabled)
+    end)
+
+    check(
+        "plugin status lines registration",
+        handle:AddStatusLines(function()
+            return { "line one", "line two" }
+        end) == true
+    )
+    handle:AddStatusLines(function()
+        error("status boom")
+    end)
+    local statusLines = ns.Plugins:StatusLines()
+    local joinedStatus = table.concat(statusLines, "|")
+    check(
+        "plugin status lines include enabled plugin output and errors",
+        joinedStatus:find("API V2: line one", 1, true) ~= nil
+            and joinedStatus:find("API V2: line two", 1, true) ~= nil
+            and joinedStatus:find("status failed", 1, true) ~= nil,
+        joinedStatus
+    )
+
+    local conflictOk, conflictErr = handle:ProvideMarketData({})
+    check(
+        "market provider rejects conflicting plugin provider",
+        conflictOk == false and tostring(conflictErr):find("already registered", 1, true) ~= nil,
+        conflictErr
+    )
+    local scanConflictOk, scanConflictErr = handle:ProvideScanner({})
+    check(
+        "scan provider rejects conflicting plugin provider",
+        scanConflictOk == false and tostring(scanConflictErr):find("already registered", 1, true) ~= nil,
+        scanConflictErr
+    )
+
+    local savedMarket = ns.Market:Provider()
+    local savedMarketId = ns.Market:Provider() and "test.auctionator" or nil
+    local savedScan = ns.Scan:Provider()
+    ns.Market:UnregisterProvider("test.auctionator")
+    ns.Scan:UnregisterProvider("test.auctionator")
+    local fakeMarket = {
+        Available = function()
+            return true
+        end,
+        Price = function()
+            return { price = 123 }
+        end,
+    }
+    local fakeScan = {
+        Available = function()
+            return true
+        end,
+    }
+    local provideOk, provideErr = handle:ProvideMarketData(fakeMarket)
+    check("plugin handle provides market data", provideOk == true and provideErr == nil)
+    local scanProvideOk, scanProvideErr = handle:ProvideScanner(fakeScan)
+    check("plugin handle provides scanner", scanProvideOk == true and scanProvideErr == nil)
+    check(
+        "plugin provider becomes active when enabled",
+        ns.Market:Provider() == fakeMarket and ns.Scan:Available() == true
+    )
+
+    ns.Plugins:SetEnabled("test.api-v2", false)
+    ns.Plugins:Emit("test_event", { value = 3 })
+    local disabledInfo = _G.ActionHouseAPI.GetPlugin("test.api-v2")
+    check(
+        "disabled plugin gates providers, commands, and events",
+        ns.Market:Provider() == nil
+            and ns.Scan:Available() == false
+            and ns.Plugins:CommandNames()[1] == nil
+            and #eventCalls == 1
+            and disabledInfo ~= nil
+            and disabledInfo.enabled == false
+    )
+    check(
+        "disable event reaches other plugins but is skipped by disabled plugin",
+        #toggleEvents == 0 and #observed == 1 and observed[1] == false,
+        tostring(#toggleEvents) .. "/" .. tostring(#observed)
+    )
+    ns.Plugins:SetEnabled("test.api-v2", true)
+    handle:On("test_event", function(payload)
+        eventCalls[#eventCalls + 1] = payload.value
+    end)
+    ns.Plugins:Emit("test_event", { value = 4 })
+    ns.Plugins:Emit("toggle_event", { enabled = true })
+    check(
+        "re-enabled plugin restores providers and events",
+        ns.Market:Provider() == fakeMarket
+            and ns.Scan:Available() == true
+            and #eventCalls == 2
+            and eventCalls[2] == 4
+            and #toggleEvents == 2
+            and toggleEvents[1] == "self:true"
+            and toggleEvents[2] == true
+            and #observed == 3
+            and observed[2] == true
+            and observed[3] == "toggle:true"
+    )
+
+    local apiInfo = _G.ActionHouseAPI.GetPlugin("test.api-v2")
+    local listedInfo
+    for _, item in ipairs(_G.ActionHouseAPI.GetPlugins()) do
+        if item.id == "test.api-v2" then
+            listedInfo = item
+            break
+        end
+    end
+    check(
+        "plugin metadata exposes version, capabilities, commands, and errors",
+        apiInfo ~= nil
+            and apiInfo.apiVersion == 2
+            and apiInfo.version == "1.2.3"
+            and apiInfo.commands[1] == "hello"
+            and listedInfo ~= nil
+            and listedInfo.lastError ~= nil
+            and _G.ActionHouseAPI.IsPluginAvailable("test.api-v2") == true
+            and _G.ActionHouseAPI.IsPluginAvailable("test.missing") == false
+    )
+
+    handle.Unregister()
+    observerHandle.Unregister()
+    check(
+        "unregistering plugin cleans command, provider, events, and status",
+        ns.Plugins:Get("test.api-v2") == nil
+            and ns.Plugins:FindCommand("hello") == nil
+            and ns.Market:Provider() == nil
+            and ns.Scan:Available() == false
+            and #ns.Plugins:StatusLines() == 0
+    )
+    if savedMarket and savedMarketId then
+        ns.Market:RegisterProvider(savedMarketId, savedMarket)
+    end
+    if savedScan then
+        ns.Scan:RegisterProvider("test.auctionator", savedScan)
+    end
+    ns.db = oldDB
+    ns.UI = oldUI
 end
 
 do

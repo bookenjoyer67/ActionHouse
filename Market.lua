@@ -25,7 +25,10 @@ end
 
 function Market:RegisterProvider(id, value)
     if type(id) ~= "string" or id == "" or type(value) ~= "table" then
-        return false
+        return false, "invalid market data provider"
+    end
+    if provider ~= nil and providerId ~= id then
+        return false, "market data provider already registered by " .. tostring(providerId)
     end
     providerId = id
     provider = value
@@ -292,6 +295,9 @@ end
 
 function Market:OnDatabaseUpdate()
     self:Invalidate(false)
+    if ns.Plugins and type(ns.Plugins.Emit) == "function" then
+        pcall(ns.Plugins.Emit, ns.Plugins, "external_data_changed", { revision = self:Revision() })
+    end
     if ns.Manage and type(ns.Manage.InvalidateMarketResults) == "function" then
         pcall(ns.Manage.InvalidateMarketResults, ns.Manage)
     end
