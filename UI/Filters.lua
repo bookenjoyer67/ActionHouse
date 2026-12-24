@@ -555,15 +555,32 @@ function Filters:BeginLevelEdit(which, initialText)
     self:Render()
     self:PositionEditor()
     self.editorBox:SetText(initial)
-    self.editorBox:SetFocus()
-    if initialText == nil and self.editorBox.HighlightText then
-        self.editorBox:HighlightText()
-    elseif self.editorBox.SetCursorPosition then
-        self.editorBox:SetCursorPosition(#initial)
+    self.editorToken = (self.editorToken or 0) + 1
+    local token = self.editorToken
+    local selectAll = initialText == nil
+    local function focus()
+        if self.editorToken ~= token or not self:IsEditingText() then
+            return
+        end
+        self.editorBox:SetFocus()
+        if selectAll and self.editorBox.HighlightText then
+            self.editorBox:HighlightText()
+        elseif not selectAll and self.editorBox.SetCursorPosition then
+            self.editorBox:SetCursorPosition(#initial)
+        end
     end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, 0, focus)
+        if ok then
+            return
+        end
+    end
+    focus()
 end
 
 function Filters:CloseLevelEditor(refocus)
+    self.editorToken = (self.editorToken or 0) + 1
     self.editing = nil
     self.editPreview = nil
     self.itemsDirty = true
