@@ -474,11 +474,16 @@ function UI:CreateFrame()
     self.board = ns.UI.Board and ns.UI.Board:New(frame)
     self.filtersPanel = ns.UI.Filters and ns.UI.Filters:New(self.content)
     if ns.UI.Panel then
-        self.settingsPanel = ns.UI.Panel:New(frame, { kind = "settings", mode = "SETTINGS" })
+        self.settingsPanel = ns.UI.Panel:New(frame, {
+            kind = "settings",
+            mode = "SETTINGS",
+            defaultHint = "h/l pages  j/k rows  Enter edit  / find setting  wheel scroll/toggle  Esc close",
+        })
         self.pluginsPanel = ns.UI.Panel:New(frame, {
             kind = "plugins",
             mode = "PLUGINS",
             emptyText = "No plugin pages are installed.",
+            defaultHint = "h/l pages  j/k rows  Enter open  Esc close",
         })
     end
     self.tutorialPanel = ns.UI.TutorialPanel and ns.UI.TutorialPanel:New(frame)
@@ -1254,6 +1259,9 @@ function UI:FocusKeys()
         return
     end
     if self.filtersPanel and self.filtersPanel.IsEditingText and self.filtersPanel:IsEditingText() then
+        return
+    end
+    if self.settingsPanel and self.settingsPanel.EditingPage and self.settingsPanel:EditingPage() then
         return
     end
     if not self.catcher then
@@ -3987,6 +3995,18 @@ function UI:UpdateShiftComparison(shiftOverride)
 
     if not self.frame or not self.frame:IsShown() or not self.state or self.state.demo then
         self:ClearShiftComparison()
+        return
+    end
+
+    local panel = self:ShownPanel()
+    if panel then
+        self.shiftTooltipRow = nil
+        self.shiftTooltipOwner = nil
+        if panel.UpdateShiftComparison then
+            panel:UpdateShiftComparison(shift)
+        else
+            self:ClearShiftComparison()
+        end
         return
     end
 

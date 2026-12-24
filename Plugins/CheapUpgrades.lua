@@ -547,14 +547,22 @@ function Page:New(context)
         end)
         row:SetScript("OnEnter", function()
             local rowData = row.dataIndex and self.data[row.dataIndex]
-            if rowData and ns.UI and ns.UI.ShowUpgradeTooltip then
-                ns.UI:ShowUpgradeTooltip(rowData, row, false)
+            self.hoverData = rowData
+            self.hoverFrame = row
+            if rowData and not self.shiftCompare and ns.UI and ns.UI.ShowUpgradeTooltip then
+                self:ShowTooltip(rowData, row, false)
             end
         end)
         row:SetScript("OnLeave", function()
-            local tooltip = rawget(_G, "GameTooltip")
-            if tooltip then
-                tooltip:Hide()
+            if self.hoverFrame == row then
+                self.hoverData = nil
+                self.hoverFrame = nil
+            end
+            if self.tooltipFrame == row and not self.shiftCompare then
+                self:HideTooltip()
+            end
+            if self.shiftCompare then
+                self:UpdateShiftComparison(true)
             end
         end)
         row:Hide()
@@ -571,6 +579,11 @@ function Page:New(context)
     self.data = {}
     self.allData = {}
     self.filter = ""
+    self.hoverData = nil
+    self.hoverFrame = nil
+    self.tooltipData = nil
+    self.tooltipFrame = nil
+    self.shiftCompare = false
     self:ApplyTheme()
     return self
 end
@@ -651,6 +664,7 @@ function Page:LoadRows()
         return
     end
     self.signature = signature
+    self:HideTooltip()
     local previous = self.data[self.cursor]
     local previousKey = previous and (tostring(previous.itemLink or "") .. "|" .. tostring(previous.name or "")) or nil
     local source = Upgrades:GetRows()
@@ -702,7 +716,60 @@ function Page:FilteredRows()
     return rows
 end
 
+function Page:HideTooltip()
+    local tooltip = rawget(_G, "GameTooltip")
+    if tooltip then
+        local hide = rawget(_G, "GameTooltip_HideShoppingTooltips")
+        if type(hide) == "function" then
+            pcall(hide, tooltip)
+        end
+        tooltip:Hide()
+    end
+    self.tooltipData = nil
+    self.tooltipFrame = nil
+end
+
+function Page:ShowTooltip(rowData, rowFrame, compare)
+    if not rowData or not ns.UI or not ns.UI.ShowUpgradeTooltip then
+        return
+    end
+    self:HideTooltip()
+    ns.UI:ShowUpgradeTooltip(rowData, rowFrame or self.frame, compare)
+    self.tooltipData = rowData
+    self.tooltipFrame = rowFrame or self.frame
+end
+
+function Page:UpdateShiftComparison(shift)
+    shift = shift == true
+    if not shift and not self.shiftCompare then
+        return
+    end
+    if shift and self.shiftCompare and self.tooltipData and self.tooltipFrame then
+        return
+    end
+    self.shiftCompare = shift
+    self:HideTooltip()
+    if not shift then
+        if self.hoverData and self.hoverFrame then
+            self:ShowTooltip(self.hoverData, self.hoverFrame, false)
+        end
+        return
+    end
+    local rowData = self.data[self.cursor]
+    local rowFrame = self.frame
+    for _, row in ipairs(self.rows) do
+        if row.dataIndex == self.cursor then
+            rowFrame = row
+            break
+        end
+    end
+    if rowData then
+        self:ShowTooltip(rowData, rowFrame, true)
+    end
+end
+
 function Page:ApplyFilter()
+    self:HideTooltip()
     self.data = self:FilteredRows()
     self.top = 1
     self.cursor = math.max(1, math.min(#self.data, self.cursor))
@@ -718,6 +785,10 @@ end
 
 function Page:Hide()
     self.pendingG = false
+    self.shiftCompare = false
+    self.hoverData = nil
+    self.hoverFrame = nil
+    self:HideTooltip()
 end
 
 function Page:Render()
@@ -828,11 +899,13 @@ function Page:Move(delta)
     if #self.data == 0 then
         return
     end
+    self:HideTooltip()
     self.cursor = math.max(1, math.min(#self.data, self.cursor + delta))
     self:Render()
 end
 
 function Page:ToggleSort(field)
+    self:HideTooltip()
     if self.sortField == field then
         self.sortAsc = not self.sortAsc
     else

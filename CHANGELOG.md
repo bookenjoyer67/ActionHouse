@@ -8,6 +8,8 @@
 - Add action-triggered and periodic Auctionator scan options with deferred scheduling
 - Add mouse level/toggle controls and isolated numeric editing to Buy Filters
 - Allow h/l to switch tabs inside Settings and Plugins panels
+- Redesign Settings with sidebar navigation, mouse/wheel controls, section jumps, setting search, and isolated numeric editing
+- Fix Cheap Upgrades tooltip ownership and Shift inspection so comparison tooltips do not stack or stick
 
 
 ## 1.0.6

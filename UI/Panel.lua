@@ -30,6 +30,7 @@ function Panel:New(parent, options)
     self.kind = options.kind or "settings"
     self.mode = options.mode or "SETTINGS"
     self.emptyText = options.emptyText or ""
+    self.defaultHint = options.defaultHint or ""
     self.frame = CreateFrame("Frame", nil, parent)
     self.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 1, -29)
     self.frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -1, -29)
@@ -50,6 +51,10 @@ function Panel:New(parent, options)
     self.tabBar:SetPoint("TOPRIGHT", -1, -1)
     self.tabBar:SetHeight(S(28))
 
+    self.title = ns.Fonts:Create(self.tabBar, "ARTWORK", "GameFontNormalLarge")
+    self.title:SetPoint("LEFT", S(12), 0)
+    self.title:SetText(self.kind == "settings" and "Settings" or "Plugins")
+
     self.close = CreateFrame("Button", nil, self.tabBar)
     self.close:SetSize(S(74), S(22))
     self.close:SetPoint("RIGHT", -S(8), 0)
@@ -60,6 +65,26 @@ function Panel:New(parent, options)
     self.close:SetScript("OnClick", function()
         self:Hide()
     end)
+
+    self.sidebarTop = 1
+    self.sidebarVisible = 8
+    if self.kind == "settings" then
+        self.sidebar = CreateFrame("Frame", nil, self.frame)
+        self.sidebar:SetPoint("TOPLEFT", 1, -S(31))
+        self.sidebar:SetPoint("BOTTOMLEFT", 1, S(23))
+        self.sidebar:SetWidth(S(168))
+        self.sidebar:EnableMouse(true)
+        self.sidebar:EnableMouseWheel(true)
+        self.sidebar.bg = self.sidebar:CreateTexture(nil, "BACKGROUND")
+        self.sidebar.bg:SetAllPoints()
+        self.sidebar.border = self.sidebar:CreateTexture(nil, "BORDER")
+        self.sidebar.border:SetPoint("TOPRIGHT")
+        self.sidebar.border:SetPoint("BOTTOMRIGHT")
+        self.sidebar.border:SetWidth(1)
+        self.sidebar:SetScript("OnMouseWheel", function(_, delta)
+            self:ScrollSidebar(delta > 0 and -3 or 3)
+        end)
+    end
 
     self.content = CreateFrame("Frame", nil, self.frame)
     self.content:SetPoint("TOPLEFT", 1, -S(31))
@@ -102,6 +127,11 @@ function Panel:ApplyTheme()
     self.bg:SetColorTexture(c.panelBg[1], c.panelBg[2], c.panelBg[3], 0.99)
     self.borderTop:SetColorTexture(c.border[1], c.border[2], c.border[3], c.border[4])
     setColor(self.close.text, c.dim)
+    setColor(self.title, c.gold)
+    if self.sidebar then
+        self.sidebar.bg:SetColorTexture(c.titleBg[1], c.titleBg[2], c.titleBg[3], 0.65)
+        self.sidebar.border:SetColorTexture(c.border[1], c.border[2], c.border[3], c.border[4])
+    end
     setColor(self.footer, self.messageIsError and c.red or c.dim)
     for _, page in pairs(self.settingsPages) do
         if page and page.ApplyTheme then
@@ -192,39 +222,134 @@ function Panel:RefreshTabs()
             button:Hide()
         end
         self.tabButtons = {}
-        local width = S(108)
-        if #tabs > 3 then
-            width = math.max(S(66), math.floor((self.tabBar:GetWidth() - S(90)) / #tabs))
-        end
-        local previous
-        for _, tab in ipairs(tabs) do
-            local button = CreateFrame("Button", nil, self.tabBar)
-            button:SetSize(width, S(22))
-            if previous then
-                button:SetPoint("LEFT", previous, "RIGHT", S(4), 0)
-            else
-                button:SetPoint("LEFT", S(8), 0)
+        if self.kind == "settings" then
+            for _, tab in ipairs(tabs) do
+                local button = CreateFrame("Button", nil, self.sidebar)
+                button:SetSize(S(158), S(25))
+                button.bg = button:CreateTexture(nil, "BACKGROUND")
+                button.bg:SetAllPoints()
+                button.text = ns.Fonts:Create(button, "ARTWORK", "GameFontNormalSmall")
+                button.text:SetPoint("LEFT", S(10), 0)
+                button.text:SetPoint("RIGHT", -S(6), 0)
+                button.text:SetJustifyH("LEFT")
+                button.text:SetWordWrap(false)
+                button.text:SetText(tab.name)
+                button:SetScript("OnClick", function()
+                    self:SwitchTab(tab.id)
+                    if ns.UI then
+                        ns.UI:FocusKeys()
+                    end
+                end)
+                self.tabButtons[tab.id] = button
             end
-            button.bg = button:CreateTexture(nil, "BACKGROUND")
-            button.bg:SetAllPoints()
-            button.text = ns.Fonts:Create(button, "ARTWORK", "GameFontNormalSmall")
-            button.text:SetAllPoints()
-            button.text:SetJustifyH("CENTER")
-            button.text:SetText(tab.name)
-            button:SetScript("OnClick", function()
-                self:SwitchTab(tab.id)
-                if ns.UI then
-                    ns.UI:FocusKeys()
+        else
+            local width = S(108)
+            if #tabs > 3 then
+                width = math.max(S(66), math.floor((self.tabBar:GetWidth() - S(90)) / #tabs))
+            end
+            local previous
+            for _, tab in ipairs(tabs) do
+                local button = CreateFrame("Button", nil, self.tabBar)
+                button:SetSize(width, S(22))
+                if previous then
+                    button:SetPoint("LEFT", previous, "RIGHT", S(4), 0)
+                else
+                    button:SetPoint("LEFT", S(8), 0)
                 end
-            end)
-            self.tabButtons[tab.id] = button
-            previous = button
+                button.bg = button:CreateTexture(nil, "BACKGROUND")
+                button.bg:SetAllPoints()
+                button.text = ns.Fonts:Create(button, "ARTWORK", "GameFontNormalSmall")
+                button.text:SetAllPoints()
+                button.text:SetJustifyH("CENTER")
+                button.text:SetText(tab.name)
+                button:SetScript("OnClick", function()
+                    self:SwitchTab(tab.id)
+                    if ns.UI then
+                        ns.UI:FocusKeys()
+                    end
+                end)
+                self.tabButtons[tab.id] = button
+                previous = button
+            end
         end
     end
     if not self:FindTab(self.activeId) then
         self.activeId = tabs[1] and tabs[1].id or nil
     end
+    self:EnsureSidebarActive()
     self:StyleTabs()
+end
+
+function Panel:EnsureSidebarActive()
+    if self.kind ~= "settings" or not self.sidebar then
+        return
+    end
+    local index = 1
+    for position, tab in ipairs(self.tabIds or {}) do
+        if tab.id == self.activeId then
+            index = position
+            break
+        end
+    end
+    local visible = self.sidebarVisible or 8
+    if index < self.sidebarTop then
+        self.sidebarTop = index
+    elseif index >= self.sidebarTop + visible then
+        self.sidebarTop = index - visible + 1
+    end
+    self:LayoutSidebar()
+end
+
+function Panel:LayoutSidebar()
+    if not self.sidebar then
+        return
+    end
+    local height = self.sidebar:GetHeight() or 0
+    local rowHeight = S(26)
+    self.sidebarVisible = math.max(1, math.floor(height / rowHeight))
+    local total = #(self.tabIds or {})
+    local maxTop = math.max(1, total - self.sidebarVisible + 1)
+    if self.sidebarTop > maxTop then
+        self.sidebarTop = maxTop
+    end
+    if self.sidebarTop < 1 then
+        self.sidebarTop = 1
+    end
+    for index, tab in ipairs(self.tabIds or {}) do
+        local button = self.tabButtons[tab.id]
+        if button then
+            local visibleIndex = index - self.sidebarTop + 1
+            if visibleIndex >= 1 and visibleIndex <= self.sidebarVisible then
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT", 0, -((visibleIndex - 1) * rowHeight))
+                button:SetSize(S(168), rowHeight - S(1))
+                button:Show()
+            else
+                button:Hide()
+            end
+        end
+    end
+end
+
+function Panel:ScrollSidebar(delta)
+    local total = #(self.tabIds or {})
+    local maxTop = math.max(1, total - (self.sidebarVisible or 8) + 1)
+    self.sidebarTop = math.max(1, math.min(maxTop, (self.sidebarTop or 1) + delta))
+    self:LayoutSidebar()
+    if ns.UI then
+        ns.UI:FocusKeys()
+    end
+end
+
+function Panel:EditingPage()
+    local tab = self:FindTab(self.activeId)
+    if tab and tab.kind == "settings" then
+        local page = self.settingsPages[tab.id]
+        if page and page.IsEditingText and page:IsEditingText() then
+            return page
+        end
+    end
+    return nil
 end
 
 function Panel:FindTab(id)
@@ -234,6 +359,66 @@ function Panel:FindTab(id)
         end
     end
     return nil
+end
+
+function Panel:UpdateShiftComparison(shift)
+    local tab = self:FindTab(self.activeId)
+    if not tab or tab.kind ~= "plugin" then
+        local tooltip = rawget(_G, "GameTooltip")
+        if tooltip then
+            tooltip:Hide()
+        end
+        return
+    end
+    local data = self.pluginPages[tab.entry.id]
+    if data and data.page then
+        callPage(data.page, "UpdateShiftComparison", shift == true)
+    end
+end
+
+function Panel:FindSetting(query)
+    query = tostring(query or ""):match("^%s*(.-)%s*$"):lower()
+    if query == "" then
+        return false
+    end
+    for _, tab in ipairs(self.tabIds or {}) do
+        if tab.kind == "settings" and tab.provider then
+            for _, definition in ipairs(tab.provider:Definitions()) do
+                local haystack = table
+                    .concat({
+                        tostring(definition.label or ""),
+                        tostring(definition.description or ""),
+                        tostring(definition.group or ""),
+                        tostring(definition.id or ""),
+                        tostring(tab.name or ""),
+                    }, " ")
+                    :lower()
+                if haystack:find(query, 1, true) then
+                    self:SwitchTab(tab.id)
+                    self:GetSettingsPage(tab):SelectId(definition.id)
+                    return true
+                end
+            end
+        elseif tab.kind == "manager" then
+            for _, entry in ipairs(ns.Plugins:ManageableList()) do
+                local haystack = table
+                    .concat({
+                        tostring(entry.name or ""),
+                        tostring(entry.description or ""),
+                        tostring(entry.id or ""),
+                        "plugin management",
+                    }, " ")
+                    :lower()
+                if haystack:find(query, 1, true) then
+                    self:SwitchTab(tab.id)
+                    self:GetManagerPage():SelectId(entry.id)
+                    return true
+                end
+            end
+        end
+    end
+    self:SetPageMessage("No setting matches: " .. query, true)
+    return false
 end
 
 function Panel:MakeContext(frame, id)
@@ -452,8 +637,9 @@ function Panel:SwitchTab(id)
     self.activeId = id
     self.messageText = ""
     self.messageIsError = false
-    self.footer:SetText("")
+    self.footer:SetText(self.defaultHint)
     setColor(self.footer, theme().dim)
+    self:EnsureSidebarActive()
     self:ShowActive()
     return true
 end
@@ -473,7 +659,8 @@ function Panel:Show(id)
     ns.UI.state.mode = self.mode
     self.messageText = ""
     self.messageIsError = false
-    self.footer:SetText("")
+    self.footer:SetText(self.defaultHint)
+    setColor(self.footer, theme().dim)
     self.frame:Show()
     self:ShowActive()
     self:Layout()
@@ -507,10 +694,22 @@ end
 function Panel:Layout()
     self.tabBar:SetHeight(S(28))
     self.content:ClearAllPoints()
-    self.content:SetPoint("TOPLEFT", 1, -S(31))
-    self.content:SetPoint("TOPRIGHT", -1, -S(31))
-    self.content:SetPoint("BOTTOMLEFT", 1, S(23))
-    self.content:SetPoint("BOTTOMRIGHT", -1, S(23))
+    if self.kind == "settings" then
+        self.content:SetPoint("TOPLEFT", S(170), -S(31))
+        self.content:SetPoint("TOPRIGHT", -1, -S(31))
+        self.content:SetPoint("BOTTOMLEFT", S(170), S(23))
+        self.content:SetPoint("BOTTOMRIGHT", -1, S(23))
+        self.sidebar:ClearAllPoints()
+        self.sidebar:SetPoint("TOPLEFT", 1, -S(31))
+        self.sidebar:SetPoint("BOTTOMLEFT", 1, S(23))
+        self.sidebar:SetWidth(S(168))
+        self:LayoutSidebar()
+    else
+        self.content:SetPoint("TOPLEFT", 1, -S(31))
+        self.content:SetPoint("TOPRIGHT", -1, -S(31))
+        self.content:SetPoint("BOTTOMLEFT", 1, S(23))
+        self.content:SetPoint("BOTTOMRIGHT", -1, S(23))
+    end
     self.footer:ClearAllPoints()
     self.footer:SetPoint("BOTTOMLEFT", S(12), S(4))
     self.footer:SetPoint("BOTTOMRIGHT", -S(12), S(4))
