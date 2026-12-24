@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.4
+
+- Avoid resending unchanged auction searches
+- Skip redundant status and detail redraws
+- Skip redundant auction row rendering
+- Stop browse auto-import and collect after search bursts
+- Apply own-listing sell price without waiting on owned refresh
+- Coalesce rapid searches and prioritize sell price fetch
+- Show first-open sell estimate and prioritize sell prefetch
+- Prefetch selected sell item prices
+- Restore direct sell price lookup flow
+- Show fetching state before sell price can be sent
+- Prioritize sell price lookup and show fetching feedback
+- Bound search-driven caches and collect when idle
+- Add delayed and idle garbage collection
+- Label competitive own-listing auto prices
+- Store packed history without automatic sample hydration
+- Revert "Pack price history samples into flat arrays"
+- Enforce item index cap during play
+- Pack price history samples into flat arrays
+- Bound persistent history and item index memory
+- Resume owned market scan across tab switches
+- Release session caches on auction house close
+- Keep previous owned market labels during refresh
+- Reset owned market checks when leaving the tab
+- Show market scan progress and yield to user actions
+- Refresh owned data before pricing and expire stale market labels
+- Undercut competitive own listings when posting
+
+
 ## 1.0.3
 
 - Base owned market status on live price buckets
