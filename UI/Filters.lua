@@ -138,7 +138,9 @@ function Filters:New(parent)
             self:Render()
             if button == "RightButton" or button == 2 then
                 local item = self.items[row.itemIndex]
-                if item and item.kind ~= "level" then
+                if item and item.kind == "level" then
+                    self:BeginLevelEdit(item.which)
+                elseif item then
                     self:ToggleSelected()
                 end
             end
@@ -158,8 +160,12 @@ function Filters:New(parent)
             local itemIndex = (self.top or 1) + index - 1
             local item = self.items[itemIndex]
             self.cursor = itemIndex
-            if item and item.kind ~= "level" and (button == "RightButton" or button == 2) then
-                self:ToggleSelected()
+            if (button == "RightButton" or button == 2) and item then
+                if item.kind == "level" then
+                    self:BeginLevelEdit(item.which)
+                else
+                    self:ToggleSelected()
+                end
             else
                 self:Render()
             end

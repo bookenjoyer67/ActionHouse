@@ -2701,6 +2701,15 @@ check(
 )
 ns.Keymap:OnKey("Esc", "ESCAPE")
 filtersPanel.rows[1].__scripts.OnLeave(filtersPanel.rows[1])
+filtersPanel.cursor = 2
+filtersPanel:Render()
+filtersPanel.rows[2].valueHit.__scripts.OnMouseDown(filtersPanel.rows[2].valueHit, "RightButton")
+check(
+    "right click on filter level opens editor",
+    filtersPanel:IsEditingText() and filtersPanel.editing == "max",
+    tostring(filtersPanel.editing)
+)
+ns.Keymap:OnKey("Esc", "ESCAPE")
 ns.Keymap:OnKey("Esc", "ESCAPE")
 check("filter panel still closes from navigation mode", not filtersPanel:IsShown())
 end)();
@@ -10538,6 +10547,10 @@ local function RunSettingsAndPluginsTests()
         corePage:IsEditingText() and corePage.editorBox:GetText() == "6",
         tostring(corePage.editorBox:GetText())
     )
+    press("Esc")
+    corePage._rightClickAt = nil
+    scrollRow.valueHit.__scripts.OnMouseDown(scrollRow.valueHit, "RightButton")
+    check("right click on settings number opens editor", corePage:IsEditingText())
     press("Esc")
     scrollRow.valueHit.__scripts.OnLeave(scrollRow.valueHit)
     check(
