@@ -59,15 +59,6 @@ local COLUMNS = {
         { key = "time", label = "TIME", width = 0.10, align = "RIGHT" },
         { key = "status", label = "STATUS", width = 0.18, align = "LEFT" },
     },
-    upgrades = {
-        { key = "index", label = "#", width = 0.06, align = "RIGHT" },
-        { key = "name", label = "ITEM", width = 0.32, align = "LEFT" },
-        { key = "slot", label = "SLOT", width = 0.10, align = "LEFT" },
-        { key = "spec", label = "SPEC", width = 0.12, align = "LEFT" },
-        { key = "replaces", label = "REPLACES", width = 0.18, align = "LEFT" },
-        { key = "upgrade", label = "UPGRADE", width = 0.08, align = "RIGHT" },
-        { key = "price", label = "PRICE", width = 0.14, align = "RIGHT" },
-    },
 }
 
 List.COLUMNS = COLUMNS

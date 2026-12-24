@@ -252,7 +252,7 @@ local LESSONS = {
             {
                 id = "more",
                 title = "More commands",
-                text = ":set changes preferences such as auto, confirm, scrolloff, buyqty, lens, postrules, gags, text, ator, autoscan, ownedscan, and theme. :want <item> <= <price> and :wants track targets; :kit plans a shopping list and :kit run guides checkout; :rules lists posting rules and . repeats the last buy or post. :upgrades opens Cheap Upgrades suggestions when that addon is installed. :scan controls Auctionator scans, and :auctionator opens Auctionator, shares shopping lists, and imports price history.",
+                text = "The Settings & Plugins button opens a separate tabbed panel; :settings and :set change the same preferences. :want <item> <= <price> and :wants track targets; :kit plans a shopping list and :kit run guides checkout; :rules lists posting rules and . repeats the last buy or post. Cheap Upgrades is a plugin tab when that addon is installed. :scan controls Auctionator scans, and :auctionator opens Auctionator, shares shopping lists, and imports price history.",
                 info = true,
                 target = "status",
             },

@@ -90,7 +90,7 @@ local COMMANDS = {
         end,
         run = function(rest)
             local tab = rest ~= "" and rest or "buy"
-            if tab == "upgrades" or not ns.State.TAB_LABELS[tab] then
+            if not ns.State.TAB_LABELS[tab] then
                 ns.UI:SetMessage("Unknown demo tab: " .. tab, true)
                 return
             end
@@ -321,7 +321,7 @@ local COMMANDS = {
     },
     {
         name = "tab",
-        usage = "tab <buy|sell|owned|bids|upgrades>",
+        usage = "tab <buy|sell|owned|bids>",
         desc = "Switch tabs.",
         complete = function()
             if ns.UI and ns.UI.GetTabs then
@@ -366,13 +366,56 @@ local COMMANDS = {
         name = "upgrades",
         aliases = { "cu" },
         usage = "upgrades",
-        desc = "Cheap Upgrades suggestions, when CheapUpgrades is installed.",
+        desc = "Open the Cheap Upgrades plugin, when CheapUpgrades is installed.",
         run = function()
-            if not ns.Upgrades or not ns.Upgrades:Available() then
+            local entry = ns.Plugins:Get("actionhouse.cheap-upgrades")
+            if not entry or not ns.Plugins:IsAvailable(entry) then
                 ns.UI:SetMessage("CheapUpgrades is not installed.", true)
                 return
             end
-            ns.UI:SetTab("upgrades")
+            ns.UI:OpenTools(entry.id)
+        end,
+    },
+    {
+        name = "settings",
+        aliases = { "prefs" },
+        usage = "settings",
+        desc = "Open ActionHouse settings.",
+        run = function()
+            ns.UI:OpenTools("settings")
+        end,
+    },
+    {
+        name = "plugins",
+        usage = "plugins [id|name]",
+        desc = "Open Settings & Plugins, optionally selecting a plugin tab.",
+        complete = function()
+            local result = {}
+            for _, entry in ipairs(ns.Plugins:List()) do
+                result[#result + 1] = entry.id
+            end
+            return result
+        end,
+        run = function(rest)
+            local query = ns.Compat.Trim(rest):lower()
+            if query == "" then
+                for _, entry in ipairs(ns.Plugins:List()) do
+                    if ns.Plugins:IsAvailable(entry) then
+                        ns.UI:OpenTools(entry.id)
+                        return
+                    end
+                end
+                ns.UI:SetMessage("No plugins available. Showing Settings.")
+                ns.UI:OpenTools("settings")
+                return
+            end
+            for _, entry in ipairs(ns.Plugins:List()) do
+                if ns.Plugins:IsAvailable(entry) and (entry.id:lower() == query or entry.name:lower() == query) then
+                    ns.UI:OpenTools(entry.id)
+                    return
+                end
+            end
+            ns.UI:SetMessage("Unknown plugin: " .. rest, true)
         end,
     },
     {
@@ -507,136 +550,10 @@ local COMMANDS = {
             end
             key = key:lower()
             value = value:lower():gsub("%s+$", "")
-
-            if key == "auto" then
-                ns.db.autoShow = value == "on" or value == "true" or value == "1"
-                ns.UI:SetMessage("autoShow = " .. tostring(ns.db.autoShow))
-            elseif key == "confirm" then
-                if value ~= "always" and value ~= "off" and value ~= "threshold" then
-                    ns.UI:SetMessage("confirm must be always, threshold, or off.", true)
-                    return
-                end
-                ns.db.confirm = value
-                ns.UI:SetMessage("confirm = " .. value)
-            elseif key == "scrolloff" then
-                local number = tonumber(value)
-                if not number or number < 0 or number > 20 then
-                    ns.UI:SetMessage("scrolloff must be 0-20.", true)
-                    return
-                end
-                ns.db.scrolloff = math.floor(number)
-                ns.UI.state.scrolloff = ns.db.scrolloff
-                ns.UI:SetMessage("scrolloff = " .. ns.db.scrolloff)
-                ns.UI:Refresh()
-            elseif key == "buyqty" then
-                if
-                    value ~= "on"
-                    and value ~= "off"
-                    and value ~= "true"
-                    and value ~= "false"
-                    and value ~= "1"
-                    and value ~= "0"
-                then
-                    ns.UI:SetMessage("buyqty must be on or off.", true)
-                    return
-                end
-                ns.db.buyQuantityAtPrice = value == "on" or value == "true" or value == "1"
-                ns.UI:SetMessage("buyqty = " .. (ns.db.buyQuantityAtPrice and "on" or "off"))
-            elseif key == "gags" then
-                if
-                    value ~= "on"
-                    and value ~= "off"
-                    and value ~= "true"
-                    and value ~= "false"
-                    and value ~= "1"
-                    and value ~= "0"
-                then
-                    ns.UI:SetMessage("gags must be on or off.", true)
-                    return
-                end
-                ns.db.themeGags = value == "on" or value == "true" or value == "1"
-                ns.UI:SetMessage("gags = " .. (ns.db.themeGags and "on" or "off"))
-            elseif key == "update" or key == "updates" then
-                if
-                    value ~= "on"
-                    and value ~= "off"
-                    and value ~= "true"
-                    and value ~= "false"
-                    and value ~= "1"
-                    and value ~= "0"
-                then
-                    ns.UI:SetMessage("update notices must be on or off.", true)
-                    return
-                end
-                ns.db.updateNotices = value == "on" or value == "true" or value == "1"
-                if ns.UpdateCheck then
-                    ns.UpdateCheck:ApplySetting()
-                end
-                ns.UI:SetMessage("update notices = " .. (ns.db.updateNotices and "on" or "off"))
-            elseif key == "lens" then
-                if value ~= "on" and value ~= "off" and value ~= "true" and value ~= "false" then
-                    ns.UI:SetMessage("lens must be on or off.", true)
-                    return
-                end
-                ns.db.valueLens = value == "on" or value == "true"
-                ns.Value:ClearCache()
-                ns.UI:LoadRows(false)
-                ns.UI:SetMessage("lens = " .. (ns.db.valueLens and "on" or "off"))
-                ns.UI:Refresh()
-            elseif key == "postrules" then
-                if value ~= "on" and value ~= "off" and value ~= "true" and value ~= "false" then
-                    ns.UI:SetMessage("postrules must be on or off.", true)
-                    return
-                end
-                ns.db.postRulesEnabled = value == "on" or value == "true"
-                ns.UI:SetMessage("postrules = " .. (ns.db.postRulesEnabled and "on" or "off"))
-            elseif key == "ator" or key == "auctionator" then
-                if value ~= "on" and value ~= "off" and value ~= "true" and value ~= "false" then
-                    ns.UI:SetMessage("ator must be on or off.", true)
-                    return
-                end
-                ns.db.auctionatorPrices = value == "on" or value == "true"
-                if ns.Auctionator then
-                    ns.Auctionator:Invalidate(true)
-                end
-                ns.UI:SetMessage("ator = " .. (ns.db.auctionatorPrices and "on" or "off"))
-                ns.UI:Refresh()
-            elseif key == "autoscan" then
-                if value ~= "on" and value ~= "off" and value ~= "true" and value ~= "false" then
-                    ns.UI:SetMessage("autoscan must be on or off.", true)
-                    return
-                end
-                ns.db.auctionatorAutoScan = value == "on" or value == "true"
-                ns.UI:SetMessage("autoscan = " .. (ns.db.auctionatorAutoScan and "on" or "off"))
-            elseif key == "ownedscan" then
-                if value ~= "on" and value ~= "off" and value ~= "true" and value ~= "false" then
-                    ns.UI:SetMessage("ownedscan must be on or off.", true)
-                    return
-                end
-                ns.db.auctionatorOwnedScan = value == "on" or value == "true"
-                ns.UI:SetMessage("ownedscan = " .. (ns.db.auctionatorOwnedScan and "on" or "off"))
-            elseif key == "theme" then
-                if not ns.Theme or not ns.Theme:IsValid(value) then
-                    ns.UI:SetMessage(
-                        "theme must be one of: " .. (ns.Theme and table.concat(ns.Theme:GetNames(), ", ") or "midnight"),
-                        true
-                    )
-                    return
-                end
-                ns.Theme:Set(value, true)
-                ns.UI:SetMessage("theme = " .. ns.Theme:Name())
-            elseif key == "text" or key == "textscale" then
-                local percent = tonumber(value)
-                if not percent or percent < ns.Fonts.MIN or percent > ns.Fonts.MAX then
-                    ns.UI:SetMessage(
-                        string.format("text must be %d-%d.", ns.Fonts.MIN, ns.Fonts.MAX),
-                        true
-                    )
-                    return
-                end
-                ns.UI:SetTextScale(percent)
-            else
-                ns.UI:SetMessage("Unknown setting: " .. key, true)
+            local ok, message = ns.Settings:SetByKey(key, value)
+            ns.UI:SetMessage(message or "", not ok)
+            if ok and ns.UI.RefreshToolsTabs then
+                ns.UI:RefreshToolsTabs()
             end
         end,
     },
@@ -674,11 +591,8 @@ local COMMANDS = {
         run = function(rest)
             local mode = tostring(rest or ""):lower():gsub("%s+", "")
             if mode == "on" or mode == "off" then
-                ns.db.updateNotices = mode == "on"
-                if ns.UpdateCheck then
-                    ns.UpdateCheck:ApplySetting()
-                end
-                ns.UI:SetMessage("update notices = " .. mode)
+                local ok, message = ns.Settings:Set("update", mode)
+                ns.UI:SetMessage(ok and ("update notices = " .. mode) or message, not ok)
                 return
             elseif mode ~= "" and mode ~= "status" then
                 ns.UI:SetMessage("Usage: :update [on|off]", true)

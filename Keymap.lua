@@ -143,6 +143,13 @@ function Keymap:OnKey(token, raw, isRepeat)
         return true
     end
 
+    if state.mode == "TOOLS" then
+        if ui.tools then
+            return ui.tools:Key(token, isRepeat)
+        end
+        return true
+    end
+
     if ns.Actions and ns.Actions.CapturesKeys and ns.Actions:CapturesKeys() and not state.demo then
         return ns.Actions:HandleCapturedKey(token)
     end
@@ -376,8 +383,8 @@ function Keymap:OnKey(token, raw, isRepeat)
             message("Leave visual mode to toggle a favorite.")
             return true
         end
-        if state.tab ~= "buy" and state.tab ~= "upgrades" then
-            message("Select an item in Buy or Upgrades to favorite it.")
+        if state.tab ~= "buy" then
+            message("Select an item in Buy to favorite it.")
             return true
         end
         local row = state:GetSelected()

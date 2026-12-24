@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add Settings & Plugins panel with keyboard and mouse settings controls, kept outside the main tab cycle
+- Add versioned plugin interface and move Cheap Upgrades into a bundled plugin tab
+
+
 ## 1.0.6
 
 - Fix audit regressions and complete performance cleanup

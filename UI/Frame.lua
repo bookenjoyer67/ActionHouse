@@ -54,6 +54,7 @@ local MODE_COLORS = {
     HISTORY = COLORS.gold,
     BOARD = COLORS.gold,
     FILTERS = COLORS.gold,
+    TOOLS = COLORS.gold,
     TUTORIAL = COLORS.gold,
 }
 
@@ -306,7 +307,6 @@ function UI:CreateFrame()
     for _, tab in ipairs(ns.State.TABS) do
         tabs[#tabs + 1] = tab
     end
-    tabs[#tabs + 1] = "upgrades"
     self.tabOrder = tabs
     for _, tab in ipairs(tabs) do
         local button = CreateFrame("Button", nil, tabBar)
@@ -330,6 +330,22 @@ function UI:CreateFrame()
         self.tabButtons[tab] = button
         previous = button
     end
+
+    local toolsButton = CreateFrame("Button", nil, tabBar)
+    self.toolsButton = toolsButton
+    toolsButton:SetSize(128, 22)
+    toolsButton:SetPoint("RIGHT", -8, 0)
+    toolsButton.bg = toolsButton:CreateTexture(nil, "BACKGROUND")
+    toolsButton.bg:SetAllPoints()
+    toolsButton.text = fs(toolsButton, "GameFontNormalSmall")
+    toolsButton.text:SetAllPoints()
+    toolsButton.text:SetJustifyH("CENTER")
+    toolsButton.text:SetText("Settings & Plugins")
+    setColor(toolsButton.text, COLORS.dim)
+    toolsButton:SetScript("OnClick", function()
+        self:OpenTools("settings")
+        self:FocusKeys()
+    end)
 
     local searchBar = CreateFrame("Frame", nil, frame)
     self.searchBar = searchBar
@@ -440,6 +456,7 @@ function UI:CreateFrame()
     self.historyPanel = ns.UI.HistoryPanel and ns.UI.HistoryPanel:New(frame)
     self.board = ns.UI.Board and ns.UI.Board:New(frame)
     self.filtersPanel = ns.UI.Filters and ns.UI.Filters:New(self.content)
+    self.tools = ns.UI.Tools and ns.UI.Tools:New(frame)
     self.tutorialPanel = ns.UI.TutorialPanel and ns.UI.TutorialPanel:New(frame)
     self:CreateThemeEffects(frame)
     self:CreateScanUI(frame)
@@ -723,6 +740,10 @@ function UI:LayoutTextScale()
     end
     if self.board and self.board:IsShown() then
         self.board:Render()
+    end
+    if self.tools and self.tools:IsShown() then
+        self.tools:Layout()
+        self.tools:Render()
     end
 
     local overlay = self.scanOverlay
@@ -1077,6 +1098,10 @@ function UI:SetTextScale(percent)
     if self.themePicker and self.themePicker:IsShown() and self.themePicker.Render then
         self.themePicker:Render()
     end
+    if self.tools and self.tools:IsShown() then
+        self.tools:Layout()
+        self.tools:Render()
+    end
     if self.historyPanel and self.historyPanel:IsShown() and self.historyPanel.Render then
         self.historyPanel:Render()
     end
@@ -1222,6 +1247,10 @@ function UI:ReleaseKeys()
 end
 
 function UI:SetMessage(text, isError)
+    if self.tools and self.tools:IsShown() and not self._inToolsMessage then
+        self.tools:SetPageMessage(text, isError)
+        return
+    end
     text = tostring(text or "")
     self.messageText = text
     self.messageIsError = not not isError
@@ -1244,9 +1273,6 @@ function UI:ColumnsForTab()
 end
 
 function UI:TabAvailable(tab)
-    if tab == "upgrades" then
-        return ns.Upgrades ~= nil and ns.Upgrades:Available() and not (self.state and self.state.demo)
-    end
     return ns.State.TAB_LABELS[tab] ~= nil
 end
 
@@ -1255,23 +1281,12 @@ function UI:GetTabs()
     for _, tab in ipairs(ns.State.TABS) do
         tabs[#tabs + 1] = tab
     end
-    if self:TabAvailable("upgrades") then
-        tabs[#tabs + 1] = "upgrades"
-    end
     return tabs
 end
 
 function UI:RefreshTabs()
-    if not self.tabButtons then
-        return
-    end
-    for tab, button in pairs(self.tabButtons) do
-        if tab == "upgrades" then
-            button:SetShown(self:TabAvailable(tab))
-        end
-    end
-    if self.state and self.state.tab == "upgrades" and not self:TabAvailable("upgrades") then
-        self.state:SetTab("buy")
+    if self.tabButtons and self.toolsButton then
+        styleToggleButton(self.toolsButton, self.tools and self.tools:IsShown())
     end
 end
 
@@ -1280,8 +1295,6 @@ local function defaultSortFor(tab)
         return "name", true
     elseif tab == "owned" or tab == "bids" then
         return "time", true
-    elseif tab == "upgrades" then
-        return "rank", true
     end
     return "price", true
 end
@@ -1300,14 +1313,8 @@ function UI:SetTab(tab)
     if ns.Manage and self.state.tab == "owned" and tab ~= "owned" then
         ns.Manage.cancelPin = nil
     end
-    self.hoverUpgrade = nil
-    self.hoverUpgradeRow = nil
     if not self:TabAvailable(tab) then
-        if tab == "upgrades" then
-            self:SetMessage("CheapUpgrades is not installed.", true)
-        else
-            self:SetMessage("Unknown tab: " .. tostring(tab), true)
-        end
+        self:SetMessage("Unknown tab: " .. tostring(tab), true)
         return
     end
     if self.state.tab == "buy" and tab ~= "buy" and ns.Auction and ns.Auction.AbortOwnCancel then
@@ -1335,19 +1342,12 @@ function UI:SetTab(tab)
     self.state.sort.field = field
     self.state.sort.asc = asc
 
-    if tab == "upgrades" and ns.Upgrades then
-        ns.Upgrades:EnsureLoaded()
-    end
     self:LoadRows(true)
-    if tab == "upgrades" and ns.Upgrades then
-        self.upgradesSig = ns.Upgrades:Signature()
-    end
     local hints = {
         buy = "Buy: / search, Enter drill, b bid, B buyout, f favorite; right click opens or buys; visual B buys lots.",
         sell = "Sell: select a bag item, p or right click posts.",
         owned = "Owned: v select, x/Enter/Space or right click cancels (visual/Nx), r refresh.",
         bids = "Bids: Enter/b raise, B buyout, r refresh.",
-        upgrades = "Upgrades: Enter searches Buy, r refreshes. Scan from /cu.",
     }
     self:SetMessage(hints[tab] or ("Tab: " .. ns.State.TAB_LABELS[self.state.tab]))
     self:Refresh()
@@ -1414,10 +1414,7 @@ end
 
 function UI:LoadRows(reset)
     reset = reset ~= false
-    if self.state.demo and self.state.tab == "upgrades" then
-        self.state.live = false
-        self.state:SetRows({}, reset)
-    elseif self.state.demo then
+    if self.state.demo then
         self.state.live = false
         self.state:SetRows(ns.Demo.GetRows(self.state.tab), reset)
     elseif self.state.tab == "buy" then
@@ -1432,9 +1429,6 @@ function UI:LoadRows(reset)
     elseif self.state.tab == "bids" then
         self.state.live = false
         self.state:SetRows(ns.Manage:GetBidRows(), reset)
-    elseif self.state.tab == "upgrades" then
-        self.state.live = false
-        self.state:SetRows(ns.Upgrades and ns.Upgrades:GetRows() or {}, reset)
     end
     if ns.ItemIndex and self.state.rows and not self.state.demo and self.state.tab ~= "buy" then
         ns.ItemIndex:ObserveRows(self.state.rows)
@@ -1672,6 +1666,7 @@ function UI:MaybeShowTutorialWelcome()
         or (self.themePicker and self.themePicker:IsShown())
         or (self.historyPanel and self.historyPanel:IsShown())
         or (self.board and self.board:IsShown())
+        or (self.tools and self.tools:IsShown())
     then
         return false
     end
@@ -1688,6 +1683,9 @@ function UI:Refresh()
 
     for tab, button in pairs(self.tabButtons) do
         styleToggleButton(button, tab == self.state.tab)
+    end
+    if self.toolsButton then
+        styleToggleButton(self.toolsButton, self.tools and self.tools:IsShown())
     end
 
     local spec = self:ColumnsForTab()
@@ -1740,6 +1738,9 @@ function UI:Refresh()
         ns.Sell:OnSelectionChanged(self.state:GetSelected())
     end
     self:SyncTutorialView()
+    if self.tools and self.tools:IsShown() then
+        self.tools:Render()
+    end
 end
 
 function UI:RefreshDetails()
@@ -2045,7 +2046,9 @@ function UI:UpdateStatus()
         ns.Auction.throttleStuck = ns.Throttle:IsStuck()
     end
     local throttle
-    if not self.state.demo and tab == "buy" then
+    if self.tools and self.tools:IsShown() then
+        throttle = "tools"
+    elseif not self.state.demo and tab == "buy" then
         throttle = ns.Auction:GetThrottleLabel()
     elseif not self.state.demo and (tab == "owned" or tab == "bids") then
         throttle = ns.Manage:GetThrottleLabel()
@@ -2054,8 +2057,6 @@ function UI:UpdateStatus()
         if ns.Sell:IsPriceQueryPending() and throttle == "thr: OK" then
             throttle = "thr: price"
         end
-    elseif not self.state.demo and tab == "upgrades" and ns.Upgrades then
-        throttle = ns.Upgrades:StatusLabel()
     else
         throttle = throttleLabel()
     end
@@ -2267,6 +2268,12 @@ function UI:ApplyTheme()
     end
     if self.closeButton and self.closeButton.text then
         setColor(self.closeButton.text, COLORS.dim)
+    end
+    if self.tools then
+        self.tools:ApplyTheme()
+    end
+    if self.toolsButton then
+        styleToggleButton(self.toolsButton, self.tools and self.tools:IsShown())
     end
     if self.searchBar then
         setColor(self.searchBar.label, COLORS.dim)
@@ -2564,24 +2571,9 @@ function UI:StartPeriodicSync()
             self:UpdateShiftComparison(shift)
         end
         self:RefreshUpdateDriver(shift)
-        if self.periodicSyncTicks % 5 == 0 then
-            self:RefreshUpgradesIfChanged()
-        end
         C_Timer.After(0.1, tick)
     end
     C_Timer.After(0.1, tick)
-end
-
-function UI:RefreshUpgradesIfChanged()
-    if not self.state or self.state.demo or self.state.tab ~= "upgrades" or not ns.Upgrades then
-        return
-    end
-    local signature = ns.Upgrades:Signature()
-    if signature ~= self.upgradesSig then
-        self.upgradesSig = signature
-        self:LoadRows(false)
-        self:Refresh()
-    end
 end
 
 function UI:OnUpdate(elapsed)
@@ -2910,11 +2902,14 @@ function UI:ShowDemo(tab)
     if self.filtersPanel and self.filtersPanel:IsShown() then
         self.filtersPanel:Hide(true)
     end
+    if self.tools and self.tools:IsShown() then
+        self.tools:Hide()
+    end
     self.state.demo = true
     self.state.live = false
     self.state.keytest = false
     self.state.paused = false
-    if not tab or tab == "upgrades" or not self:TabAvailable(tab) then
+    if not tab or not self:TabAvailable(tab) then
         tab = "buy"
     end
     if not self.state:SetTab(tab) then
@@ -2943,6 +2938,9 @@ function UI:ShowReal(options)
     end
     if self.filtersPanel and self.filtersPanel:IsShown() then
         self.filtersPanel:Hide(true)
+    end
+    if self.tools and self.tools:IsShown() then
+        self.tools:Hide()
     end
     self.state.demo = false
     self.state.live = true
@@ -3011,6 +3009,9 @@ function UI:StartKeytest()
     end
     if self.filtersPanel and self.filtersPanel:IsShown() then
         self.filtersPanel:Hide(true)
+    end
+    if self.tools and self.tools:IsShown() then
+        self.tools:Hide()
     end
     self.state.demo = true
     self.state.live = false
@@ -3117,6 +3118,106 @@ function UI:OpenThemePicker()
     if self.themePicker then
         self.themePicker:Show()
     end
+end
+
+function UI:OpenTools(id)
+    self:Init()
+    if self:BlockScanAction() then
+        return
+    end
+    if not self:CanUse() then
+        return
+    end
+    if not self:IsShown() then
+        self:ShowDefaultView()
+    end
+    if not self.tools then
+        return
+    end
+    if self.state.mode == "CONFIRM" or self.state.mode == "SELLFORM" then
+        self:SetMessage("Close the open form before opening Settings & Plugins.", true)
+        return
+    end
+    if self.filtersPanel and self.filtersPanel:IsShown() then
+        self.filtersPanel:Hide(true)
+    end
+    self.tools:Show(id or "settings")
+    self:RefreshTabs()
+end
+
+function UI:RefreshToolsTabs()
+    if self.tools and self.tools:IsShown() then
+        self.tools:RefreshTabs()
+    end
+end
+
+function UI:RemoveToolsPlugin(id)
+    if self.tools then
+        self.tools:RemovePlugin(id)
+    end
+end
+
+function UI:PluginMessage(text, isError)
+    if self.tools and self.tools:IsShown() then
+        self.tools:SetPageMessage(text, isError)
+    else
+        self:SetMessage(text, isError)
+    end
+end
+
+function UI:PluginSearchBuy(query)
+    query = tostring(query or "")
+    if query == "" then
+        self:PluginMessage("No item selected.", true)
+        return false
+    end
+    if self.state.demo then
+        self:PluginMessage("Search Buy is unavailable in demo mode.", true)
+        return false
+    end
+    if self:BlockScanAction() then
+        return false
+    end
+    if not ns.Compat:IsAuctionHouseOpen() then
+        self:PluginMessage("Open the auction house first.", true)
+        return false
+    end
+    if self.tools and self.tools:IsShown() then
+        self.tools:Hide()
+    end
+    self:RememberSearch(query)
+    self:SetTab("buy")
+    ns.Auction:Search(query, true)
+    self:SetMessage("Searching Buy for " .. query)
+    return true
+end
+
+function UI:PluginToggleFavorite(item)
+    if self.state.demo then
+        self:PluginMessage("Favorites are unavailable in demo mode.", true)
+        return false
+    end
+    if type(item) ~= "table" then
+        self:PluginMessage("No item selected.", true)
+        return false
+    end
+    local row = {
+        name = tostring(item.name or ""),
+        itemID = tonumber(item.itemID),
+        itemLink = type(item.itemLink) == "string" and item.itemLink or nil,
+        level = tonumber(item.level) or 0,
+        kind = type(item.kind) == "string" and item.kind or "item",
+        itemKey = type(item.itemKey) == "table" and item.itemKey or nil,
+    }
+    local ok = ns.Auction and ns.Auction:ToggleFavorite(row) or false
+    if ok then
+        if self.tools and self.tools:IsShown() then
+            self.tools:SetPageMessage(row.name ~= "" and ("Toggled favorite: " .. row.name) or "Toggled favorite.")
+        end
+    else
+        self:PluginMessage("Could not toggle favorite.", true)
+    end
+    return ok ~= false
 end
 
 function UI:OpenConfirm(text, onYes, onNo, returnMode, meta)
@@ -3670,9 +3771,6 @@ function UI:RefreshAll()
         ns.Manage:RefreshOwned()
     elseif self.state.tab == "bids" then
         ns.Manage:RefreshBids()
-    elseif self.state.tab == "upgrades" and ns.Upgrades then
-        ns.Upgrades:Refresh()
-        self:SetMessage(ns.Upgrades:StatusLabel())
     end
 end
 
@@ -3860,25 +3958,6 @@ function UI:UpdateShiftComparison(shiftOverride)
     self:ShowUpgradeTooltip(row, owner, true)
 end
 
-function UI:SearchUpgrade(row)
-    if self:BlockScanAction() then
-        return
-    end
-    if not row or not row.name or row.name == "" then
-        self:SetMessage("No upgrade selected.", true)
-        return
-    end
-    if not ns.Compat:IsAuctionHouseOpen() then
-        self:SetMessage("Open the auction house first.", true)
-        return
-    end
-    local name = row.name
-    self:RememberSearch(name)
-    self:SetTab("buy")
-    ns.Auction:Search(name, true)
-    self:SetMessage("Searching Buy for " .. name)
-end
-
 function UI:ConfirmCommoditySelectionPurchase(rows)
     local plan, err = ns.Auction:PlanCommoditySelection(rows)
     if not plan then
@@ -3923,15 +4002,6 @@ function UI:PrimaryAction(action, count)
 
     local tab = self.state.tab
     local row = self.state:GetSelected()
-
-    if tab == "upgrades" then
-        if action ~= nil then
-            self:SetMessage("Upgrades: Enter searches Buy for the selected item.", true)
-            return
-        end
-        self:SearchUpgrade(row)
-        return
-    end
 
     if tab == "buy" then
         if not self:IsLive() then
@@ -4179,6 +4249,10 @@ function UI:RequestClose()
     if self:BlockScanAction() then
         return
     end
+    if self.tools and self.tools:IsShown() then
+        self.tools:Hide()
+        return
+    end
     if self.filtersPanel and self.filtersPanel:IsShown() then
         self.filtersPanel:Hide()
         return
@@ -4256,6 +4330,9 @@ function UI:Hide()
     end
     if self.themePicker then
         self.themePicker:Hide()
+    end
+    if self.tools then
+        self.tools:Hide()
     end
     if self.filtersPanel then
         self.filtersPanel:Hide(true)

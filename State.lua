@@ -10,7 +10,6 @@ State.TAB_LABELS = {
     sell = "Sell",
     owned = "Owned",
     bids = "Bids",
-    upgrades = "Upgrades",
 }
 
 local function availableTabs()
