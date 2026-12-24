@@ -87,6 +87,31 @@ local COPPER_PER_SILVER = 100
 local PRICE_QUERY_TIMEOUT = 5
 local PRICE_QUERY_RETRY = 5
 local PRICE_QUERY_RETRY_DELAY = 1
+local PREFETCH_DELAY = 0.25
+local PREFETCH_CACHE_TTL = 15
+local PREFETCH_CACHE_LIMIT = 200
+
+local function priceCacheKey(form)
+    local key = type(form.itemKey) == "table" and form.itemKey or {}
+    return table.concat({
+        form.commodity and "commodity" or "item",
+        tostring(form.itemID or key.itemID or 0),
+        tostring(key.itemLevel or 0),
+        tostring(key.itemSuffix or 0),
+        tostring(key.battlePetSpeciesID or 0),
+    }, "|")
+end
+
+local function nowSeconds()
+    local fn = rawget(_G, "GetTime")
+    if type(fn) == "function" then
+        local ok, value = pcall(fn)
+        if ok and tonumber(value) then
+            return tonumber(value)
+        end
+    end
+    return time and time() or 0
+end
 
 local function getAPI()
     return rawget(_G, "C_AuctionHouse")
@@ -533,6 +558,28 @@ function Sell:ApplyDefaultPrice(form)
 end
 
 function Sell:ApplyMarketPrice(form, unitPrice, bid, buyout, ownListing, competitive)
+    if form.prefetch then
+        self.priceCache = self.priceCache or {}
+        local count = 0
+        for _ in pairs(self.priceCache) do
+            count = count + 1
+        end
+        if count >= PREFETCH_CACHE_LIMIT then
+            self.priceCache = {}
+        end
+        self.priceCache[priceCacheKey(form)] = {
+            unitPrice = unitPrice,
+            bid = bid,
+            buyout = buyout,
+            ownListing = ownListing and true or false,
+            competitive = competitive and true or false,
+            at = nowSeconds(),
+        }
+        if self.prefetch == form then
+            self.prefetch = nil
+        end
+        return true
+    end
     if self.form ~= form or form.priceTouched then
         return false
     end
@@ -651,6 +698,94 @@ function Sell:ResumePriceAfterMarket()
     return self:RequestPrice(form, true)
 end
 
+function Sell:GetCachedPrice(form)
+    local cached = self.priceCache and self.priceCache[priceCacheKey(form)]
+    if cached and nowSeconds() - (cached.at or 0) <= PREFETCH_CACHE_TTL then
+        return cached
+    end
+    return nil
+end
+
+function Sell:OnSelectionChanged(row)
+    if not self.active or self.form or self.posting or not row or not row.bag or not row.slot then
+        return
+    end
+    local key = tostring(row.bag) .. ":" .. tostring(row.slot) .. ":" .. tostring(row.itemID)
+    if self.prefetchRowKey == key then
+        return
+    end
+    self.prefetchRowKey = key
+    self.prefetch = nil
+    self.prefetchToken = (self.prefetchToken or 0) + 1
+    local token = self.prefetchToken
+    C_Timer.After(PREFETCH_DELAY, function()
+        if self.prefetchToken ~= token or self.form or self.posting or not self.active then
+            return
+        end
+        self:StartPrefetch(row)
+    end)
+end
+
+function Sell:StartPrefetch(row)
+    if self.prefetch or self.form or self.posting or scanLocked() then
+        return false
+    end
+    local location = self:GetBagLocation(row.bag, row.slot)
+    if not location then
+        return false
+    end
+    local itemKey, itemKeyInfo = self:GetItemKey(location, row.itemID)
+    if type(itemKey) ~= "table" then
+        return false
+    end
+    local prefetch = {
+        prefetch = true,
+        itemID = row.itemID,
+        itemLink = row.itemLink,
+        commodity = row.kind == "commodity",
+        itemKey = itemKey,
+        itemKeyInfo = itemKeyInfo,
+        autoPrice = true,
+        priceRetryCount = 0,
+    }
+    if not prefetch.itemKeyInfo then
+        local infoOk, info = call("GetItemKeyInfo", prefetch.itemKey)
+        if infoOk and type(info) == "table" then
+            prefetch.itemKeyInfo = info
+        else
+            return false
+        end
+    end
+    local sorts
+    if prefetch.commodity then
+        sorts = { { sortOrder = enumSort("Price", 0), reverseSort = false } }
+    else
+        sorts = { { sortOrder = enumSort("Buyout", 4), reverseSort = false } }
+    end
+    local sendName = "SendSearchQuery"
+    local splitOwned = false
+    if not prefetch.commodity and prefetch.itemKeyInfo.isEquipment then
+        sendName = "SendSellSearchQuery"
+        splitOwned = true
+    end
+    local sent = call(sendName, prefetch.itemKey, sorts, splitOwned)
+    if not sent then
+        return false
+    end
+    self.prefetch = prefetch
+    local token = (prefetch.priceQuerySeq or 0) + 1
+    prefetch.priceQuerySeq = token
+    prefetch.priceQueryToken = token
+    prefetch.priceLookup = "searching"
+    if ns.Throttle and ns.Throttle:IsQueued() then
+        prefetch.priceQueryWaitingForSent = token
+    else
+        prefetch.priceQueryWaitingForSent = nil
+        self:ArmPriceTimeout(prefetch, token)
+    end
+    return true
+end
+
 function Sell:RequestPrice(form, isRetry)
     if self.form ~= form or self.posting then
         return false
@@ -721,12 +856,18 @@ end
 
 function Sell:ArmPriceTimeout(form, token)
     C_Timer.After(PRICE_QUERY_TIMEOUT, function()
-        if self.form ~= form or form.priceQueryToken ~= token then
+        if (self.form ~= form and self.prefetch ~= form) or form.priceQueryToken ~= token then
             return
         end
         form.priceQueryToken = nil
         form.priceQueryWaitingForSent = nil
         form.priceLookup = "timeout"
+        if form.prefetch then
+            if self.prefetch == form then
+                self.prefetch = nil
+            end
+            return
+        end
         if self:ApplyAuctionatorFallback(form) then
             return
         end
@@ -745,7 +886,7 @@ function Sell:OnThrottleEvent(kind)
             self:ArmPostTimeout(job, job.confirmationRequired and 30 or 10)
             self:RenderForm()
         end
-        local form = self.form
+        local form = self.form or self.prefetch
         if form and form.priceQueryWaitingForSent and form.priceQueryToken == form.priceQueryWaitingForSent then
             form.priceQueryWaitingForSent = nil
             self:ArmPriceTimeout(form, form.priceQueryToken)
@@ -806,6 +947,9 @@ function Sell:RefreshPrice()
 end
 
 function Sell:OwnedFreshForPricing(form)
+    if form and form.prefetch then
+        return true
+    end
     if not ns.Manage or type(ns.Manage.OwnedDataIsFresh) ~= "function" then
         return true
     end
@@ -823,7 +967,7 @@ function Sell:OwnedFreshForPricing(form)
 end
 
 function Sell:HandleCommodityPrice(itemID)
-    local form = self.form
+    local form = self.form or self.prefetch
     if not form or not form.commodity or not form.priceQueryToken then
         return
     end
@@ -893,6 +1037,12 @@ function Sell:HandleCommodityPrice(itemID)
 
     if not best then
         form.priceLookup = "none"
+        if form.prefetch then
+            if self.prefetch == form then
+                self.prefetch = nil
+            end
+            return
+        end
         if self:ApplyAuctionatorFallback(form) then
             self:Notify("No live listing; priced from " .. ns.Auctionator:Label(form.priceFallback) .. ".")
             return
@@ -934,7 +1084,7 @@ local function isBetterItemResult(candidate, current)
 end
 
 function Sell:HandleItemPrice(itemKey)
-    local form = self.form
+    local form = self.form or self.prefetch
     if not form or form.commodity or not form.priceQueryToken then
         return
     end
@@ -985,6 +1135,12 @@ function Sell:HandleItemPrice(itemKey)
 
     if not best then
         form.priceLookup = "none"
+        if form.prefetch then
+            if self.prefetch == form then
+                self.prefetch = nil
+            end
+            return
+        end
         if self:ApplyAuctionatorFallback(form) then
             self:Notify("No live listing; priced from " .. ns.Auctionator:Label(form.priceFallback) .. ".")
             return
@@ -1023,6 +1179,10 @@ end
 
 function Sell:OnClose()
     self.active = false
+    self.prefetch = nil
+    self.prefetchRowKey = nil
+    self.prefetchToken = (self.prefetchToken or 0) + 1
+    self.priceCache = {}
     self:CloseForm()
     self.rows = {}
     self.lastError = nil
@@ -1607,6 +1767,34 @@ function Sell:OpenForm(row)
 
     if ns.UI and ns.UI.ShowSellForm then
         ns.UI:ShowSellForm(self.form)
+    end
+    local cached = self.form.autoPrice and self:GetCachedPrice(self.form) or nil
+    if cached then
+        self:ApplyMarketPrice(
+            self.form,
+            cached.unitPrice,
+            cached.bid,
+            cached.buyout,
+            cached.ownListing,
+            cached.competitive
+        )
+        return true
+    end
+    local prefetch = self.prefetch
+    if
+        prefetch
+        and prefetch.priceQueryToken
+        and priceCacheKey(prefetch) == priceCacheKey(self.form)
+    then
+        self.form.itemKey = prefetch.itemKey
+        self.form.itemKeyInfo = prefetch.itemKeyInfo
+        self.form.priceQuerySeq = prefetch.priceQuerySeq
+        self.form.priceQueryToken = prefetch.priceQueryToken
+        self.form.priceQueryWaitingForSent = prefetch.priceQueryWaitingForSent
+        self.form.priceLookup = "searching"
+        self.form.priceFetching = true
+        self.prefetch = nil
+        return true
     end
     self:RequestPrice(self.form, false)
     return true

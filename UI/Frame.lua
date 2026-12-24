@@ -1678,6 +1678,14 @@ function UI:Refresh()
     end
     self:RefreshDetails()
     self:UpdateStatus()
+    if
+        self.state.tab == "sell"
+        and not self.state.demo
+        and ns.Sell
+        and type(ns.Sell.OnSelectionChanged) == "function"
+    then
+        ns.Sell:OnSelectionChanged(self.state:GetSelected())
+    end
     self:SyncTutorialView()
 end
 

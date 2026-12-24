@@ -20,6 +20,7 @@
 
 ## 1.0.0
 
+- Prefetch the selected Sell-tab bag item after a short debounce, cache live quotes briefly, and attach the sell form to an in-flight prefetch so pricing is ready before the form opens.
 - Sell auto-pricing shows `fetching live price...` from form open, sends directly without waiting on Owned market probes, and resumes immediately when an Auctionator scan finishes.
 - Bound search-driven caches: Value summaries/import checks cap at 500 and clear on AH close, Auction per-item caches drop from 2,000 to 500, Owned item-kind cache caps at 2,000, and idle GC can run after browse results settle.
 - Run one forced Lua GC 30 seconds after leaving the auction house (cancel if reopened), prune market results for items no longer owned, and report the last forced GC in `:mem`.
