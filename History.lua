@@ -15,6 +15,11 @@ local EMA_ALPHA = 0.35
 local TREND_THRESHOLD_PCT = 0.5
 
 local storeCounts = setmetatable({}, { __mode = "k" })
+local storeRevisions = setmetatable({}, { __mode = "k" })
+
+local function bumpRevision(store)
+    storeRevisions[store] = (storeRevisions[store] or 0) + 1
+end
 
 local function itemCount(store)
     local count = storeCounts[store]
@@ -203,8 +208,14 @@ function History:Init()
             self:PruneRecord(record, now)
         end
         self:EnforceItemLimit(nil)
+        bumpRevision(store)
     end
     return store
+end
+
+function History:Revision()
+    local store = self:EnsureDB()
+    return store and (storeRevisions[store] or 0) or 0
 end
 
 function History:KeyFor(itemID, itemKey)
@@ -427,6 +438,7 @@ function History:Record(itemID, sample, opts)
     record.packed = packSamples(samples)
     self:PruneRecord(record, now)
     self:EnforceItemLimit(key)
+    bumpRevision(store)
     return record, added
 end
 
@@ -478,6 +490,7 @@ function History:ClearKey(key)
     itemCount(store)
     store.items[key] = nil
     adjustItemCount(store, -1)
+    bumpRevision(store)
     return true
 end
 
@@ -493,6 +506,7 @@ function History:ClearAll()
     local count = itemCount(store)
     store.items = {}
     storeCounts[store] = 0
+    bumpRevision(store)
     return count
 end
 
@@ -554,26 +568,55 @@ local function samplePrice(sample, field)
     return tonumber(sample.market) or tonumber(sample.min)
 end
 
+local FIELD_OFFSET = {
+    t = 0,
+    min = 1,
+    market = 2,
+    qty = 3,
+    count = 4,
+    src = 5,
+}
+
+local function seriesFromRecord(record, windowSeconds, field, now)
+    normalizeRecord(record)
+    local window = windowSeconds
+    if window == nil then
+        window = DEFAULT_WINDOW
+    end
+    local cutoff = window > 0 and ((now or History:Now()) - window) or nil
+    local packed = record.packed
+    local count = sampleCount(record)
+    local fieldOffset = field and FIELD_OFFSET[field] or nil
+    local result = {}
+    for index = 1, count do
+        local offset = (index - 1) * SAMPLE_STRIDE + 1
+        local value
+        if fieldOffset then
+            value = tonumber(packed[offset + fieldOffset])
+        else
+            value = tonumber(packed[offset + 2]) or tonumber(packed[offset + 1])
+        end
+        local t = tonumber(packed[offset]) or 0
+        if value and value > 0 and (not cutoff or t >= cutoff) then
+            result[#result + 1] = {
+                t = t,
+                min = tonumber(packed[offset + 1]),
+                market = tonumber(packed[offset + 2]),
+                qty = tonumber(packed[offset + 3]),
+                count = tonumber(packed[offset + 4]),
+                src = packed[offset + 5],
+            }
+        end
+    end
+    return result
+end
+
 function History:SeriesForKey(key, windowSeconds, field)
     local record = self:GetRecordByKey(key)
     if not record then
         return {}
     end
-    normalizeRecord(record)
-    local now = self:Now()
-    local window = windowSeconds
-    if window == nil then
-        window = DEFAULT_WINDOW
-    end
-    local cutoff = window > 0 and (now - window) or nil
-    local result = {}
-    for _, sample in ipairs(unpackSamples(record.packed)) do
-        local value = samplePrice(sample, field)
-        if value and value > 0 and (not cutoff or sample.t >= cutoff) then
-            result[#result + 1] = sample
-        end
-    end
-    return result
+    return seriesFromRecord(record, windowSeconds, field, self:Now())
 end
 
 function History:SummarizeSamples(samples, opts)
@@ -701,12 +744,17 @@ function History:SummarizeSamples(samples, opts)
 end
 
 function History:SummarizeKey(key, windowSeconds, field)
-    local series = self:SeriesForKey(key, windowSeconds, field)
+    local record = self:GetRecordByKey(key)
+    if not record then
+        return nil, {}, nil
+    end
+    local now = self:Now()
+    local series = seriesFromRecord(record, windowSeconds, field, now)
     local summary = self:SummarizeSamples(series, {
         windowSeconds = windowSeconds,
         field = field,
+        now = now,
     })
-    local record = self:GetRecordByKey(key)
     return summary, series, record
 end
 
@@ -781,8 +829,10 @@ function History:ImportAuctionatorHistory(itemID, itemKey, name, opts)
             local duplicate = false
             if record then
                 normalizeRecord(record)
-                for _, sample in ipairs(unpackSamples(record.packed)) do
-                    local stamp = tonumber(sample.t) or 0
+                local packed = record.packed
+                local count = sampleCount(record)
+                for index = 1, count do
+                    local stamp = tonumber(packed[(index - 1) * SAMPLE_STRIDE + 1]) or 0
                     if stamp >= dayStart and stamp < dayStart + 86400 then
                         duplicate = true
                         break
