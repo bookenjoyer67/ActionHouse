@@ -3306,6 +3306,24 @@ function UI:OpenFilters()
         return false
     end
     self:Init()
+    local pluginTab = self:GetPluginTab(self.state.tab)
+    if pluginTab and pluginTab.filters then
+        if not self.filtersPanel then
+            self:SetMessage("Deal Finder filters are unavailable.", true)
+            return false
+        end
+        if self.prompt and self.prompt:IsShown() then
+            self.prompt:Close(false)
+        end
+        local shown = self.filtersPanel:ShowDeal(pluginTab)
+        if shown then
+            self:SetMessage(
+                (pluginTab.name or "Deal Finder")
+                    .. " filters: mouse/wheel adjust values, right-click/Enter toggles, j/k move, A apply, C clear, Esc close."
+            )
+        end
+        return shown
+    end
     if not self:IsLive() then
         self:SetMessage("Buy filters are available on the live Buy tab.", true)
         return false

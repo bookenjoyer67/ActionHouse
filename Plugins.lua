@@ -445,6 +445,28 @@ function Plugins:AddMainTab(pluginId, descriptor)
         recordError(entry, "main tab", id .. " setFilter must be a function")
         return false, "main tab " .. id .. " setFilter must be a function"
     end
+    if descriptor.filters ~= nil then
+        local filters = descriptor.filters
+        if type(filters) ~= "table" or type(filters.fields) ~= "table" or #filters.fields == 0 then
+            recordError(entry, "main tab", id .. " filter schema must define fields")
+            return false, "main tab " .. id .. " filter schema must define fields"
+        end
+        if type(filters.get) ~= "function" or type(filters.set) ~= "function" then
+            recordError(entry, "main tab", id .. " filter schema needs get and set")
+            return false, "main tab " .. id .. " filter schema needs get and set"
+        end
+        for _, field in ipairs(filters.fields) do
+            if
+                type(field) ~= "table"
+                or trim(field.id) == ""
+                or trim(field.label) == ""
+                or (field.kind ~= "multi" and field.kind ~= "choice" and field.kind ~= "toggle" and field.kind ~= "number")
+            then
+                recordError(entry, "main tab", id .. " has an invalid filter field")
+                return false, "main tab " .. id .. " has an invalid filter field"
+            end
+        end
+    end
     local columns, columnErr = normalizeTabColumns(descriptor.columns)
     if not columns then
         recordError(entry, "main tab", columnErr)
@@ -471,6 +493,7 @@ function Plugins:AddMainTab(pluginId, descriptor)
         onKey = descriptor.onKey,
         getFilter = descriptor.getFilter,
         setFilter = descriptor.setFilter,
+        filters = descriptor.filters,
         defaultSort = { field = sortField, asc = sortAsc },
         emptyText = trim(descriptor.emptyText),
         hint = trim(descriptor.hint),

@@ -284,35 +284,210 @@ function Deals:CategoryLabel(category)
     return CATEGORY_LABELS[category] or CATEGORY_LABELS.other
 end
 
-function Deals:FilterRows(rows, expression)
-    local tokens = parseFilterExpression(expression)
-    if #tokens == 0 then
-        return rows or {}
+function Deals:DefaultFilterState()
+    return {
+        categories = {
+            materials = true,
+            consumables = true,
+            recipes = true,
+            gems = true,
+            armor = true,
+            weapons = true,
+            containers = true,
+            pets = true,
+            other = true,
+        },
+        sources = {
+            buy = true,
+            auctionator = true,
+            history = true,
+        },
+        trend = "any",
+        quality = 0,
+        minDiscount = 0,
+        minNet = 0,
+        minProfit = 0,
+        minPrice = 0,
+        maxPrice = 0,
+        minQty = 0,
+        maxAge = 0,
+    }
+end
+
+local TREND_CHOICES = {
+    any = true,
+    nofalling = true,
+    rising = true,
+    stable = true,
+}
+
+function Deals:NormalizeFilterState(state)
+    local defaults = self:DefaultFilterState()
+    if type(state) ~= "table" then
+        return defaults
+    end
+    local result = defaults
+    if type(state.categories) == "table" then
+        for key in pairs(result.categories) do
+            result.categories[key] = state.categories[key] ~= false
+        end
+    end
+    if type(state.sources) == "table" then
+        for key in pairs(result.sources) do
+            result.sources[key] = state.sources[key] ~= false
+        end
+    end
+    if TREND_CHOICES[state.trend] then
+        result.trend = state.trend
+    end
+    for _, field in ipairs({
+        "quality",
+        "minDiscount",
+        "minNet",
+        "minProfit",
+        "minPrice",
+        "maxPrice",
+        "minQty",
+        "maxAge",
+    }) do
+        result[field] = math.max(0, math.floor(tonumber(state[field]) or 0))
+    end
+    return result
+end
+
+local function stateFromTokens(tokens)
+    local state = {
+        categories = {},
+        sources = {},
+        trend = "any",
+        quality = 0,
+        minDiscount = 0,
+        minNet = 0,
+        minProfit = 0,
+        minPrice = 0,
+        maxPrice = 0,
+        minQty = 0,
+        maxAge = 0,
+    }
+    local categoriesSeen = false
+    local sourcesSeen = false
+    for _, token in ipairs(tokens) do
+        local key = token.key
+        if key == "category" then
+            local value = CATEGORY_ALIASES[token.lower] or token.lower
+            if not token.negated and token.operator ~= "~=" and token.operator ~= "!=" then
+                if not categoriesSeen then
+                    categoriesSeen = true
+                    for _, name in ipairs({
+                        "materials",
+                        "consumables",
+                        "recipes",
+                        "gems",
+                        "armor",
+                        "weapons",
+                        "containers",
+                        "pets",
+                        "other",
+                    }) do
+                        state.categories[name] = false
+                    end
+                end
+                state.categories[value] = true
+            else
+                state.categories[value] = false
+            end
+        elseif key == "sourceType" then
+            local value = SOURCE_ALIASES[token.lower] or token.lower
+            if not token.negated and token.operator ~= "~=" and token.operator ~= "!=" then
+                if not sourcesSeen then
+                    sourcesSeen = true
+                    for _, name in ipairs({ "buy", "auctionator", "history" }) do
+                        state.sources[name] = false
+                    end
+                end
+                state.sources[value] = true
+            else
+                state.sources[value] = false
+            end
+        elseif key == "trend" then
+            if token.lower == "falling" and (token.negated or token.operator == "~=" or token.operator == "!=") then
+                state.trend = "nofalling"
+            elseif TREND_CHOICES[token.lower] then
+                state.trend = token.lower
+            end
+        elseif token.number then
+            if key == "discount" then
+                state.minDiscount = token.number
+            elseif key == "net" then
+                state.minNet = token.number
+            elseif key == "profit" then
+                state.minProfit = token.number
+            elseif key == "buy" then
+                if token.operator == "<" or token.operator == "<=" then
+                    state.maxPrice = token.number
+                else
+                    state.minPrice = token.number
+                end
+            elseif key == "qty" then
+                state.minQty = token.number
+            elseif key == "ageDays" then
+                if token.operator == "<" or token.operator == "<=" or token.operator == "=" then
+                    state.maxAge = token.number
+                end
+            elseif key == "quality" then
+                state.quality = token.number
+            end
+        end
+    end
+    return state
+end
+
+function Deals:FilterRows(rows, filter)
+    local state
+    if type(filter) == "table" then
+        state = self:NormalizeFilterState(filter)
+    else
+        state = self:NormalizeFilterState(stateFromTokens(parseFilterExpression(filter)))
     end
     local result = {}
     for _, row in ipairs(rows or {}) do
         local matched = true
-        for _, token in ipairs(tokens) do
-            local itemMatch
-            if token.key then
-                itemMatch = compareFilterToken(row, token)
-            else
-                local haystack = table
-                    .concat({
-                        tostring(row.name or ""),
-                        tostring(row.categoryLabel or ""),
-                        tostring(row.source or ""),
-                    }, " ")
-                    :lower()
-                itemMatch = haystack:find(token.lower, 1, true) ~= nil
-            end
-            if token.negated then
-                itemMatch = not itemMatch
-            end
-            if not itemMatch then
+        if row.category and state.categories[row.category] == false then
+            matched = false
+        end
+        if matched and row.sourceType and state.sources[row.sourceType] == false then
+            matched = false
+        end
+        if matched and state.trend ~= "any" then
+            if state.trend == "nofalling" and row.trend == "falling" then
                 matched = false
-                break
+            elseif (state.trend == "rising" or state.trend == "stable") and row.trend ~= state.trend then
+                matched = false
             end
+        end
+        if matched and state.minDiscount > 0 and (tonumber(row.discount) or 0) < state.minDiscount then
+            matched = false
+        end
+        if matched and state.minNet > 0 and (tonumber(row.net) or 0) < state.minNet then
+            matched = false
+        end
+        if matched and state.minProfit > 0 and (tonumber(row.profit) or 0) < state.minProfit then
+            matched = false
+        end
+        if matched and state.minPrice > 0 and (tonumber(row.buy) or 0) < state.minPrice then
+            matched = false
+        end
+        if matched and state.maxPrice > 0 and (tonumber(row.buy) or 0) > state.maxPrice then
+            matched = false
+        end
+        if matched and state.minQty > 0 and (tonumber(row.qty) or 0) < state.minQty then
+            matched = false
+        end
+        if matched and state.maxAge > 0 and (tonumber(row.ageDays) or 0) > state.maxAge then
+            matched = false
+        end
+        if matched and state.quality > 0 and (tonumber(row.quality) or 0) < state.quality then
+            matched = false
         end
         if matched then
             result[#result + 1] = row
@@ -367,20 +542,86 @@ function Deals:Normalize()
         db.filters = {}
     end
     for _, tabId in ipairs({ "flip", "vendor", "disenchant" }) do
-        db.filters[tabId] = type(db.filters[tabId]) == "string" and db.filters[tabId] or ""
+        local value = db.filters[tabId]
+        if type(value) == "string" and value ~= "" then
+            value = stateFromTokens(parseFilterExpression(value))
+        end
+        db.filters[tabId] = self:NormalizeFilterState(type(value) == "table" and value or nil)
     end
     return db
 end
 
 function Deals:GetFilter(tabId)
     local filters = self:DB().filters
-    return filters and filters[tabId] or ""
+    return self:NormalizeFilterState(filters and filters[tabId] or nil)
 end
 
-function Deals:SetFilter(tabId, expression)
-    local db = self:DB()
-    db.filters[tabId] = tostring(expression or ""):match("^%s*(.-)%s*$") or ""
+function Deals:SetFilter(tabId, value)
+    local state
+    if type(value) == "string" then
+        state = stateFromTokens(parseFilterExpression(value))
+    else
+        state = value
+    end
+    self:DB().filters[tabId] = self:NormalizeFilterState(state)
     return true
+end
+
+function Deals:ClearFilter(tabId)
+    self:DB().filters[tabId] = self:DefaultFilterState()
+    return true
+end
+
+function Deals:DescribeFilter(state)
+    state = self:NormalizeFilterState(state)
+    local parts = {}
+    local categories = {}
+    for _, name in ipairs({
+        "materials",
+        "consumables",
+        "recipes",
+        "gems",
+        "armor",
+        "weapons",
+        "containers",
+        "pets",
+        "other",
+    }) do
+        if state.categories[name] ~= false then
+            categories[#categories + 1] = name
+        end
+    end
+    if #categories < 9 then
+        parts[#parts + 1] = "cats=" .. table.concat(categories, ",")
+    end
+    local sources = {}
+    for _, name in ipairs({ "buy", "auctionator", "history" }) do
+        if state.sources[name] ~= false then
+            sources[#sources + 1] = name
+        end
+    end
+    if #sources < 3 then
+        parts[#parts + 1] = "src=" .. table.concat(sources, ",")
+    end
+    if state.trend ~= "any" then
+        parts[#parts + 1] = "trend=" .. state.trend
+    end
+    for _, pair in ipairs({
+        { "minDiscount", "disc>=" },
+        { "minNet", "net>=" },
+        { "minProfit", "profit>=" },
+        { "minPrice", "price>=" },
+        { "maxPrice", "price<=" },
+        { "minQty", "qty>=" },
+        { "maxAge", "age<=" },
+        { "quality", "quality>=" },
+    }) do
+        local value = state[pair[1]]
+        if value and value > 0 then
+            parts[#parts + 1] = pair[2] .. tostring(value)
+        end
+    end
+    return #parts == 0 and "all candidates" or table.concat(parts, " ")
 end
 
 function Deals:DB()

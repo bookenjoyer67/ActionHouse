@@ -8408,31 +8408,134 @@ function RunDealFinderTests()
         tostring(ns.UI.detail:GetText())
     )
 
+    local filtersPanel = ns.UI.filtersPanel
     shiftDown = true
     InputSim.pressKey("F")
     shiftDown = false
-    check("F opens the per-tab deal filter prompt", ns.UI.prompt:IsShown())
-    ns.UI.prompt.edit:SetText("cat=materials profit>=50s")
-    ns.UI.prompt:Submit()
     flushTimers()
     check(
-        "deal filter prompt filters by category and money suffix",
-        #ns.UI.state.rows == 1
-            and ns.UI.state.rows[1].name == "Copper Ore"
-            and pluginNamespace.Deals:GetFilter("vendor") == "cat=materials profit>=50s",
-        tostring(#ns.UI.state.rows) .. " / " .. tostring(pluginNamespace.Deals:GetFilter("vendor"))
+        "F opens the full Vendor Filters panel and stages changes",
+        filtersPanel:IsShown()
+            and ns.UI.state.mode == "FILTERS"
+            and filtersPanel.title:GetText() == "Vendor Filters"
+            and not ns.UI.prompt:IsShown()
     )
+    local function filterIndex(predicate)
+        for index, item in ipairs(filtersPanel.items or {}) do
+            if predicate(item) then
+                return index
+            end
+        end
+        return nil
+    end
+    local materialsIndex = filterIndex(function(item)
+        return item.kind == "multi" and item.group == "categories" and item.key == "materials"
+    end)
+    filtersPanel.cursor = materialsIndex
+    filtersPanel:Render()
+    InputSim.pressKey("Enter")
+    filtersPanel:Render()
+    check(
+        "filter panel toggle is staged until Apply",
+        pluginNamespace.Deals:GetFilter("vendor").categories.materials == true
+            and filtersPanel:IsShown()
+            and ns.UI.state.mode == "FILTERS"
+    )
+    shiftDown = true
+    InputSim.pressKey("A")
+    shiftDown = false
+    flushTimers()
+    check(
+        "A applies staged category filter and refreshes Vendor tab",
+        not filtersPanel:IsShown()
+            and pluginNamespace.Deals:GetFilter("vendor").categories.materials == false
+            and #ns.UI.state.rows == 0
+    )
+
+    shiftDown = true
+    InputSim.pressKey("F")
+    shiftDown = false
+    flushTimers()
+    materialsIndex = filterIndex(function(item)
+        return item.kind == "multi" and item.group == "categories" and item.key == "materials"
+    end)
+    filtersPanel.cursor = materialsIndex
+    filtersPanel:Render()
+    InputSim.pressKey("Enter")
+    filtersPanel:Render()
+    local profitIndex = filterIndex(function(item)
+        return item.field == "minProfit"
+    end)
+    filtersPanel.cursor = profitIndex
+    filtersPanel:Render()
+    InputSim.pressKey("Enter")
+    flushTimers()
+    check("numeric filter opens the panel editor", filtersPanel:IsEditingText())
+    filtersPanel.editorBox:SetText("50s")
+    InputSim.pressKey("Enter")
+    flushTimers()
+    shiftDown = true
+    InputSim.pressKey("A")
+    shiftDown = false
+    flushTimers()
+    local appliedVendorFilter = pluginNamespace.Deals:GetFilter("vendor")
+    check(
+        "panel money filter applies through the shared editor",
+        appliedVendorFilter.categories.materials == true
+            and appliedVendorFilter.minProfit == 5000
+            and #ns.UI.state.rows == 1
+            and ns.UI.state.rows[1].name == "Copper Ore",
+        tostring(appliedVendorFilter.minProfit) .. " / " .. tostring(#ns.UI.state.rows)
+    )
+
+    shiftDown = true
+    InputSim.pressKey("F")
+    shiftDown = false
+    flushTimers()
+    materialsIndex = filterIndex(function(item)
+        return item.kind == "multi" and item.group == "categories" and item.key == "materials"
+    end)
+    filtersPanel.cursor = materialsIndex
+    filtersPanel:Render()
+    InputSim.pressKey("Enter")
+    InputSim.pressKey("Esc")
+    flushTimers()
+    check(
+        "Esc discards staged panel changes without applying",
+        not filtersPanel:IsShown()
+            and pluginNamespace.Deals:GetFilter("vendor").categories.materials == true
+            and pluginNamespace.Deals:GetFilter("vendor").minProfit == 5000
+            and #ns.UI.state.rows == 1
+    )
+
+    shiftDown = true
+    InputSim.pressKey("F")
+    shiftDown = false
+    flushTimers()
+    shiftDown = true
+    InputSim.pressKey("C")
+    shiftDown = false
+    flushTimers()
+    local clearedVendorFilter = pluginNamespace.Deals:GetFilter("vendor")
+    check(
+        "C clears the panel filter and restores rows",
+        not filtersPanel:IsShown()
+            and clearedVendorFilter.minProfit == 0
+            and clearedVendorFilter.categories.materials == true
+            and #ns.UI.state.rows == 2
+    )
+
     ns.Commands:Run("filter cat=armor")
     check(
-        "filter command uses the active plugin tab filter and persists per tab",
-        #ns.UI.state.rows == 0 and pluginNamespace.Deals:GetFilter("vendor") == "cat=armor"
+        "filter command uses the active plugin tab structured filter",
+        #ns.UI.state.rows == 0 and pluginNamespace.Deals:GetFilter("vendor").categories.armor == true
     )
     ns.Commands:Run("filter cat=materials")
-    check("filter command clears previous expression when replaced", #ns.UI.state.rows == 2)
+    check("filter command replaces previous expression filter", #ns.UI.state.rows == 2)
     ns.Commands:Run("filter")
     check(
         "empty filter command clears the active tab filter",
-        #ns.UI.state.rows == 2 and pluginNamespace.Deals:GetFilter("vendor") == ""
+        #ns.UI.state.rows == 2 and pluginNamespace.Deals:DescribeFilter(pluginNamespace.Deals:GetFilter("vendor")) == "all candidates"
     )
 
     ns.UI.state.cursor = 1

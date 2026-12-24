@@ -2936,8 +2936,19 @@ local function RunDealFinderUnitTests()
     check("deal finder filter supports source alias and money suffix", #sourceFiltered == 1 and sourceFiltered[1].name == "Cheap Potion")
     check("deal finder filter keeps non-matches out", #Deals:FilterRows(filterRows, "cat=recipes") == 0)
     Deals:SetFilter("flip", "cat=materials profit>=1g")
-    check("deal finder persists per-tab filter", Deals:GetFilter("flip") == "cat=materials profit>=1g")
-    Deals:SetFilter("flip", "")
+    local persistedFilter = Deals:GetFilter("flip")
+    check(
+        "deal finder persists per-tab structured filter",
+        persistedFilter.categories.materials == true
+            and persistedFilter.categories.consumables == false
+            and persistedFilter.minProfit == 10000
+    )
+    Deals:ClearFilter("flip")
+    check(
+        "deal finder clears structured filter to defaults",
+        Deals:GetFilter("flip").categories.materials == true
+            and Deals:GetFilter("flip").minProfit == 0
+    )
 
     local materialUniverse = {
         {
