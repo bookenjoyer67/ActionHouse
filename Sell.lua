@@ -472,6 +472,9 @@ function Sell:GetPriceLabel(form)
         end
         return label
     end
+    if form.priceFetching and (form.priceSource == "vendor" or form.priceSource == "off") then
+        return "fetching live price..."
+    end
     if form.priceQueryToken then
         return "searching AH"
     end
@@ -559,6 +562,8 @@ function Sell:ApplyMarketPrice(form, unitPrice, bid, buyout, ownListing, competi
     form.priceSource = "market"
     form.priceOwn = ownListing and true or false
     form.priceCompetitive = competitive and true or false
+    form.priceFetching = nil
+    form.priceWaitingForMarket = nil
     form.priceLookup = "done"
     self:RenderForm()
     return true
@@ -637,6 +642,15 @@ function Sell:SchedulePriceRetry(form)
     end)
 end
 
+function Sell:ResumePriceAfterMarket()
+    local form = self.form
+    if not form or not form.priceWaitingForMarket or form.priceTouched then
+        return false
+    end
+    form.priceWaitingForMarket = nil
+    return self:RequestPrice(form, true)
+end
+
 function Sell:RequestPrice(form, isRetry)
     if scanLocked() then
         return false
@@ -644,11 +658,19 @@ function Sell:RequestPrice(form, isRetry)
     if self.form ~= form or self.posting or form.priceQueryToken then
         return false
     end
-    if ns.Manage and type(ns.Manage.IsMarketQueryPending) == "function" and ns.Manage:IsMarketQueryPending() then
-        self:SchedulePriceRetry(form)
+    if not form.autoPrice or form.priceTouched or type(form.itemKey) ~= "table" then
+        form.priceFetching = nil
+        form.priceWaitingForMarket = nil
         return false
     end
-    if not form.autoPrice or form.priceTouched or type(form.itemKey) ~= "table" then
+    if ns.Manage and type(ns.Manage.StopMarketScan) == "function" then
+        ns.Manage:StopMarketScan()
+    end
+    form.priceFetching = true
+    if ns.Manage and type(ns.Manage.IsMarketQueryPending) == "function" and ns.Manage:IsMarketQueryPending() then
+        form.priceWaitingForMarket = true
+        form.priceLookup = "searching"
+        self:RenderForm()
         return false
     end
 
@@ -664,6 +686,7 @@ function Sell:RequestPrice(form, isRetry)
         end
     end
 
+    form.priceWaitingForMarket = nil
     local sorts
     if form.commodity then
         sorts = { { sortOrder = enumSort("Price", 0), reverseSort = false } }
@@ -818,6 +841,8 @@ function Sell:HandleCommodityPrice(itemID)
     form.priceQueryToken = nil
     form.priceQueryWaitingForSent = nil
     form.priceFallback = nil
+    form.priceFetching = nil
+    form.priceWaitingForMarket = nil
     if form.priceTouched then
         form.priceLookup = "done"
         return
@@ -924,6 +949,8 @@ function Sell:HandleItemPrice(itemKey)
     form.priceQueryToken = nil
     form.priceQueryWaitingForSent = nil
     form.priceFallback = nil
+    form.priceFetching = nil
+    form.priceWaitingForMarket = nil
     if form.priceTouched then
         form.priceLookup = "done"
         return
