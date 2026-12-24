@@ -1595,6 +1595,9 @@ function Manage:BuildOwnedRows()
     end
     self:ApplyOwnedMarket(rows)
     self.ownedRows = rows
+    if ns.Sell and type(ns.Sell.OnOwnedDataUpdated) == "function" then
+        pcall(ns.Sell.OnOwnedDataUpdated, ns.Sell)
+    end
 end
 
 function Manage:EnsureCancelInfo(row)
