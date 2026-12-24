@@ -4166,6 +4166,15 @@ function UI:OnAuctionHouseClosed()
     if ns.Manage then
         ns.Manage:OnClose()
     end
+    if ns.Auctionator and type(ns.Auctionator.Invalidate) == "function" then
+        ns.Auctionator:Invalidate(false)
+    end
+    if self.log then
+        self.log = {}
+    end
+    if self.state and not self.state.demo then
+        self.state:SetRows({}, true)
+    end
     if self.frame:IsShown() and not self.state.demo then
         self:Hide()
     end

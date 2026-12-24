@@ -35,6 +35,16 @@ function Memory:Snapshot()
     local uiState = ns.UI and ns.UI.state
     local uiRows = uiState and type(uiState.rows) == "table" and #uiState.rows or 0
     local scan = ns.Scan and type(ns.Scan.GetDiagnostics) == "function" and ns.Scan:GetDiagnostics() or {}
+    local marketCount = 0
+    if ns.Manage and type(ns.Manage.marketResults) == "table" then
+        for _ in pairs(ns.Manage.marketResults) do
+            marketCount = marketCount + 1
+        end
+    end
+    local sellRows = ns.Sell and type(ns.Sell.rows) == "table" and #ns.Sell.rows or 0
+    local atorCache = ns.Auctionator and type(ns.Auctionator.priceCache) == "table"
+            and ns.Auctionator.cacheCount
+        or 0
     return {
         heapKiB = heapKiB,
         historyItems = historyItems,
@@ -55,6 +65,12 @@ function Memory:Snapshot()
         ignoredBrowseEvents = diagnostics.ignoredBrowseEvents or 0,
         maxBrowseRows = diagnostics.maxBrowseRows or 0,
         snapshotCalls = scan.snapshotCalls or 0,
+        marketCache = marketCount,
+        marketProbe = ns.Manage and ns.Manage.marketProbe and 1 or 0,
+        ownedRows = ns.Manage and type(ns.Manage.ownedRows) == "table" and #ns.Manage.ownedRows or 0,
+        bidRows = ns.Manage and type(ns.Manage.bidRows) == "table" and #ns.Manage.bidRows or 0,
+        sellRows = sellRows,
+        auctionatorCache = tonumber(atorCache) or 0,
     }
 end
 
@@ -128,6 +144,15 @@ function Memory:Format(snapshot)
             delta("snapshotCalls"),
             snapshot.logEntries,
             delta("logEntries")
+        ),
+        string.format(
+            "session data: market=%d probe=%d owned=%d bids=%d sell=%d auctionator=%d",
+            snapshot.marketCache,
+            snapshot.marketProbe,
+            snapshot.ownedRows,
+            snapshot.bidRows,
+            snapshot.sellRows,
+            snapshot.auctionatorCache
         ),
     }
 end
