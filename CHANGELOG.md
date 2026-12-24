@@ -10,6 +10,7 @@
 - Expand the deal universe without an arbitrary item cutoff and add category-agnostic item metadata
 - Add a shared category/source/profit filter panel for Deal Finder tabs mirroring Buy Filters controls, staged Apply/Clear, numeric money editors, and persistent per-tab state; `:filter` expressions map into the same state
 - Add public plugin main-tab registration, read-only Buy/deal-universe snapshots (including vendor price, item metadata, recent history, and source/age), filter hooks, and `ActionHouseAPI.OpenMainTab`
+- Cache Buy/deal-universe snapshots and Deal Finder candidate rows by data, filter, and settings revisions to reduce tab-switching latency
 
 ## 1.1.1
 

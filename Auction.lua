@@ -62,7 +62,10 @@ function Auction:Init()
     self.mode = "browse"
     self.queryText = ""
     self.hasQueried = false
+    self.rowsRevision = self.rowsRevision or 0
+    self.itemMetaRevision = self.itemMetaRevision or 0
     self.rows = {}
+    self:MarkRowsChanged()
     self.browseSnapshot = {}
     self.detail = nil
     self.pending = nil
@@ -331,6 +334,18 @@ function Auction:OnThrottleEvent(kind)
     end
 end
 
+function Auction:RowsRevision()
+    return tonumber(self.rowsRevision) or 0
+end
+
+function Auction:ItemMetaRevision()
+    return tonumber(self.itemMetaRevision) or 0
+end
+
+function Auction:MarkRowsChanged()
+    self.rowsRevision = (tonumber(self.rowsRevision) or 0) + 1
+end
+
 function Auction:PutCache(name, key, value)
     local cache = self[name]
     if type(cache) ~= "table" then
@@ -349,6 +364,9 @@ function Auction:PutCache(name, key, value)
         self.cacheSizes[name] = size
     end
     cache[key] = value
+    if name == "itemMeta" then
+        self.itemMetaRevision = (tonumber(self.itemMetaRevision) or 0) + 1
+    end
 end
 
 function Auction:RemoveCache(name, key)
@@ -361,6 +379,8 @@ function Auction:RemoveCache(name, key)
     self.cacheSizes[name] = math.max(0, (self.cacheSizes[name] or 1) - 1)
     if name == "favoriteCache" then
         self.favoriteRevision = (self.favoriteRevision or 0) + 1
+    elseif name == "itemMeta" then
+        self.itemMetaRevision = (tonumber(self.itemMetaRevision) or 0) + 1
     end
 end
 
@@ -370,6 +390,8 @@ function Auction:ClearCache(name)
     self.cacheSizes[name] = 0
     if name == "favoriteCache" then
         self.favoriteRevision = (self.favoriteRevision or 0) + 1
+    elseif name == "itemMeta" then
+        self.itemMetaRevision = (tonumber(self.itemMetaRevision) or 0) + 1
     end
 end
 
@@ -713,6 +735,7 @@ function Auction:SetFilters(filters)
     self.mode = "browse"
     self.detail = nil
     self.rows = {}
+    self:MarkRowsChanged()
     self.browseSnapshot = {}
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
@@ -818,6 +841,7 @@ function Auction:OnShow()
     self.queryText = ""
     self.hasQueried = false
     self.rows = {}
+    self:MarkRowsChanged()
     self.browseSnapshot = {}
     self.detail = nil
     self.lastError = nil
@@ -844,6 +868,7 @@ function Auction:OnClose()
     self:ResetThrottleTracking()
     self.active = false
     self.rows = {}
+    self:MarkRowsChanged()
     self.browseSnapshot = {}
     self.detail = nil
     self.mode = "browse"
@@ -1013,6 +1038,7 @@ function Auction:Search(text, force)
     self.mode = "browse"
     self.detail = nil
     self.rows = {}
+    self:MarkRowsChanged()
     self.browseSnapshot = {}
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
@@ -1021,6 +1047,7 @@ function Auction:Search(text, force)
 
     if parsed and parsed.exact and parsed.itemID then
         self.rows = previousRows or {}
+        self:MarkRowsChanged()
         local meta = self:GetItemMeta(parsed.itemID)
         self:OpenItem({
             view = "browse",
@@ -1252,6 +1279,7 @@ function Auction:SearchFavorites()
     self.mode = "browse"
     self.detail = nil
     self.rows = {}
+    self:MarkRowsChanged()
     self.browseSnapshot = {}
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
@@ -1293,6 +1321,7 @@ function Auction:OpenItem(row)
         isCommodity = row.kind == "commodity",
     }
     self.rows = {}
+    self:MarkRowsChanged()
     self.maxQuantity = nil
     self.lastError = nil
     self:Changed(true)
@@ -1310,6 +1339,7 @@ function Auction:OpenItem(row)
             self.mode = "browse"
             self.detail = nil
             self.rows = self.browseSnapshot or {}
+            self:MarkRowsChanged()
             self:Changed(true)
             return
         end
@@ -1368,6 +1398,7 @@ function Auction:Back()
     self.mode = "browse"
     self.detail = nil
     self.rows = self.browseSnapshot or {}
+    self:MarkRowsChanged()
     self.maxQuantity = nil
     self:Changed(true)
     self:Notify("Back to search results.")
@@ -1379,6 +1410,7 @@ function Auction:RestoreBrowseFromDetail(message, isError, refreshResults)
     self.mode = "browse"
     self.detail = nil
     self.rows = self.browseSnapshot or {}
+    self:MarkRowsChanged()
     self.maxQuantity = nil
     if isError then
         self.lastError = message
@@ -1557,6 +1589,7 @@ function Auction:SetBrowseResults(results, append)
         rows = newRows
     end
     self.rows = rows
+    self:MarkRowsChanged()
     self.browseRowsByItemID = nil
     self.browseResultCount = #results
     if canAppend then
@@ -1629,6 +1662,9 @@ function Auction:UpdateBrowseRowsMeta(itemID, meta)
             row.__detailAuctionatorRevision = nil
             changed = true
         end
+    end
+    if changed then
+        self:MarkRowsChanged()
     end
     return changed
 end
@@ -1798,6 +1834,7 @@ function Auction:BuildRows()
     end
 
     self.rows = rows
+    self:MarkRowsChanged()
 end
 
 function Auction:GetRows()
@@ -2962,6 +2999,7 @@ function Auction:OnEvent(event, ...)
             return
         end
         self.rows = {}
+        self:MarkRowsChanged()
         self.browseRowsByItemID = nil
         local ok, results = call("GetBrowseResults")
         self:SetBrowseResults((ok and type(results) == "table") and results or {}, false)

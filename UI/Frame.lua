@@ -44,6 +44,10 @@ local DETAIL_FIELDS = {
 }
 
 local dealUniverseBaseCache = nil
+local dealUniverseEnrichedCache = nil
+local dealUniverseSnapshotCache = nil
+local buyRowsSnapshotCache = nil
+local itemMetaSnapshotCache = nil
 
 local MODE_COLORS = {
     NORMAL = COLORS.text,
@@ -1547,42 +1551,124 @@ function UI:ApplyValueLens(rows)
     return result
 end
 
-function UI:GetBuyRowsSnapshot()
-    local source = ns.Auction and type(ns.Auction.GetRows) == "function" and ns.Auction:GetRows() or {}
-    local result = {}
-    local fields = {
-        "name",
-        "itemID",
-        "itemLink",
-        "quality",
-        "icon",
-        "level",
-        "qty",
-        "quantity",
-        "price",
-        "buyout",
-        "bid",
-        "minBid",
-        "time",
-        "timeValue",
-        "kind",
-        "view",
-        "status",
-        "seller",
+local function copySimpleTable(source)
+    if type(source) ~= "table" then
+        return nil
+    end
+    local copy = {}
+    for key, value in pairs(source) do
+        if type(value) ~= "table" and type(value) ~= "function" then
+            copy[key] = value
+        end
+    end
+    return copy
+end
+
+local function currentHistoryRevision()
+    local History = ns.History
+    return History and type(History.Revision) == "function" and History:Revision() or 0
+end
+
+local function currentHistoryBucket()
+    local History = ns.History
+    return History and type(History.Now) == "function" and math.floor((tonumber(History:Now()) or 0) / 60) or 0
+end
+
+local function currentMarketRevision()
+    local Market = ns.Market
+    return Market and type(Market.Revision) == "function" and Market:Revision() or 0
+end
+
+local function currentItemMetaRevision()
+    local Auction = ns.Auction
+    return Auction and type(Auction.ItemMetaRevision) == "function" and Auction:ItemMetaRevision() or 0
+end
+
+local function currentBuyRowsRevision()
+    local Auction = ns.Auction
+    return Auction and type(Auction.RowsRevision) == "function" and Auction:RowsRevision() or 0
+end
+
+function UI:SnapshotRevisions()
+    local Market = ns.Market
+    local provider = Market and type(Market.Provider) == "function" and Market:Provider() or nil
+    return {
+        history = currentHistoryRevision(),
+        market = currentMarketRevision(),
+        marketProvider = provider and tostring(provider) or "none",
+        buyRows = currentBuyRowsRevision(),
+        itemMeta = currentItemMetaRevision(),
+        nowBucket = currentHistoryBucket(),
     }
+end
+
+local function cachedItemMeta(itemID)
+    itemID = tonumber(itemID)
+    if not itemID then
+        return nil
+    end
+    local Auction = ns.Auction
+    if not Auction or type(Auction.GetItemMeta) ~= "function" then
+        return nil
+    end
+    local revision = currentItemMetaRevision()
+    local cache = itemMetaSnapshotCache
+    if not cache or cache.key ~= revision then
+        cache = { key = revision, byID = {} }
+        itemMetaSnapshotCache = cache
+    end
+    local value = cache.byID[itemID]
+    if value ~= nil then
+        return value == false and nil or value
+    end
+    local meta = Auction:GetItemMeta(itemID)
+    cache.byID[itemID] = meta or false
+    cache.key = currentItemMetaRevision()
+    return meta
+end
+
+local BROWSE_SNAPSHOT_FIELDS = {
+    "name",
+    "itemID",
+    "itemLink",
+    "quality",
+    "icon",
+    "level",
+    "qty",
+    "quantity",
+    "price",
+    "buyout",
+    "bid",
+    "minBid",
+    "time",
+    "timeValue",
+    "kind",
+    "view",
+    "status",
+    "seller",
+}
+
+local function buyRowsSnapshotKey(source)
+    return table.concat({
+        tostring(source),
+        tostring(currentBuyRowsRevision()),
+        tostring(currentHistoryRevision()),
+        tostring(currentMarketRevision()),
+        tostring(currentItemMetaRevision()),
+        tostring(currentHistoryBucket()),
+    }, "|")
+end
+
+local function buildBuyRowsTemplate(source)
+    local result = {}
     for _, row in ipairs(source) do
         if type(row) == "table" then
             local copy = {}
-            for _, field in ipairs(fields) do
+            for _, field in ipairs(BROWSE_SNAPSHOT_FIELDS) do
                 copy[field] = row[field]
             end
             if type(row.itemKey) == "table" then
-                copy.itemKey = {}
-                for key, value in pairs(row.itemKey) do
-                    if type(value) ~= "table" and type(value) ~= "function" then
-                        copy.itemKey[key] = value
-                    end
-                end
+                copy.itemKey = copySimpleTable(row.itemKey)
             end
             copy.unitPrice = ns.Value and type(ns.Value.PriceForRow) == "function"
                     and ns.Value:PriceForRow(row)
@@ -1592,9 +1678,7 @@ function UI:GetBuyRowsSnapshot()
             if row.view == "item" and tonumber(row.buyout) and tonumber(row.buyout) > 0 then
                 copy.unitPrice = tonumber(row.buyout)
             end
-            local meta = ns.Auction and type(ns.Auction.GetItemMeta) == "function"
-                    and ns.Auction:GetItemMeta(tonumber(row.itemID))
-                or nil
+            local meta = cachedItemMeta(row.itemID)
             copy.vendorPrice = tonumber(meta and meta.vendorPrice) or 0
             local compare = ns.Value and type(ns.Value.Compare) == "function" and ns.Value:Compare(row) or nil
             if compare then
@@ -1616,17 +1700,38 @@ function UI:GetBuyRowsSnapshot()
     return result
 end
 
-local function copySimpleTable(source)
-    if type(source) ~= "table" then
-        return nil
+local function getBuyRowsTemplate()
+    local source = ns.Auction and type(ns.Auction.GetRows) == "function" and ns.Auction:GetRows() or {}
+    local key = buyRowsSnapshotKey(source)
+    local cached = buyRowsSnapshotCache
+    if cached and cached.source == source and cached.key == key then
+        return cached.rows, cached.key
     end
+    local rows = buildBuyRowsTemplate(source)
+    local finalKey = buyRowsSnapshotKey(source)
+    buyRowsSnapshotCache = { source = source, key = finalKey, rows = rows }
+    return rows, finalKey
+end
+
+local function copyBuyRowsSnapshotRow(source)
     local copy = {}
     for key, value in pairs(source) do
-        if type(value) ~= "table" and type(value) ~= "function" then
+        if key == "itemKey" or key == "value" then
+            copy[key] = copySimpleTable(value)
+        else
             copy[key] = value
         end
     end
     return copy
+end
+
+function UI:GetBuyRowsSnapshot()
+    local template = getBuyRowsTemplate()
+    local result = {}
+    for index, row in ipairs(template) do
+        result[index] = copyBuyRowsSnapshotRow(row)
+    end
+    return result
 end
 
 local function summarySnapshot(summary)
@@ -1765,7 +1870,7 @@ local function buildDealUniverseBase()
     local History = ns.History
     local Market = ns.Market
     if not History then
-        return {}
+        return {}, "no-history"
     end
     local store = History:EnsureDB()
     local provider = Market and type(Market.Provider) == "function" and Market:Provider() or nil
@@ -1778,7 +1883,7 @@ local function buildDealUniverseBase()
         tostring(marketRevision)
     )
     if dealUniverseBaseCache and dealUniverseBaseCache.key == cacheKey then
-        return dealUniverseBaseCache.map
+        return dealUniverseBaseCache.map, dealUniverseBaseCache.key
     end
     local now = History:Now()
     local map = {}
@@ -1849,64 +1954,124 @@ local function buildDealUniverseBase()
         end
     end
     dealUniverseBaseCache = { key = cacheKey, map = map }
-    return map
+    return map, cacheKey
 end
 
-function UI:GetDealUniverseSnapshot()
+local function copyDealUniverseEntry(source)
+    local entry = {}
+    for key, value in pairs(source) do
+        if key == "itemKey" then
+            entry.itemKey = copySimpleTable(value)
+        elseif key ~= "quote" and key ~= "history" then
+            entry[key] = value
+        end
+    end
+    entry.quote = copySimpleTable(source.quote)
+    if source.history then
+        entry.history = {
+            recent = copySimpleTable(source.history.recent),
+            thirty = copySimpleTable(source.history.thirty),
+            thirtyTypical = source.history.thirtyTypical,
+        }
+    end
+    return entry
+end
+
+local function applyItemMetaToDealEntry(entry, meta)
+    if meta then
+        entry.name = meta.name or entry.name
+        entry.itemLink = meta.link or entry.itemLink
+        entry.quality = meta.quality or entry.quality or 1
+        entry.icon = meta.icon or entry.icon
+        entry.level = tonumber(meta.itemLevel) or entry.level or 0
+        entry.itemType = meta.itemType or entry.itemType
+        entry.itemSubType = meta.itemSubType or entry.itemSubType
+        entry.equipLoc = meta.equipLoc or entry.equipLoc
+        entry.classID = meta.classID or entry.classID
+        entry.subclassID = meta.subclassID or entry.subclassID
+        entry.vendorPrice = tonumber(meta.vendorPrice) or 0
+    else
+        entry.vendorPrice = tonumber(entry.vendorPrice) or 0
+    end
+    return entry
+end
+
+local function buildDealUniverseEnrichedBase(base, baseKey)
+    local revision = currentItemMetaRevision()
+    local cacheKey = tostring(baseKey) .. "|" .. tostring(revision)
+    local cached = dealUniverseEnrichedCache
+    if cached and cached.key == cacheKey then
+        return cached
+    end
+    local list = {}
+    local byKey = {}
+    local positionByKey = {}
+    for key, source in pairs(base) do
+        local entry = copyDealUniverseEntry(source)
+        local meta = cachedItemMeta(tonumber(entry.itemID))
+        applyItemMetaToDealEntry(entry, meta)
+        list[#list + 1] = entry
+        byKey[key] = entry
+        positionByKey[key] = #list
+    end
+    cached = {
+        key = tostring(baseKey) .. "|" .. tostring(currentItemMetaRevision()),
+        list = list,
+        byKey = byKey,
+        positionByKey = positionByKey,
+    }
+    dealUniverseEnrichedCache = cached
+    return cached
+end
+
+local function buildDealUniverseSnapshotTemplate()
     local History = ns.History
-    local now = History and History:Now() or 0
-    local base = buildDealUniverseBase()
+    local now = History and type(History.Now) == "function" and History:Now() or 0
+    local base, baseKey = buildDealUniverseBase()
+    local enriched = buildDealUniverseEnrichedBase(base, baseKey)
+    local live, liveKey = getBuyRowsTemplate()
+    local cacheKey = tostring(enriched.key) .. "|" .. tostring(liveKey)
+    local cached = dealUniverseSnapshotCache
+    if cached and cached.key == cacheKey then
+        return cached.list
+    end
     local result = {}
     local byKey = {}
-    local function copyEntry(source)
-        local entry = {}
-        for key, value in pairs(source) do
-            if key == "itemKey" then
-                entry.itemKey = copySimpleTable(value)
-            elseif key ~= "quote" and key ~= "history" then
-                entry[key] = value
-            end
-        end
-        entry.quote = copySimpleTable(source.quote)
-        if source.history then
-            entry.history = {
-                recent = copySimpleTable(source.history.recent),
-                thirty = copySimpleTable(source.history.thirty),
-                thirtyTypical = source.history.thirtyTypical,
-            }
-        end
-        return entry
+    for index, entry in ipairs(enriched.list) do
+        result[index] = entry
     end
-    for key, source in pairs(base) do
-        local entry = copyEntry(source)
-        local meta = ns.Auction and type(ns.Auction.GetItemMeta) == "function"
-                and ns.Auction:GetItemMeta(tonumber(entry.itemID))
-            or nil
-        if meta then
-            entry.name = meta.name or entry.name
-            entry.itemLink = meta.link or entry.itemLink
-            entry.quality = meta.quality or entry.quality or 1
-            entry.icon = meta.icon or entry.icon
-            entry.level = tonumber(meta.itemLevel) or entry.level or 0
-            entry.itemType = meta.itemType or entry.itemType
-            entry.itemSubType = meta.itemSubType or entry.itemSubType
-            entry.equipLoc = meta.equipLoc or entry.equipLoc
-            entry.classID = meta.classID or entry.classID
-            entry.subclassID = meta.subclassID or entry.subclassID
-            entry.vendorPrice = tonumber(meta.vendorPrice) or 0
-        else
-            entry.vendorPrice = tonumber(entry.vendorPrice) or 0
-        end
-        result[#result + 1] = entry
+    for key, entry in pairs(enriched.byKey) do
         byKey[key] = entry
     end
-    local live = self:GetBuyRowsSnapshot()
+    local derived = {}
+    local function ensureDerived(key)
+        local entry = byKey[key]
+        if not entry then
+            return nil
+        end
+        if derived[key] then
+            return entry
+        end
+        local copy = {}
+        for field, value in pairs(entry) do
+            copy[field] = value
+        end
+        derived[key] = true
+        local position = enriched.positionByKey[key]
+        if position then
+            result[position] = copy
+        else
+            result[#result + 1] = copy
+        end
+        byKey[key] = copy
+        return copy
+    end
     for _, row in ipairs(live) do
         if row.itemID then
-            local key = History and History:KeyFor(row.itemID, row.itemKey) or tostring(row.itemID)
-            local rowMeta = ns.Auction and type(ns.Auction.GetItemMeta) == "function"
-                    and ns.Auction:GetItemMeta(tonumber(row.itemID))
-                or nil
+            local key = History and type(History.KeyFor) == "function"
+                    and History:KeyFor(row.itemID, row.itemKey)
+                or tostring(row.itemID)
+            local rowMeta = cachedItemMeta(tonumber(row.itemID))
             local entry = byKey[key]
             if not entry then
                 entry = {
@@ -1930,9 +2095,11 @@ function UI:GetDealUniverseSnapshot()
                     vendorPrice = tonumber(row.vendorPrice) or 0,
                     history = nil,
                 }
+                derived[key] = true
                 result[#result + 1] = entry
                 byKey[key] = entry
             else
+                entry = ensureDerived(key)
                 entry.name = (rowMeta and rowMeta.name) or row.name or entry.name
                 entry.itemKey = copySimpleTable(row.itemKey) or entry.itemKey
                 entry.itemLink = row.itemLink or entry.itemLink
@@ -1958,6 +2125,16 @@ function UI:GetDealUniverseSnapshot()
                 timestamp = now,
             }
         end
+    end
+    dealUniverseSnapshotCache = { key = cacheKey, list = result }
+    return result
+end
+
+function UI:GetDealUniverseSnapshot()
+    local template = buildDealUniverseSnapshotTemplate()
+    local result = {}
+    for index, entry in ipairs(template) do
+        result[index] = copyDealUniverseEntry(entry)
     end
     return result
 end

@@ -276,18 +276,14 @@ local function sortValue(row, field)
 end
 
 function State:SortRows(rows)
+    local total = #rows
+    if total < 2 then
+        return
+    end
     local field = self.sort.field or "price"
     local asc = self.sort.asc ~= false
-    local entries = {}
-    for index, row in ipairs(rows) do
-        entries[index] = {
-            row = row,
-            key = sortValue(row, field),
-            order = index,
-        }
-    end
     local ownedTab = self.tab == "owned"
-    table.sort(entries, function(left, right)
+    local function before(left, right)
         if ownedTab then
             local leftSold = left.row.status == "sold"
             local rightSold = right.row.status == "sold"
@@ -309,7 +305,24 @@ function State:SortRows(rows)
             return a < b
         end
         return a > b
-    end)
+    end
+    local entries = {}
+    local sorted = true
+    for index, row in ipairs(rows) do
+        local entry = {
+            row = row,
+            key = sortValue(row, field),
+            order = index,
+        }
+        entries[index] = entry
+        if sorted and index > 1 and before(entry, entries[index - 1]) then
+            sorted = false
+        end
+    end
+    if sorted then
+        return
+    end
+    table.sort(entries, before)
     for index = 1, #entries do
         rows[index] = entries[index].row
     end

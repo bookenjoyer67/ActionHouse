@@ -8254,9 +8254,25 @@ function RunDealFinderTests()
             containsOwnerItem = false,
         },
     }
+    local rowsRevisionBefore = ns.Auction:RowsRevision()
+    local originalGetItemMeta = ns.Auction.GetItemMeta
+    local recordedMetaCalls = 0
+    ns.Auction.GetItemMeta = function(self, itemID)
+        recordedMetaCalls = recordedMetaCalls + 1
+        return originalGetItemMeta(self, itemID)
+    end
     ns.UI:SetSearch("copper")
     ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction rows revision advances on new Buy results", ns.Auction:RowsRevision() > rowsRevisionBefore)
     local snapshotCopy = ns.UI:GetBuyRowsSnapshot()
+    local metaCallsAfterBuy = recordedMetaCalls
+    local repeatedBuySnapshot = ns.UI:GetBuyRowsSnapshot()
+    check(
+        "plugin Buy snapshot cache reuses metadata for unchanged revisions",
+        recordedMetaCalls == metaCallsAfterBuy
+            and #repeatedBuySnapshot == #snapshotCopy
+            and repeatedBuySnapshot[1].name == "Copper Ore"
+    )
     snapshotCopy[1].name = "Mutated Snapshot"
     snapshotCopy[1].itemKey.itemID = 999
     check(
@@ -8264,6 +8280,7 @@ function RunDealFinderTests()
         ns.Auction:GetRows()[1].name == "Copper Ore" and ns.Auction:GetRows()[1].itemKey.itemID == 2770
     )
     local universeSnapshot = ns.UI:GetDealUniverseSnapshot()
+    local metaCallsAfterUniverse = recordedMetaCalls
     local universeSample
     for _, entry in ipairs(universeSnapshot) do
         if entry.itemID == 2770 then
@@ -8277,6 +8294,10 @@ function RunDealFinderTests()
         universeSample.history.recent.median = 1
     end
     local freshUniverse = ns.UI:GetDealUniverseSnapshot()
+    check(
+        "plugin deal universe snapshot cache reuses metadata for unchanged revisions",
+        recordedMetaCalls == metaCallsAfterUniverse
+    )
     local freshSample
     for _, entry in ipairs(freshUniverse) do
         if entry.itemID == 2770 then
@@ -8291,6 +8312,37 @@ function RunDealFinderTests()
             and freshSample.itemKey.itemID == 2770
             and (not freshSample.history or not freshSample.history.recent or freshSample.history.recent.median == 1000)
     )
+    local currentGetItemInfo = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function(itemID, ...)
+        if itemID == 2771 then
+            local name, link, quality, itemLevel, requiredLevel, itemType, itemSubType, maxStack, equipLoc, icon =
+                currentGetItemInfo(itemID, ...)
+            return "Renamed Test Item", link, quality, itemLevel, requiredLevel, itemType, itemSubType, maxStack,
+                equipLoc, icon, 2500
+        end
+        return currentGetItemInfo(itemID, ...)
+    end
+    local metaRevisionBefore = ns.Auction:ItemMetaRevision()
+    ns.Auction:OnEvent("GET_ITEM_INFO_RECEIVED", 2771)
+    local updatedUniverse = ns.UI:GetDealUniverseSnapshot()
+    local updatedSample
+    for _, entry in ipairs(updatedUniverse) do
+        if entry.itemID == 2771 then
+            updatedSample = entry
+            break
+        end
+    end
+    check(
+        "plugin deal universe refresh picks up item metadata arrival",
+        ns.Auction:ItemMetaRevision() > metaRevisionBefore
+            and updatedSample ~= nil
+            and updatedSample.name == "Renamed Test Item"
+            and updatedSample.vendorPrice == 2500
+    )
+    C_Item.GetItemInfo = currentGetItemInfo
+    ns.Auction:OnEvent("GET_ITEM_INFO_RECEIVED", 2771)
+    flushTimers()
+    ns.Auction.GetItemMeta = originalGetItemMeta
 
     local pluginNamespace = {}
     local dealsChunk = assert(loadfile("ActionHouse_DealFinder/Deals.lua"))
@@ -8793,6 +8845,22 @@ function RunDealFinderTests()
         tostring(ns.UI.messageText)
     )
 
+    local originalGetDealUniverseSnapshot = ns.UI.GetDealUniverseSnapshot
+    local universeSnapshotCalls = 0
+    ns.UI.GetDealUniverseSnapshot = function(self)
+        universeSnapshotCalls = universeSnapshotCalls + 1
+        return originalGetDealUniverseSnapshot(self)
+    end
+    ns.Commands:Run("flip")
+    local cachedCycleStart = universeSnapshotCalls
+    ns.UI:SetTab("vendor")
+    ns.UI:SetTab("disenchant")
+    ns.UI:SetTab("flip")
+    check(
+        "revisiting cached Deal Finder tabs reuses a shared universe snapshot",
+        universeSnapshotCalls == cachedCycleStart
+    )
+
     ns.Commands:Run("plugins disable actionhouse.deal-finder")
     check(
         "disabling Deal Finder removes its main tabs and falls back to Buy",
@@ -8827,6 +8895,21 @@ function RunDealFinderTests()
             and contains(ns.UI:GetTabs(), "vendor")
             and contains(ns.UI:GetTabs(), "disenchant")
     )
+    local beforeReenableRefresh = universeSnapshotCalls
+    ns.Commands:Run("flip")
+    check(
+        "re-enabling Deal Finder rebuilds Deal Finder snapshots",
+        universeSnapshotCalls == beforeReenableRefresh + 1 and ns.UI.state.tab == "flip",
+        string.format(
+            "calls=%d->%d tab=%s rows=%d",
+            beforeReenableRefresh,
+            universeSnapshotCalls,
+            tostring(ns.UI.state.tab),
+            #ns.UI.state.rows
+        )
+    )
+    ns.UI:SetTab("buy")
+    ns.UI.GetDealUniverseSnapshot = originalGetDealUniverseSnapshot
 
     local tempHandle = _G.ActionHouseAPI.RegisterPlugin({
         id = "test.main-tab-validation",

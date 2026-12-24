@@ -3219,6 +3219,135 @@ local function RunDealFinderUnitTests()
         tostring(status)
     )
 
+    do
+        local cacheRevisions = {
+            history = 1,
+            market = 1,
+            marketProvider = "test",
+            buyRows = 1,
+            itemMeta = 1,
+            nowBucket = 1,
+        }
+        local universeCalls = 0
+        local cacheUniverse = {
+            {
+                name = "Copper Ore",
+                itemID = 2770,
+                itemType = "Trade Goods",
+                classID = 7,
+                quote = { price = 500, qty = 10, source = "buy", age = 0 },
+                history = { recent = stableSummary(1000, 1000, 5) },
+            },
+            {
+                name = "Vendor Item",
+                itemID = 2771,
+                vendorPrice = 1500,
+                quote = { price = 1000, qty = 5, source = "buy", age = 0 },
+            },
+            {
+                name = "Glowing Armor",
+                itemID = 99001,
+                quality = 3,
+                level = 35,
+                itemType = "Armor",
+                classID = 4,
+                quote = { price = 300, qty = 5, source = "buy", age = 0 },
+            },
+            {
+                name = "Vision Dust",
+                itemID = 11137,
+                quote = { price = 100, qty = 100, source = "history", age = 3600 },
+            },
+            {
+                name = "Lesser Mystic Essence",
+                itemID = 11134,
+                quote = { price = 200, qty = 100, source = "history", age = 3600 },
+            },
+        }
+        local cacheContext = {
+            getDataRevisions = function()
+                return {
+                    history = cacheRevisions.history,
+                    market = cacheRevisions.market,
+                    marketProvider = cacheRevisions.marketProvider,
+                    buyRows = cacheRevisions.buyRows,
+                    itemMeta = cacheRevisions.itemMeta,
+                    nowBucket = cacheRevisions.nowBucket,
+                }
+            end,
+            getDealUniverse = function()
+                universeCalls = universeCalls + 1
+                return cacheUniverse
+            end,
+            getBuyRows = function()
+                return {}
+            end,
+            formatMoney = function(value)
+                return value .. "c"
+            end,
+        }
+        local firstFlip = tabs.flip.getRows(cacheContext)
+        local firstVendor = tabs.vendor.getRows(cacheContext)
+        local firstDisenchant = tabs.disenchant.getRows(cacheContext)
+        check(
+            "deal finder cached tabs share one deal universe snapshot",
+            universeCalls == 1 and #firstFlip == 1 and #firstVendor == 1 and #firstDisenchant == 1
+        )
+        local cachedAgain = tabs.flip.getRows(cacheContext)
+        cachedAgain[1].name = "Mutated"
+        cachedAgain[1].itemKey = { itemID = 1 }
+        table.remove(cachedAgain, 1)
+        local afterMutation = tabs.flip.getRows(cacheContext)
+        check(
+            "deal finder cache hit isolates returned rows",
+            universeCalls == 1 and #afterMutation == 1 and afterMutation[1].name == "Copper Ore"
+        )
+        local beforeFilter = universeCalls
+        Deals:SetFilter("flip", "cat=armor")
+        check(
+            "deal finder filter invalidation refreshes rows without refetching universe",
+            #tabs.flip.getRows(cacheContext) == 0 and universeCalls == beforeFilter
+        )
+        Deals:ClearFilter("flip")
+        check(
+            "deal finder filter clear refreshes cached candidates",
+            #tabs.flip.getRows(cacheContext) == 1 and universeCalls == beforeFilter
+        )
+        Deals:SetFlipDiscount(60)
+        check(
+            "deal finder setting invalidation refreshes rows without refetching universe",
+            #tabs.flip.getRows(cacheContext) == 0 and universeCalls == beforeFilter
+        )
+        Deals:SetFlipDiscount(30)
+        local beforeBuyRevision = universeCalls
+        cacheRevisions.buyRows = 2
+        cacheUniverse[1].quote.price = 450
+        local refreshedFlip = tabs.flip.getRows(cacheContext)
+        check(
+            "deal finder Buy revision invalidates deal universe and candidate caches",
+            universeCalls == beforeBuyRevision + 1
+                and #refreshedFlip == 1
+                and refreshedFlip[1].buy == 450
+        )
+        for _, field in ipairs({ "history", "market", "marketProvider", "itemMeta", "nowBucket" }) do
+            local before = universeCalls
+            cacheRevisions[field] = "next"
+            local rows = tabs.flip.getRows(cacheContext)
+            check(
+                "deal finder revision invalidates deal universe: " .. field,
+                universeCalls == before + 1 and #rows == 1
+            )
+        end
+        local beforeDisable = universeCalls
+        registered.onEnabledChanged(false)
+        registered.onEnabledChanged(true)
+        local afterReenable = tabs.flip.getRows(cacheContext)
+        check(
+            "deal finder disable/re-enable clears cached universe",
+            universeCalls == beforeDisable + 1 and #afterReenable == 1
+        )
+    end
+
     _G.ActionHouseDealFinderDB = savedDB
     _G.ActionHouseAPI = savedAPI
 end
