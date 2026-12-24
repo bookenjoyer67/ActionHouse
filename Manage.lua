@@ -872,15 +872,28 @@ local function ownedMarketPrice(row)
     return nil
 end
 
-local function ownedMarketKey(row)
-    local key = type(row.itemKey) == "table" and row.itemKey or {}
+local function ownedMarketKeyParts(kind, itemID, itemKey)
+    local key = type(itemKey) == "table" and itemKey or {}
     return table.concat({
-        tostring(row.kind or ""),
-        tostring(row.itemID or key.itemID or 0),
+        tostring(kind or ""),
+        tostring(itemID or key.itemID or 0),
         tostring(key.itemLevel or 0),
         tostring(key.itemSuffix or 0),
         tostring(key.battlePetSpeciesID or 0),
     }, "|")
+end
+
+local function ownedMarketKey(row)
+    if type(row) ~= "table" then
+        return ""
+    end
+    local cached = row.marketKey
+    if cached then
+        return cached
+    end
+    cached = ownedMarketKeyParts(row.kind, row.itemID, row.itemKey)
+    row.marketKey = cached
+    return cached
 end
 
 local function marketAgeText(checkedAt)
@@ -912,6 +925,28 @@ function Manage:SetOwnedMarketRow(row, code, price, other, checkedAt)
     row.marketPrice = price
     row.marketAge = checkedAt and math.max(0, nowSeconds() - checkedAt) or nil
     row.marketDetail = price and marketDetailText(code, price, other, marketAgeText(checkedAt)) or nil
+end
+
+function Manage:GetOwnedMarketRows(key)
+    local rows = self.ownedRows or {}
+    local cached = self.marketRowIndex
+    if cached and cached.rows == rows then
+        return cached.buckets[key]
+    end
+    local buckets = {}
+    for _, row in ipairs(rows) do
+        if not isTerminalOwnedStatus(row.status) and ownedMarketPrice(row) then
+            local marketKey = ownedMarketKey(row)
+            local bucket = buckets[marketKey]
+            if not bucket then
+                bucket = {}
+                buckets[marketKey] = bucket
+            end
+            bucket[#bucket + 1] = row
+        end
+    end
+    self.marketRowIndex = { rows = rows, buckets = buckets }
+    return buckets[key]
 end
 
 function Manage:ApplyOwnedMarket(rows)
@@ -1062,9 +1097,14 @@ function Manage:ClearMarketProbe()
 end
 
 function Manage:FinishMarketProbe()
+    local probe = self.marketProbe
     self.marketProbe = nil
     self:AdvanceMarketScan()
-    self:ApplyOwnedMarket(self.ownedRows or {})
+    if probe then
+        self:ApplyOwnedMarket(self:GetOwnedMarketRows(probe.key))
+    else
+        self:ApplyOwnedMarket(self.ownedRows or {})
+    end
     local UI = ns.UI
     if UI and type(UI.Refresh) == "function" then
         pcall(UI.Refresh, UI)
@@ -1092,8 +1132,7 @@ function Manage:OnMarketResults(event, ...)
             return
         end
         if type(kindArg) == "table" then
-            local argRow = { itemKey = kindArg, itemID = kindArg.itemID, kind = "item", itemLink = "" }
-            if ownedMarketKey(argRow) ~= probe.key then
+            if ownedMarketKeyParts("item", kindArg.itemID, kindArg) ~= probe.key then
                 return
             end
         end
@@ -1143,11 +1182,8 @@ function Manage:OnMarketResults(event, ...)
     end
 
     local ownByPrice = {}
-    for _, ownedRow in ipairs(self.ownedRows or {}) do
-        if
-            not isTerminalOwnedStatus(ownedRow.status)
-            and ownedMarketKey(ownedRow) == probe.key
-        then
+    for _, ownedRow in ipairs(self:GetOwnedMarketRows(probe.key) or {}) do
+        if not isTerminalOwnedStatus(ownedRow.status) then
             local ownPrice = ownedMarketPrice(ownedRow)
             if ownPrice then
                 ownByPrice[ownPrice] = ownByPrice[ownPrice] or { quantity = 0, count = 0 }
@@ -1315,7 +1351,7 @@ function Manage:ScheduleMarketCheck(delay)
         end
         self:SetMarketScanPaused(false, nil)
         scan.item = targets[1].name
-        self:ApplyOwnedMarket(self.ownedRows or {})
+        self:ApplyOwnedMarket(self:GetOwnedMarketRows(ownedMarketKey(targets[1])))
         if ns.UI and type(ns.UI.Refresh) == "function" then
             pcall(ns.UI.Refresh, ns.UI)
         end
