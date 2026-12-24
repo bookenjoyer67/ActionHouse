@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.1
+
+- Expand plugin API with scoped handles and capabilities
+- Exclude input contract doc from addon packages
+- Enforce shared input contract and input regression coverage
+- Split Auctionator into a standalone plugin addon
+- Bump version to 1.0.7
+- Split Cheap Upgrades into a standalone plugin addon
+- Edit selected numeric rows and scroll help with wheel
+- Show apply hint in filter header
+- Adjust numeric values with minus and equals keys
+- Open numeric editors from right-click
+- Use dedicated filter value hitboxes and hide inline values
+- Defer numeric editor focus to prevent duplicate digits
+- Open numeric editor from hovered value shortcuts
+- Shift filter numeric editor right
+- Polish settings value hover and right-click toggles
+- Handle real WoW right-click button names
+- Standardize WASD movement and settings wheel hit zones
+- Redesign settings navigation and fix upgrade tooltips
+- Improve scan triggers, filters input, and upgrades page
+- Add plugin enable and disable controls
+- Separate settings and plugins with plugin settings
+- Add settings and plugin panel
+
+
 ## 1.0.7
 
 - Expand the plugin API with scoped handles, API v2 compatibility, plugin commands, events, status lines, provider registration, metadata, and read-only context helpers
