@@ -1478,9 +1478,6 @@ function Auction:SetBrowseResults(results, append)
     if ns.Scan and type(ns.Scan.IsRunning) == "function" and ns.Scan:IsRunning() then
         self.diagnostics.browseBuildsDuringScan = (self.diagnostics.browseBuildsDuringScan or 0) + 1
     end
-    if ns.Memory and type(ns.Memory.MaybeIdleGC) == "function" then
-        pcall(ns.Memory.MaybeIdleGC, ns.Memory)
-    end
 end
 
 function Auction:GetBrowseRowsForItem(itemID)
