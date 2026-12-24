@@ -1022,6 +1022,53 @@ check(
         .. tostring(ns.UI.help.lines[1]:GetHeight())
 )
 check("rows rendered", #ns.UI.list.rowFrames > 0, #ns.UI.list.rowFrames)
+
+do
+    local renderProbe = {
+        row = ns.UI.list.rowFrames[1],
+        nameSetCalls = 0,
+        colorCalls = 0,
+        bgCalls = 0,
+    }
+    renderProbe.name = renderProbe.row.texts[2]
+    renderProbe.bg = renderProbe.row.bg
+    renderProbe.data = ns.UI.state.rows[ns.UI.state.top]
+    renderProbe.savedName = renderProbe.data.name
+    renderProbe.originalSetText = renderProbe.name.SetText
+    renderProbe.originalSetColor = renderProbe.name.SetTextColor
+    renderProbe.originalBgColor = renderProbe.bg.SetColorTexture
+    renderProbe.name.SetText = function(self, value)
+        renderProbe.nameSetCalls = renderProbe.nameSetCalls + 1
+        return renderProbe.originalSetText(self, value)
+    end
+    renderProbe.name.SetTextColor = function(self, r, g, b)
+        renderProbe.colorCalls = renderProbe.colorCalls + 1
+        return renderProbe.originalSetColor(self, r, g, b)
+    end
+    renderProbe.bg.SetColorTexture = function(self, r, g, b, a)
+        renderProbe.bgCalls = renderProbe.bgCalls + 1
+        return renderProbe.originalBgColor(self, r, g, b, a)
+    end
+    ns.UI.list:Refresh()
+    check(
+        "unchanged row refresh skips text and color calls",
+        renderProbe.nameSetCalls == 0 and renderProbe.colorCalls == 0 and renderProbe.bgCalls == 0,
+        renderProbe.nameSetCalls .. "/" .. renderProbe.colorCalls .. "/" .. renderProbe.bgCalls
+    )
+    renderProbe.data.name = "Optimization probe"
+    ns.UI.list:Refresh()
+    check(
+        "changed row data still redraws cached text",
+        renderProbe.nameSetCalls == 1 and renderProbe.name:GetText():find("Optimization probe", 1, true) ~= nil,
+        renderProbe.nameSetCalls .. "/" .. tostring(renderProbe.name:GetText())
+    )
+    renderProbe.data.name = renderProbe.savedName
+    renderProbe.name.SetText = nil
+    renderProbe.name.SetTextColor = nil
+    renderProbe.bg.SetColorTexture = nil
+    ns.UI.list:Refresh()
+end
+
 check(
     "demo detail shows history summary",
     type(ns.UI.detail:GetText()) == "string" and ns.UI.detail:GetText():find("hist ", 1, true) ~= nil,

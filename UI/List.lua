@@ -701,6 +701,7 @@ function List:CreateRow(index)
     if ns.UI and ns.UI.BindKeyFocus then
         ns.UI:BindKeyFocus(row)
     end
+    row.render = { text = {}, color = {} }
     self.rowFrames[index] = row
     return row
 end
@@ -763,7 +764,19 @@ function List:Refresh()
             if selected then
                 red, green, blue = blendColor(red, green, blue, COLORS.cursorFill)
             end
-            row.bg:SetColorTexture(red, green, blue, base[4] or 1)
+            local alpha = base[4] or 1
+            local render = row.render
+            if
+                not render.bgSet
+                or render.bgR ~= red
+                or render.bgG ~= green
+                or render.bgB ~= blue
+                or render.bgA ~= alpha
+            then
+                row.bg:SetColorTexture(red, green, blue, alpha)
+                render.bgSet = true
+                render.bgR, render.bgG, render.bgB, render.bgA = red, green, blue, alpha
+            end
 
             if inVisual then
                 row.visualBar:SetColorTexture(
@@ -772,9 +785,13 @@ function List:Refresh()
                     COLORS.visualBar[3],
                     COLORS.visualBar[4]
                 )
-                row.visualBar:Show()
-            else
+                if not render.visualShown then
+                    row.visualBar:Show()
+                    render.visualShown = true
+                end
+            elseif render.visualShown then
                 row.visualBar:Hide()
+                render.visualShown = false
             end
             if selected then
                 row.cursorBar:SetColorTexture(
@@ -783,33 +800,40 @@ function List:Refresh()
                     COLORS.cursorBar[3],
                     COLORS.cursorBar[4]
                 )
-                row.cursorBar:Show()
                 row.cursorTop:SetColorTexture(
                     COLORS.cursorOutline[1],
                     COLORS.cursorOutline[2],
                     COLORS.cursorOutline[3],
                     COLORS.cursorOutline[4]
                 )
-                row.cursorTop:Show()
                 row.cursorBottom:SetColorTexture(
                     COLORS.cursorOutline[1],
                     COLORS.cursorOutline[2],
                     COLORS.cursorOutline[3],
                     COLORS.cursorOutline[4]
                 )
-                row.cursorBottom:Show()
-            else
+                if not render.cursorShown then
+                    row.cursorBar:Show()
+                    row.cursorTop:Show()
+                    row.cursorBottom:Show()
+                    render.cursorShown = true
+                end
+            elseif render.cursorShown then
                 row.cursorBar:Hide()
                 row.cursorTop:Hide()
                 row.cursorBottom:Hide()
+                render.cursorShown = false
             end
 
             local icon = ns.ItemIcon and ns.ItemIcon(data.itemID, data.itemLink, data.icon)
-            if icon then
-                row.icon:SetTexture(icon)
-                row.icon:Show()
-            else
-                row.icon:Hide()
+            if render.icon ~= icon then
+                render.icon = icon
+                if icon then
+                    row.icon:SetTexture(icon)
+                    row.icon:Show()
+                else
+                    row.icon:Hide()
+                end
             end
 
             local nameText
@@ -817,9 +841,23 @@ function List:Refresh()
                 local text = row.texts[columnIndex]
                 if text then
                     text:Show()
-                    text:SetText(cellText(column.key, data, dataIndex, self.state.cursor))
+                    local value = cellText(column.key, data, dataIndex, self.state.cursor)
+                    if render.text[columnIndex] ~= value then
+                        text:SetText(value)
+                        render.text[columnIndex] = value
+                    end
                     local r, g, b = cellColor(column.key, data, selected or inVisual)
-                    text:SetTextColor(r, g, b)
+                    local colorIndex = columnIndex * 3
+                    if
+                        render.color[colorIndex] ~= r
+                        or render.color[colorIndex + 1] ~= g
+                        or render.color[colorIndex + 2] ~= b
+                    then
+                        text:SetTextColor(r, g, b)
+                        render.color[colorIndex] = r
+                        render.color[colorIndex + 1] = g
+                        render.color[colorIndex + 2] = b
+                    end
                     if column.key == "name" then
                         nameText = text
                     end
