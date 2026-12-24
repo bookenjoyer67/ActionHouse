@@ -343,7 +343,8 @@ function Board:Render(keepItems)
     if self.kind == "targets" then
         title = "Target board · " .. tostring(ns.Targets:RealmName())
         header = "Item · ceiling · status · last check"
-        footer = "j/k/w/s move · Enter/Space buy · A Auctionator · r check · R check all · e edit · d remove · Esc close"
+        footer =
+            "j/k/w/s move · Enter/Space buy · A Auctionator · r check · R check all · e edit · d remove · Esc close"
     elseif self.kind == "kits" then
         title = "Kits"
         header = "Kit · components · maximum cost · budget · bag subtraction"

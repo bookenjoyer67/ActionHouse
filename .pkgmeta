@@ -11,6 +11,7 @@ ignore:
   - install.sh
   - release.sh
   - AGENTS.md
+  - INPUT.md
   - dist
   - tests
   - .release-notes.md
