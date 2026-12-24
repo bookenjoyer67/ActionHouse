@@ -20,6 +20,7 @@
 
 ## 1.0.0
 
+- Stop the value lens from auto-importing Auctionator history during browse searches, release the old browse rows before processing a new result, and run one delayed GC after a search burst goes idle.
 - Apply sell prices immediately when the live bucket contains an own listing, refresh owned data in the background, and adjust once to the competitive 1c-undercut price without a second search or retry delay.
 - Make rapid Buy searches single-flight and latest-wins: queue only the newest search, skip decoding superseded results, keep the current list visible, and report coalesced/discarded counts in `:mem`.
 - Show an immediate Auctionator estimate labelled `estimate - fetching live...` on first sell-form open, prevent Auctionator/Owned scans starting while a sell prefetch or form is active, and report last sell-price fetch latency in `:mem`.
