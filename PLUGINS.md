@@ -31,6 +31,10 @@ if type(api) == "table" and api.APIVersion == 1 and type(api.RegisterPlugin) == 
         available = function()
             return true
         end,
+        -- Optional. Called after the user enables or disables the plugin.
+        onEnabledChanged = function(enabled)
+            MyPlugin:SetActionHouseIntegrationEnabled(enabled)
+        end,
         settings = {
             title = "My Plugin", -- Optional; defaults to the plugin name.
             items = {
@@ -56,6 +60,22 @@ end
 ```
 
 The id must be unique and may contain letters, digits, dots, dashes, and underscores. Registration rejects invalid descriptors, duplicate ids, incompatible API versions, and invalid settings schemas. The returned handle has `handle:Unregister()` to remove the plugin's settings and page tabs. Registration, availability, settings, and page failures are isolated from ActionHouse and other plugins.
+
+## Enabling and disabling
+
+Plugins are enabled by default. Users can enable or disable a registered plugin from **Settings → Plugins**, or with `:plugins enable|disable <id|name>`. The choice persists account-wide in ActionHouse settings.
+
+While disabled, apart from the single `onEnabledChanged(false)` notification, a plugin receives no ActionHouse callbacks: its page and settings tabs are removed, active pages are hidden, and page, key, render, layout, theme, and settings getter/setter callbacks are skipped. The management row remains so the plugin can be enabled again without reloading.
+
+Disabling is an ActionHouse integration control, not an addon unload. A plugin's own event handlers and saved variables continue to exist. Plugins should check `ActionHouseAPI.IsPluginEnabled(id)` or use the optional `onEnabledChanged(enabled)` callback to suspend their own optional work while disabled. Callback errors are contained and reported without undoing the persisted state.
+
+The public API provides:
+
+- `ActionHouseAPI.APIVersion`
+- `ActionHouseAPI.RegisterPlugin(descriptor)`
+- `ActionHouseAPI.UnregisterPlugin(id)`
+- `ActionHouseAPI.GetPlugins()` — includes each plugin's `enabled`, `hasPage`, and `hasSettings` state.
+- `ActionHouseAPI.IsPluginEnabled(id)`
 
 ## Plugin settings
 

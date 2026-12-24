@@ -3,6 +3,54 @@ local Commands = {}
 
 ns.Commands = Commands
 
+local function findPlugin(query)
+    query = tostring(query or ""):lower()
+    for _, entry in ipairs(ns.Plugins:List()) do
+        if entry.id:lower() == query or entry.name:lower() == query then
+            return entry
+        end
+    end
+    return nil
+end
+
+local function setPluginEnabled(rest, enabled)
+    local id = ns.Compat.Trim(rest)
+    if id == "" then
+        ns.UI:SetMessage("Usage: :plugins " .. (enabled and "enable" or "disable") .. " <id|name>", true)
+        return
+    end
+    local entry = findPlugin(id)
+    if not entry then
+        ns.UI:SetMessage("Unknown plugin: " .. id, true)
+        return
+    end
+    local ok, message, callbackError = ns.Plugins:SetEnabled(entry.id, enabled)
+    ns.UI:SetMessage(message or "", not ok or callbackError == true)
+end
+
+local function listPlugins()
+    local entries = ns.Plugins:List()
+    if #entries == 0 then
+        ns:Print("plugins: none registered.")
+        ns.UI:SetMessage("No plugins registered.")
+        return
+    end
+    for _, entry in ipairs(entries) do
+        local enabled = ns.Plugins:IsEnabled(entry)
+        local available = not enabled or ns.Plugins:IsAvailable(entry)
+        ns:Print(
+            string.format(
+                "plugins: %s (%s) - %s, %s",
+                entry.name,
+                entry.id,
+                enabled and "enabled" or "disabled",
+                available and "available" or "unavailable"
+            )
+        )
+    end
+    ns.UI:SetMessage("Plugins status printed to chat.")
+end
+
 local COMMANDS = {
     {
         name = "help",
@@ -369,7 +417,15 @@ local COMMANDS = {
         desc = "Open the Cheap Upgrades plugin, when CheapUpgrades is installed.",
         run = function()
             local entry = ns.Plugins:Get("actionhouse.cheap-upgrades")
-            if not entry or not ns.Plugins:HasPage(entry) or not ns.Plugins:IsAvailable(entry) then
+            if not entry then
+                ns.UI:SetMessage("CheapUpgrades is not installed.", true)
+                return
+            end
+            if not ns.Plugins:IsEnabled(entry) then
+                ns.UI:SetMessage("Cheap Upgrades plugin is disabled. Enable it in Settings > Plugins.", true)
+                return
+            end
+            if not ns.Plugins:HasPage(entry) or not ns.Plugins:IsAvailable(entry) then
                 ns.UI:SetMessage("CheapUpgrades is not installed.", true)
                 return
             end
@@ -387,20 +443,36 @@ local COMMANDS = {
     },
     {
         name = "plugins",
-        usage = "plugins [id|name]",
-        desc = "Open the Plugins panel, optionally selecting a plugin page.",
+        usage = "plugins [id|name] | plugins enable|disable <id|name> | plugins list",
+        desc = "Open a plugin page, enable or disable a plugin, or list plugin status.",
         complete = function()
-            local result = {}
+            local result = { "list", "enable ", "disable " }
             for _, entry in ipairs(ns.Plugins:List()) do
                 result[#result + 1] = entry.id
             end
             return result
         end,
         run = function(rest)
-            local query = ns.Compat.Trim(rest):lower()
-            if query == "" then
+            rest = ns.Compat.Trim(rest)
+            local sub, tail = rest:match("^(%S+)%s*(.*)$")
+            sub = (sub or ""):lower()
+            if sub == "enable" then
+                setPluginEnabled(tail, true)
+                return
+            elseif sub == "disable" then
+                setPluginEnabled(tail, false)
+                return
+            elseif sub == "list" then
+                listPlugins()
+                return
+            end
+            if rest == "" then
                 for _, entry in ipairs(ns.Plugins:List()) do
-                    if ns.Plugins:HasPage(entry) and ns.Plugins:IsAvailable(entry) then
+                    if
+                        ns.Plugins:HasPage(entry)
+                        and ns.Plugins:IsEnabled(entry)
+                        and ns.Plugins:IsAvailable(entry)
+                    then
                         ns.UI:OpenPlugins(entry.id)
                         return
                     end
@@ -408,17 +480,24 @@ local COMMANDS = {
                 ns.UI:OpenPlugins()
                 return
             end
-            for _, entry in ipairs(ns.Plugins:List()) do
-                if
-                    ns.Plugins:HasPage(entry)
-                    and ns.Plugins:IsAvailable(entry)
-                    and (entry.id:lower() == query or entry.name:lower() == query)
-                then
-                    ns.UI:OpenPlugins(entry.id)
-                    return
-                end
+            local entry = findPlugin(rest)
+            if not entry then
+                ns.UI:SetMessage("Unknown plugin: " .. rest, true)
+                return
             end
-            ns.UI:SetMessage("Unknown plugin: " .. rest, true)
+            if not ns.Plugins:HasPage(entry) then
+                ns.UI:SetMessage(entry.name .. " has no plugin page. Its settings are in Settings.", true)
+                return
+            end
+            if not ns.Plugins:IsEnabled(entry) then
+                ns.UI:SetMessage(entry.name .. " is disabled. Enable it in Settings > Plugins.", true)
+                return
+            end
+            if not ns.Plugins:IsAvailable(entry) then
+                ns.UI:SetMessage(entry.name .. " is unavailable.", true)
+                return
+            end
+            ns.UI:OpenPlugins(entry.id)
         end,
     },
     {
