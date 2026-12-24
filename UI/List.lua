@@ -422,11 +422,11 @@ function List:LayoutRow(row)
 end
 
 function List:LayoutForTextScale()
-    self.layoutWidth = 0
-    self.layoutScale = nil
     for _, row in ipairs(self.rowFrames) do
         self:LayoutRow(row)
     end
+    self.layoutWidth = self.frame:GetWidth()
+    self.layoutScale = ns.Fonts:GetScale()
 end
 
 local function canUseRowMouse(self)
@@ -928,9 +928,20 @@ function List:Refresh()
 end
 
 function List:ApplyTheme()
-    if ns.UI and ns.UI.listHeader and ns.UI.listHeader.texts then
-        for _, text in ipairs(ns.UI.listHeader.texts) do
-            text:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
+    local headers = {}
+    if ns.UI and ns.UI.listHeaders then
+        for _, header in pairs(ns.UI.listHeaders) do
+            headers[#headers + 1] = header
+        end
+    end
+    if ns.UI and ns.UI.listHeader then
+        headers[#headers + 1] = ns.UI.listHeader
+    end
+    for _, header in ipairs(headers) do
+        if header.texts then
+            for _, text in ipairs(header.texts) do
+                text:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
+            end
         end
     end
     self:Refresh()
