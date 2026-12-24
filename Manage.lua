@@ -1707,6 +1707,9 @@ function Manage:FinishCancelJob(silent)
         if self.active and not silent then
             self:RequestOwnedResync(1)
         end
+        if (job.completed or 0) > 0 and ns.Scan and ns.Scan.NotifyAuctionAction then
+            ns.Scan:NotifyAuctionAction()
+        end
     end
     self:Touch()
 end
@@ -2326,6 +2329,9 @@ function Manage:OnEvent(event, ...)
         if self.bidPending then
             self.bidPending = nil
             self:Notify("Bid action completed.")
+            if ns.Scan and ns.Scan.NotifyAuctionAction then
+                ns.Scan:NotifyAuctionAction()
+            end
         elseif wasPending then
             self:Notify(string.format("%d active bids.", #self.bidRows))
         end

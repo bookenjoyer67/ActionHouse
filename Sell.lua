@@ -2133,6 +2133,9 @@ function Sell:CompletePostJob(job, cancelled)
     else
         self:Notify("Auction posted.")
     end
+    if (not cancelled or completed > 0) and ns.Scan and ns.Scan.NotifyAuctionAction then
+        ns.Scan:NotifyAuctionAction()
+    end
     C_Timer.After(0.2, function()
         if self.active then
             self:RefreshBags()

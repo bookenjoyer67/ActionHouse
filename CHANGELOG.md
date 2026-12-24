@@ -5,6 +5,9 @@
 - Add separate Settings and Plugins panels with keyboard and mouse controls, kept outside the main tab cycle
 - Let plugins contribute their own settings tabs and move Cheap Upgrades into a bundled plugin page
 - Add persistent plugin enable/disable management in Settings and :plugins enable/disable
+- Add action-triggered and periodic Auctionator scan options with deferred scheduling
+- Add mouse level/toggle controls and isolated numeric editing to Buy Filters
+- Allow h/l to switch tabs inside Settings and Plugins panels
 
 
 ## 1.0.6

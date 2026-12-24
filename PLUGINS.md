@@ -111,7 +111,7 @@ Getter errors are contained and shown as an error row. Setter errors and `false,
 | `page:ApplyTheme()` | ActionHouse theme changed. Re-read colors using `context.colors()`. |
 | `page:Key(token, isRepeat)` | The page is active and a key was pressed. Handle navigation and actions here. |
 
-ActionHouse owns the page frame and reserves `Esc`, `[`, `]`, `Tab`, `Shift-Tab`, and `:`. Those keys are not sent to the page. Other keys are sent only while the plugin page is active. Return values from `Key` are ignored.
+ActionHouse owns the page frame and reserves `Esc`, `h`, `l`, `[`, `]`, `Tab`, `Shift-Tab`, and `:`. Those keys are not sent to the page. Other keys are sent only while the plugin page is active. Return values from `Key` are ignored.
 
 The context is deliberately small:
 
@@ -128,6 +128,6 @@ Plugin pages must not register global key bindings or call auction functions dir
 
 ## Keys and mouse
 
-A page receives key tokens such as `j`, `k`, `Enter`, `Space`, `Left`, `Right`, `Up`, and `Down`. `Esc` is reserved for closing the panel. Route mouse clicks and wheel events on your own controls; ActionHouse does not interpret them for plugin content.
+A page receives key tokens such as `j`, `k`, `Enter`, `Space`, `Left`, `Right`, `Up`, and `Down`. `Esc` closes the panel, and `h`/`l` switch panel tabs, so pages should use arrow keys for internal left/right movement. Route mouse clicks and wheel events on your own controls; ActionHouse does not interpret them for plugin content.
 
 The bundled `Plugins/CheapUpgrades.lua` is the reference implementation for a scrollable page, sorting, selection, mouse controls, and the `searchBuy` and `toggleFavorite` requests.
