@@ -112,12 +112,26 @@ function SettingsPage:New(tools, parent, provider)
         row.valueHit:EnableMouse(true)
         row.valueHit:EnableMouseWheel(true)
         row.valueHit:SetFrameLevel(row:GetFrameLevel() + 5)
-        row.valueHit.border = row.valueHit:CreateTexture(nil, "BORDER")
-        row.valueHit.border:SetPoint("TOPLEFT")
-        row.valueHit.border:SetPoint("TOPRIGHT")
-        row.valueHit.border:SetPoint("BOTTOMLEFT")
-        row.valueHit.border:SetPoint("BOTTOMRIGHT")
-        row.valueHit.border:SetColorTexture(1, 1, 1, 0)
+        row.valueHit.edges = {}
+        local function edge(name, anchorA, anchorB, width, height)
+            local texture = row.valueHit:CreateTexture(nil, "BORDER")
+            texture:SetPoint(anchorA)
+            texture:SetPoint(anchorB)
+            if width then
+                texture:SetWidth(width)
+            end
+            if height then
+                texture:SetHeight(height)
+            end
+            texture:SetColorTexture(1, 1, 1, 0)
+            texture:Hide()
+            row.valueHit.edges[name] = texture
+        end
+        local edgeSize = math.max(1, math.floor(S(1) + 0.5))
+        edge("top", "TOPLEFT", "TOPRIGHT", nil, edgeSize)
+        edge("bottom", "BOTTOMLEFT", "BOTTOMRIGHT", nil, edgeSize)
+        edge("left", "TOPLEFT", "BOTTOMLEFT", edgeSize, nil)
+        edge("right", "TOPRIGHT", "BOTTOMRIGHT", edgeSize, nil)
         row.valueHit:SetScript("OnMouseWheel", function(_, delta)
             if not row.definition then
                 return
@@ -141,11 +155,8 @@ function SettingsPage:New(tools, parent, provider)
             end
             local definition = row.definition
             self.cursor = row.itemIndex
-            if
-                (button == "RightButton" or button == 2)
-                and (definition.kind == "switch" or definition.kind == "choice")
-            then
-                self:Change(definition.id, nil, 1)
+            if button == "RightButton" or button == 2 then
+                self:ToggleRowRight(row)
             elseif button == 1 and definition.kind == "action" then
                 self:Render()
                 self:Activate()
@@ -181,7 +192,9 @@ function SettingsPage:New(tools, parent, provider)
                 return
             end
             self.cursor = row.itemIndex
-            if button == 1 and definition.kind == "action" then
+            if button == "RightButton" or button == 2 then
+                self:ToggleRowRight(row)
+            elseif button == 1 and definition.kind == "action" then
                 self:Render()
                 self:Activate()
             else
@@ -417,6 +430,28 @@ function SettingsPage:Change(id, rawValue, direction)
     end
 end
 
+function SettingsPage:ToggleRowRight(row)
+    if not row or not row.definition or not row.itemIndex then
+        return
+    end
+    local now = ns.Compat.Now()
+    if self._rightClickRow == row and self._rightClickAt and now - self._rightClickAt < 0.05 then
+        return
+    end
+    self._rightClickRow = row
+    self._rightClickAt = now
+    local definition = row.definition
+    self.cursor = row.itemIndex
+    if definition.kind == "switch" or definition.kind == "choice" then
+        self:Change(definition.id, nil, 1)
+    else
+        self:Render()
+    end
+    if ns.UI then
+        ns.UI:FocusKeys()
+    end
+end
+
 function SettingsPage:IsEditingText()
     return self.editing ~= nil and self.editorFrame and self.editorFrame:IsShown()
 end
@@ -642,17 +677,21 @@ function SettingsPage:Render()
 
                 row.valueHit:ClearAllPoints()
                 if numeric then
-                    row.valueHit:SetPoint("RIGHT", -S(28), 0)
-                    row.valueHit:SetSize(S(94), rowHeight - S(5))
+                    row.valueHit:SetPoint("RIGHT", -S(30), 0)
+                    row.valueHit:SetSize(S(88), rowHeight - S(7))
                 else
-                    row.valueHit:SetPoint("RIGHT", -S(8), 0)
-                    row.valueHit:SetSize(S(140), rowHeight - S(5))
+                    local hitWidth = math.min(S(140), math.max(S(34), #display * S(7) + S(18)))
+                    row.valueHit:SetPoint("RIGHT", -S(10), 0)
+                    row.valueHit:SetSize(hitWidth, rowHeight - S(7))
                 end
                 row.valueHit:Show()
-                if row.valueHovered then
-                    row.valueHit.border:SetColorTexture(theme.gold[1], theme.gold[2], theme.gold[3], 0.85)
-                else
-                    row.valueHit.border:SetColorTexture(0, 0, 0, 0)
+                for _, edge in pairs(row.valueHit.edges) do
+                    if row.valueHovered then
+                        edge:SetColorTexture(theme.gold[1], theme.gold[2], theme.gold[3], 0.7)
+                        edge:Show()
+                    else
+                        edge:Hide()
+                    end
                 end
 
                 if selected then
