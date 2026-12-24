@@ -4280,8 +4280,18 @@ do
     commodityResults = savedCommodityResults
     ns.Manage.marketResults = {}
     ns.Manage:BuildOwnedRows()
+    ns.Manage.marketScan = { active = true, completed = 1, total = 3, paused = true }
     ns.UI:LoadRows(true)
     ns.UI:Refresh()
+    check(
+        "market scan progress strip shows progress and pause",
+        ns.UI.statusBar.left:GetText():find("market scan 1/3", 1, true) ~= nil
+            and ns.UI.statusBar.left:GetText():find("paused", 1, true) ~= nil,
+        ns.UI.statusBar.left:GetText()
+    )
+    ns.Manage:StopMarketScan()
+    ns.UI:Refresh()
+    check("market scan strip clears when stopped", ns.UI.statusBar.left:GetText():find("market scan", 1, true) == nil)
 end
 
 local cancelBeforeRightClick = calls.cancelAuction

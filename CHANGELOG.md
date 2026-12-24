@@ -20,6 +20,7 @@
 
 ## 1.0.0
 
+- Replace the automatic Owned Auctionator scan with an interruptible market scan that shows progress and pause state in the status bar and yields to user auction-house operations.
 - Never undercut from stale owned data when auto-pricing: refresh owned listings before applying the competitive self-undercut rule, and fall back to not undercutting if freshness cannot be confirmed.
 - Refresh Owned market checks after listing changes, shorten result freshness to 30 seconds, and show **checking** instead of leaving stale competitive/undercut labels on screen.
 - When auto-pricing a new stack, undercut an own listing by 1 copper if another seller is also at that exact price; untouched manual prices and uncontested own prices stay unchanged.

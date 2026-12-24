@@ -1856,8 +1856,29 @@ function UI:UpdateStatus()
         local from, to = self.state:GetVisualRange()
         left = left .. string.format("  sel:%d-%d", from, to)
     end
+    local leftColor = modeColor
+    local scanProgress = ns.Manage
+            and not self.state.demo
+            and type(ns.Manage.GetMarketScanProgress) == "function"
+            and ns.Manage:GetMarketScanProgress()
+        or nil
+    if scanProgress then
+        local total = math.max(1, tonumber(scanProgress.total) or 0)
+        local completed = math.max(0, math.min(total, tonumber(scanProgress.completed) or 0))
+        local width = 12
+        local filled = math.floor(width * completed / total + 0.5)
+        local bar = string.rep("#", filled) .. string.rep("-", width - filled)
+        local state = "checking"
+        if scanProgress.complete then
+            state = "complete"
+        elseif scanProgress.paused then
+            state = "paused"
+        end
+        left = left .. string.format("  market scan %d/%d [%s] %s", completed, total, bar, state)
+        leftColor = scanProgress.paused and COLORS.gold or COLORS.text
+    end
     self.statusBar.left:SetText(left)
-    setColor(self.statusBar.left, modeColor)
+    setColor(self.statusBar.left, leftColor)
 
     local live = self:IsLive()
     local tab = self.state.tab
