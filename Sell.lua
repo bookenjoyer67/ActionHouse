@@ -91,22 +91,24 @@ local scanLocked = ns.Compat.ScanLocked
 local safeText = ns.Compat.SafeText
 local trim = ns.Compat.Trim
 
+local commodityStatusValues
+
 local function commodityStatus(location)
     local ok, status = call("GetItemCommodityStatus", location)
     if not ok then
         return nil
     end
-    local commodity = ns.Compat.EnumValue("ItemCommodityStatus", "Commodity")
-    if commodity == nil then
-        commodity = 2
+    if not commodityStatusValues then
+        local commodity = ns.Compat.EnumValue("ItemCommodityStatus", "Commodity")
+        local item = ns.Compat.EnumValue("ItemCommodityStatus", "Item")
+        commodityStatusValues = {
+            commodity = commodity == nil and 2 or commodity,
+            item = item == nil and 1 or item,
+        }
     end
-    local item = ns.Compat.EnumValue("ItemCommodityStatus", "Item")
-    if item == nil then
-        item = 1
-    end
-    if status == commodity then
+    if status == commodityStatusValues.commodity then
         return "commodity"
-    elseif status == item then
+    elseif status == commodityStatusValues.item then
         return "item"
     end
     return nil
@@ -1515,11 +1517,12 @@ function Sell:GetTotal(form, stacks)
     return unit * quantity
 end
 
-function Sell:GetVendorWarning(form)
+function Sell:GetVendorWarning(form, stacks)
     if not form then
         return false
     end
-    local totalQuantity = self:GetFormQuantity(form)
+    stacks = stacks or self:GetFormStacks(form)
+    local totalQuantity = self:GetFormQuantity(form, stacks)
     if totalQuantity <= 0 then
         return false
     end
@@ -1543,7 +1546,7 @@ function Sell:GetVendorWarning(form)
             unit = bid.value
         end
         if form.stacks then
-            proceeds = unit * #self:GetFormStacks(form)
+            proceeds = unit * #stacks
         else
             proceeds = unit
         end
@@ -1626,7 +1629,7 @@ function Sell:Validate(form)
         return "Invalid duration."
     end
 
-    local deposit = self:GetDeposit(form)
+    local deposit = self:GetDeposit(form, stacks)
     if deposit ~= nil and type(GetMoney) == "function" then
         local moneyOk, money = pcall(GetMoney)
         if moneyOk and type(money) == "number" and deposit > money then
@@ -1931,6 +1934,39 @@ function Sell:OpenBatchForm(rows)
     if ns.UI and ns.UI.ShowSellForm then
         ns.UI:ShowSellForm(self.form)
     end
+    local cached = self.form.autoPrice and self:GetCachedPrice(self.form) or nil
+    if cached then
+        self:ApplyMarketPrice(
+            self.form,
+            cached.unitPrice,
+            cached.bid,
+            cached.buyout,
+            cached.ownListing,
+            cached.competitive
+        )
+        return true
+    end
+    local prefetch = self.prefetch
+    if
+        prefetch
+        and prefetch.priceQueryToken
+        and priceCacheKey(prefetch) == priceCacheKey(self.form)
+    then
+        self.form.itemKey = prefetch.itemKey
+        self.form.itemKeyInfo = prefetch.itemKeyInfo
+        self.form.priceQuerySeq = prefetch.priceQuerySeq
+        self.form.priceQueryToken = prefetch.priceQueryToken
+        self.form.priceQueryWaitingForSent = prefetch.priceQueryWaitingForSent
+        self.form.priceLookup = "searching"
+        self.form.priceFetching = true
+        self.prefetch = nil
+        return true
+    end
+    if self.form.autoPrice and self:ApplyAuctionatorFallback(self.form) then
+        self.form.priceEstimate = true
+        self.form.priceFetching = true
+        self:RenderForm()
+    end
     self:RequestPrice(self.form, false)
     return true
 end
@@ -2000,7 +2036,7 @@ function Sell:BuildPostJob(form)
         form = form,
         stacks = stacks,
         duration = duration.value,
-        quantity = self:GetFormQuantity(form),
+        quantity = self:GetFormQuantity(form, stacks),
         index = 1,
         total = #stacks,
         completed = 0,

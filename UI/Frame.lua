@@ -1751,6 +1751,7 @@ function UI:RefreshDetails()
     end
     local row = self.state:GetSelected()
     if not row then
+        self.detailMemo = nil
         if self.detailText ~= "No rows." then
             self.detailText = "No rows."
             self.detail:SetText("No rows.")
@@ -1854,7 +1855,7 @@ function UI:RefreshDetails()
         bits[#bits + 1] = row.valueDetail
     end
     if ns.UI.HistoryPanel and type(ns.UI.HistoryPanel.SummaryForRow) == "function" then
-        local historyText = ns.UI.HistoryPanel.SummaryForRow(row)
+        local historyText = ns.UI.HistoryPanel.SummaryForRow(row, historyRevision, historyBucket)
         if historyText ~= "" then
             bits[#bits + 1] = historyText
         end
@@ -1917,7 +1918,6 @@ function UI:RefreshDetails()
 end
 
 local function throttleLabel()
-    ns.Throttle:RefreshReady()
     return ns.Throttle:GetLabel()
 end
 
@@ -2039,6 +2039,11 @@ function UI:UpdateStatus()
 
     local live = self:IsLive()
     local tab = self.state.tab
+    ns.Throttle:RefreshReady()
+    if ns.Auction then
+        ns.Auction.throttleDownFor = ns.Throttle.downFor or 0
+        ns.Auction.throttleStuck = ns.Throttle:IsStuck()
+    end
     local throttle
     if not self.state.demo and tab == "buy" then
         throttle = ns.Auction:GetThrottleLabel()
@@ -2054,13 +2059,7 @@ function UI:UpdateStatus()
     else
         throttle = throttleLabel()
     end
-    if
-        not self.state.demo
-        and (
-            (ns.Throttle and ns.Throttle:IsStuck())
-            or (ns.Auction and ns.Auction.IsThrottleStuck and ns.Auction:IsThrottleStuck())
-        )
-    then
+    if not self.state.demo and (ns.Throttle:IsStuck() or (ns.Auction and ns.Auction.throttleStuck)) then
         throttle = "thr: STUCK"
     end
     local money = safeMoney()

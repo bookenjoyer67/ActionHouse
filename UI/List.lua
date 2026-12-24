@@ -407,6 +407,15 @@ function List:SetColumns(spec)
     end
     self.columns = spec
     for _, row in ipairs(self.rowFrames) do
+        local render = rawget(row, "render")
+        if render then
+            render.text = {}
+            render.color = {}
+            render.rowValues = {}
+            render.indexSlot = nil
+            render.indexCursor = nil
+            render.indexValue = nil
+        end
         self:LayoutRow(row)
     end
 end

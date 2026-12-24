@@ -67,13 +67,16 @@ local function itemKeySuffix(itemKey)
     if type(itemKey) ~= "table" then
         return ""
     end
+    local level = tonumber(itemKey.itemLevel) or 0
+    local suffix = tonumber(itemKey.itemSuffix) or 0
+    local pet = tonumber(itemKey.battlePetSpeciesID) or 0
     local cached = itemKeySuffixCache[itemKey]
-    if cached then
-        return cached
+    if cached and cached.level == level and cached.suffix == suffix and cached.pet == pet then
+        return cached.text
     end
-    cached = ":" .. tostring(tonumber(itemKey.itemLevel) or 0) .. ":" .. tostring(tonumber(itemKey.itemSuffix) or 0) .. ":" .. tostring(tonumber(itemKey.battlePetSpeciesID) or 0)
-    itemKeySuffixCache[itemKey] = cached
-    return cached
+    local text = ":" .. tostring(level) .. ":" .. tostring(suffix) .. ":" .. tostring(pet)
+    itemKeySuffixCache[itemKey] = { level = level, suffix = suffix, pet = pet, text = text }
+    return text
 end
 
 local function callV1(name, ...)

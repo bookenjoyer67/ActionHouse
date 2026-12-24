@@ -33,13 +33,14 @@ function Memory:ScheduleSearchGC()
     if type(timer) ~= "table" or type(timer.After) ~= "function" then
         return
     end
-    searchGCPending = true
+    searchGCToken = searchGCToken + 1
     local token = searchGCToken
+    searchGCPending = true
     timer.After(2.5, function()
-        searchGCPending = false
         if searchGCToken ~= token then
             return
         end
+        searchGCPending = false
         local UI = ns.UI
         if UI and type(UI.IsShown) == "function" and not UI:IsShown() then
             return
@@ -54,6 +55,7 @@ end
 function Memory:OnAuctionHouseClosed()
     closeToken = closeToken + 1
     searchGCToken = searchGCToken + 1
+    searchGCPending = false
     local token = closeToken
     local timer = rawget(_G, "C_Timer")
     if type(timer) ~= "table" or type(timer.After) ~= "function" then
@@ -129,7 +131,6 @@ function Memory:Snapshot()
         historySamples = historySamples,
         historyMaxSamples = historyMaxSamples,
         auctionRows = type(auction.rows) == "table" and #auction.rows or 0,
-        rawBrowse = type(auction.rawBrowse) == "table" and #auction.rawBrowse or 0,
         uiRows = uiRows,
         logEntries = ns.UI and type(ns.UI.log) == "table" and #ns.UI.log or 0,
         itemMeta = caches.itemMeta or 0,
@@ -206,9 +207,8 @@ function Memory:Format(snapshot)
             delta("historySamples")
         ),
         string.format(
-            "browse: %d rows, %d raw, %d UI rows, peak %d%s%s",
+            "browse: %d rows, %d UI rows, peak %d%s%s",
             snapshot.auctionRows,
-            snapshot.rawBrowse,
             snapshot.uiRows,
             snapshot.maxBrowseRows,
             delta("auctionRows"),

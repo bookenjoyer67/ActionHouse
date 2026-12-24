@@ -29,6 +29,10 @@ _G.GetRealmName = function()
     return "TestRealm"
 end
 eq("compat realm falls back to GetRealmName", ns.Compat.RealmName(), "TestRealm")
+local savedTimeLeft = rawget(_G, "AUCTION_TIME_LEFT3")
+_G.AUCTION_TIME_LEFT3 = nil
+eq("compat auction time band has fallback", ns.Compat.FormatAuctionTime(2), "Long")
+_G.AUCTION_TIME_LEFT3 = savedTimeLeft
 _G.GetNormalizedRealmName = nil
 ns.Compat.ahOpen = true
 loadModule("Util/Money.lua")
@@ -639,6 +643,15 @@ do
         "auctionator price cache hit avoids lookup and count bump",
         cachedInfo == info and mock.priceCalls == priceCallsBeforeHit and A.cacheCount == cacheCountBeforeHit,
         tostring(mock.priceCalls) .. "/" .. tostring(A.cacheCount)
+    )
+    local mutableKey = { itemID = 2770, itemLevel = 1, itemSuffix = 0, battlePetSpeciesID = 0 }
+    local suffixBefore = A:PriceKey(2770, nil, mutableKey)
+    mutableKey.itemLevel = 2
+    local suffixAfter = A:PriceKey(2770, nil, mutableKey)
+    check(
+        "auctionator price key tracks mutable item key fields",
+        suffixBefore ~= suffixAfter and suffixAfter:find(":2:0:0", 1, true) ~= nil,
+        suffixBefore .. "/" .. suffixAfter
     )
     check("auctionator label", A:Label(info):find("Auctionator low", 1, true) ~= nil and A:Label(info):find("2d ago", 1, true) ~= nil)
     check("auctionator format age", A:FormatAge(0) == "today" and A:FormatAge(2) == "2d ago")
@@ -1433,6 +1446,15 @@ do
         lateCompare ~= nil and lateCompare.rounded == -20,
         lateCompare and lateCompare.rounded
     )
+    local savedValueClock = History.clock
+    History.clock = function()
+        return 2000000 + 31 * 86400
+    end
+    check(
+        "value cache invalidates when history window rolls",
+        Value:Compare({ view = "commodity", itemID = 2770, price = 720 }) == nil
+    )
+    History.clock = savedValueClock
 
     local target, targetErr = Targets:Add(2770, "Copper Ore", 1000)
     check("target add", target ~= nil, targetErr)
@@ -1799,6 +1821,9 @@ do
     eq("item index quoted completion", quoted[1], '"Copper Bar"')
     eq("item index completion skips category queries", #ItemIndex:Complete("@copp"), 0)
     eq("item index completion respects limit", #ItemIndex:Complete("co", 1), 1)
+    eq("item index completion zero limit", #ItemIndex:Complete("copp", 0), 0)
+    eq("item index completion negative limit", #ItemIndex:Complete("copp", -3), 0)
+    eq("item index completion caps limit", #ItemIndex:Complete("co", 99), 2)
     check("item index allows same name under another id", ItemIndex:Observe(9999, "Copper Bar") == true)
     eq("item index deduped completion count", #ItemIndex:Complete("copper"), 2)
     local observedRows = { { itemID = 4242, name = "Observed Row" } }
@@ -1835,6 +1860,15 @@ do
     }
     eq("item index refreshes from auctionator keys", ItemIndex:RefreshFromAuctionator(), 1)
     eq("item index auctionator item completes", ItemIndex:Complete("ghost")[1], "Ghost Mushroom")
+    local allKeyCalls = 0
+    ns.Auctionator.AllHistoryKeys = function()
+        allKeyCalls = allKeyCalls + 1
+        return { { itemID = 901 } }
+    end
+    local indexStore = ns.db.itemIndex
+    indexStore.count = 5000
+    eq("item index auctionator refresh skips at cap", ItemIndex:RefreshFromAuctionator(), 0)
+    check("item index auctionator avoids db scan at cap", allKeyCalls == 0, allKeyCalls)
     ns.Auctionator.AllHistoryKeys = oldAuctionatorKeys
     _G.C_Item = oldCItem
     ns.db = oldDB

@@ -63,7 +63,6 @@ function Auction:Init()
     self.queryText = ""
     self.hasQueried = false
     self.rows = {}
-    self.rawBrowse = {}
     self.browseSnapshot = {}
     self.detail = nil
     self.pending = nil
@@ -350,9 +349,6 @@ function Auction:PutCache(name, key, value)
         self.cacheSizes[name] = size
     end
     cache[key] = value
-    if name == "favoriteCache" then
-        self.favoriteRevision = (self.favoriteRevision or 0) + 1
-    end
 end
 
 function Auction:RemoveCache(name, key)
@@ -363,6 +359,9 @@ function Auction:RemoveCache(name, key)
     cache[key] = nil
     self.cacheSizes = self.cacheSizes or {}
     self.cacheSizes[name] = math.max(0, (self.cacheSizes[name] or 1) - 1)
+    if name == "favoriteCache" then
+        self.favoriteRevision = (self.favoriteRevision or 0) + 1
+    end
 end
 
 function Auction:ClearCache(name)
@@ -391,7 +390,10 @@ function Auction:GetItemMeta(itemID)
         return nil
     end
     local cached = self.itemMeta[itemID]
-    if cached then
+    if cached ~= nil then
+        if cached == false then
+            return nil
+        end
         return cached
     end
 
@@ -404,6 +406,7 @@ function Auction:GetItemMeta(itemID)
     local ok, name, link, quality, itemLevel, _minLevel, _itemType, _itemSubType, _maxStack, _equipLoc, icon =
         pcall(getInfo, itemID)
     if not ok or not name then
+        self:PutCache("itemMeta", itemID, false)
         return nil
     end
 
@@ -704,7 +707,6 @@ function Auction:SetFilters(filters)
     self.mode = "browse"
     self.detail = nil
     self.rows = {}
-    self.rawBrowse = {}
     self.browseSnapshot = {}
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
@@ -810,7 +812,6 @@ function Auction:OnShow()
     self.queryText = ""
     self.hasQueried = false
     self.rows = {}
-    self.rawBrowse = {}
     self.browseSnapshot = {}
     self.detail = nil
     self.lastError = nil
@@ -822,6 +823,7 @@ function Auction:OnShow()
     self.category = nil
     self.filters = ns.Filters and ns.Filters.Default() or nil
     self:ClearCache("favoriteCache")
+    self.browseRowsByItemID = nil
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
     self:Changed(true)
@@ -836,7 +838,6 @@ function Auction:OnClose()
     self:ResetThrottleTracking()
     self.active = false
     self.rows = {}
-    self.rawBrowse = {}
     self.browseSnapshot = {}
     self.detail = nil
     self.mode = "browse"
@@ -852,6 +853,7 @@ function Auction:OnClose()
     self.queryRaw = ""
     self.category = nil
     self.filters = ns.Filters and ns.Filters.Default() or nil
+    self.browseRowsByItemID = nil
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
     self:ResetBrowseRequests()
@@ -1005,7 +1007,6 @@ function Auction:Search(text, force)
     self.mode = "browse"
     self.detail = nil
     self.rows = {}
-    self.rawBrowse = {}
     self.browseSnapshot = {}
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
@@ -1175,6 +1176,7 @@ function Auction:ToggleFavorite(row)
         return false
     end
     self:PutCache("favoriteCache", key, not favorite)
+    self.favoriteRevision = (self.favoriteRevision or 0) + 1
     local name = tostring(row and row.name or "item")
     if favorite then
         self:Notify("Removed favorite: " .. name .. ".")
@@ -1244,7 +1246,6 @@ function Auction:SearchFavorites()
     self.mode = "browse"
     self.detail = nil
     self.rows = {}
-    self.rawBrowse = {}
     self.browseSnapshot = {}
     self.browseResultCount = 0
     self.browseNeedsInfoRebuild = false
@@ -1286,7 +1287,6 @@ function Auction:OpenItem(row)
         isCommodity = row.kind == "commodity",
     }
     self.rows = {}
-    self.rawBrowse = {}
     self.maxQuantity = nil
     self.lastError = nil
     self:Changed(true)
@@ -1551,7 +1551,6 @@ function Auction:SetBrowseResults(results, append)
         rows = newRows
     end
     self.rows = rows
-    self.rawBrowse = {}
     self.browseRowsByItemID = nil
     self.browseResultCount = #results
     if canAppend then
@@ -3337,3 +3336,4 @@ function Auction:OnEvent(event, ...)
         self:Touch()
     end
 end
+

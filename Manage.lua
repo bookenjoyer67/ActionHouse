@@ -455,6 +455,7 @@ function Manage:OnShow()
     self:ClearPending()
     self.ownedRows = {}
     self.bidRows = {}
+    self.marketRowIndex = nil
     self.cancelPending = nil
     self.cancelWaitingForSent = nil
     self.cancelPin = nil
@@ -496,6 +497,7 @@ function Manage:OnClose()
     self:ClearPending()
     self.ownedRows = {}
     self.bidRows = {}
+    self.marketRowIndex = nil
     self.cancelPending = nil
     self.cancelWaitingForSent = nil
     self.cancelPin = nil

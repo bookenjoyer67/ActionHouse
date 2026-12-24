@@ -474,32 +474,47 @@ function HistoryPanel:Render()
     end
     for slot = 1, SAMPLE_ROWS do
         local row = self.rows[slot]
+        local render = rawget(row, "render")
+        if not render then
+            render = {}
+            row.render = render
+        end
         local sample
         if slot <= visibleRows then
             local sampleIndex = sampleCount - self.scroll - slot + 1
             sample = self.samples[sampleIndex]
         end
         if sample then
-            local sampleIndex = sampleCount - self.scroll - slot + 1
-            local previous = self.samples[sampleIndex - 1]
-            local currentPrice = tonumber(sample.market) or tonumber(sample.min) or 0
-            local previousPrice = previous and (tonumber(previous.market) or tonumber(previous.min)) or nil
-            local changeText = ""
-            if previousPrice and previousPrice > 0 then
-                changeText = signedPercent(((currentPrice - previousPrice) / previousPrice) * 100)
-            end
             if slot % 2 == 0 then
-                row.bg:SetColorTexture(COLORS.rowStripe1[1], COLORS.rowStripe1[2], COLORS.rowStripe1[3], 1)
-                row.bg:Show()
-            else
+                ns.SetTextureColor(row.bg, COLORS.rowStripe1, 1)
+                if render.stripeShown ~= true then
+                    row.bg:Show()
+                    render.stripeShown = true
+                end
+            elseif render.stripeShown ~= false then
                 row.bg:Hide()
+                render.stripeShown = false
             end
-            row.age:SetText(ns.History:FormatAge(sample.t, self.now))
-            row.market:SetText(money(currentPrice))
-            row.low:SetText(money(sample.min))
-            row.qty:SetText(tostring(sample.qty or 0))
-            row.src:SetText(tostring(sample.src or "view"))
-            row.change:SetText(changeText)
+            if render.sample ~= sample or render.now ~= self.now then
+                local sampleIndex = sampleCount - self.scroll - slot + 1
+                local previous = self.samples[sampleIndex - 1]
+                local currentPrice = tonumber(sample.market) or tonumber(sample.min) or 0
+                local previousPrice = previous and (tonumber(previous.market) or tonumber(previous.min)) or nil
+                local changeText = ""
+                if previousPrice and previousPrice > 0 then
+                    changeText = signedPercent(((currentPrice - previousPrice) / previousPrice) * 100)
+                end
+                render.sample = sample
+                render.now = self.now
+                row.age:SetText(ns.History:FormatAge(sample.t, self.now))
+                row.market:SetText(money(currentPrice))
+                row.low:SetText(money(sample.min))
+                row.qty:SetText(tostring(sample.qty or 0))
+                row.src:SetText(tostring(sample.src or "view"))
+                row.change:SetText(changeText)
+                render.changeText = changeText
+            end
+            local changeText = render.changeText or ""
             if changeText ~= "" and changeText:sub(1, 1) == "+" then
                 setColor(row.change, COLORS.green)
             elseif changeText ~= "" then
@@ -507,19 +522,34 @@ function HistoryPanel:Render()
             else
                 setColor(row.change, COLORS.text)
             end
-            for _, key in ipairs(COLUMN_KEYS) do
-                row[key]:Show()
+            if render.shown ~= true then
+                for _, key in ipairs(COLUMN_KEYS) do
+                    row[key]:Show()
+                end
+                render.shown = true
             end
         else
-            row.bg:Hide()
-            for _, key in ipairs(COLUMN_KEYS) do
-                row[key]:Hide()
+            if render.stripeShown ~= false then
+                row.bg:Hide()
+                render.stripeShown = false
+            end
+            if render.shown ~= false then
+                for _, key in ipairs(COLUMN_KEYS) do
+                    row[key]:Hide()
+                end
+                render.shown = false
             end
         end
     end
-    self.footer:SetText(
-        string.format("j/k scroll   Esc close   %d/%d", math.min(sampleCount, self.scroll + visibleRows), sampleCount)
+    local footerText = string.format(
+        "j/k scroll   Esc close   %d/%d",
+        math.min(sampleCount, self.scroll + visibleRows),
+        sampleCount
     )
+    if self.footerText ~= footerText then
+        self.footerText = footerText
+        self.footer:SetText(footerText)
+    end
 end
 
 function HistoryPanel:Show()
@@ -616,7 +646,13 @@ function HistoryPanel:ShowForItemID(itemID, name)
 end
 
 function HistoryPanel:Scroll(delta)
-    self.scroll = self.scroll + (delta or 1)
+    local visibleRows = self.visibleRows or SAMPLE_ROWS
+    local maxScroll = math.max(0, #self.samples - visibleRows)
+    local nextScroll = math.max(0, math.min(maxScroll, (self.scroll or 0) + (delta or 1)))
+    if nextScroll == self.scroll then
+        return
+    end
+    self.scroll = nextScroll
     self:Render()
 end
 
@@ -629,11 +665,16 @@ function HistoryPanel:Key(token)
     elseif token == "k" or token == "Up" then
         self:Scroll(-1)
     elseif token == "g" then
-        self.scroll = 0
-        self:Render()
+        if self.scroll ~= 0 then
+            self.scroll = 0
+            self:Render()
+        end
     elseif token == "G" then
-        self.scroll = math.max(0, #self.samples - visibleRows)
-        self:Render()
+        local maxScroll = math.max(0, #self.samples - visibleRows)
+        if self.scroll ~= maxScroll then
+            self.scroll = maxScroll
+            self:Render()
+        end
     elseif token == "C-d" or token == "PageDown" then
         self:Scroll(visibleRows)
     elseif token == "C-u" or token == "PageUp" then
@@ -642,7 +683,7 @@ function HistoryPanel:Key(token)
     return true
 end
 
-function HistoryPanel.SummaryForRow(row)
+function HistoryPanel.SummaryForRow(row, revision, bucket)
     if not row or not ns.History then
         return ""
     end
@@ -655,8 +696,8 @@ function HistoryPanel.SummaryForRow(row)
         return HistoryPanel.FormatInline(summary)
     end
     local store = ns.db and ns.db.priceHistory
-    local revision = ns.History:Revision()
-    local bucket = math.floor(ns.History:Now() / 60)
+    revision = revision or ns.History:Revision()
+    bucket = bucket or math.floor(ns.History:Now() / 60)
     if
         store ~= summaryCacheStore
         or revision ~= summaryCacheRevision

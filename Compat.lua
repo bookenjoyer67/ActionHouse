@@ -131,31 +131,15 @@ function Compat.ScanLocked()
     return ns.UI and type(ns.UI.IsScanLocked) == "function" and ns.UI:IsScanLocked() or false
 end
 
-local cachedGetTime
-local cachedWallTime
-local cachedIsShiftDown
-
 function Compat.Now()
-    local getTime = cachedGetTime
-    if type(getTime) ~= "function" then
-        getTime = rawget(_G, "GetTime")
-        if type(getTime) == "function" then
-            cachedGetTime = getTime
-        end
-    end
+    local getTime = rawget(_G, "GetTime")
     if type(getTime) == "function" then
         local ok, value = pcall(getTime)
         if ok and tonumber(value) then
             return tonumber(value)
         end
     end
-    local timeFn = cachedWallTime
-    if type(timeFn) ~= "function" then
-        timeFn = rawget(_G, "time")
-        if type(timeFn) == "function" then
-            cachedWallTime = timeFn
-        end
-    end
+    local timeFn = rawget(_G, "time")
     if type(timeFn) == "function" then
         local ok, value = pcall(timeFn)
         if ok and tonumber(value) then
@@ -185,13 +169,7 @@ function Compat.RealmName()
 end
 
 function Compat.IsShiftDown()
-    local isShift = cachedIsShiftDown
-    if type(isShift) ~= "function" then
-        isShift = rawget(_G, "IsShiftKeyDown")
-        if type(isShift) == "function" then
-            cachedIsShiftDown = isShift
-        end
-    end
+    local isShift = rawget(_G, "IsShiftKeyDown")
     if type(isShift) ~= "function" then
         return false
     end
@@ -234,6 +212,8 @@ function Compat.FormatSeconds(seconds)
     return "<1m"
 end
 
+local BAND_LABELS = { "Short", "Medium", "Long", "Very Long" }
+
 function Compat.FormatAuctionTime(value)
     local number = tonumber(value)
     if not number then
@@ -245,13 +225,12 @@ function Compat.FormatAuctionTime(value)
     if number < 0 then
         return ""
     end
-    -- AuctionHouseTimeLeftBand is 0-based (Short=0 .. VeryLong=3) while the
-    -- global AUCTION_TIME_LEFT* strings are 1-based.
-    local text = rawget(_G, "AUCTION_TIME_LEFT" .. tostring(math.floor(number) + 1))
+    local index = math.floor(number) + 1
+    local text = rawget(_G, "AUCTION_TIME_LEFT" .. tostring(index))
     if text then
         return text
     end
-    return ""
+    return BAND_LABELS[index] or ""
 end
 
 function Compat:GetBuildInfo()
