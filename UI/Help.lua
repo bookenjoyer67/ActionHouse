@@ -186,6 +186,14 @@ function Help:New(parent)
     self.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -12)
     self.frame:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -12, 12)
     self.frame:SetFrameLevel(parent:GetFrameLevel() + 70)
+    self.frame:EnableMouse(true)
+    self.frame:EnableMouseWheel(true)
+    self.frame:SetScript("OnMouseWheel", function(_, delta)
+        self:Scroll(delta > 0 and -3 or 3)
+        if ns.UI then
+            ns.UI:FocusKeys()
+        end
+    end)
     self.frame:Hide()
 
     self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
@@ -313,7 +321,7 @@ function Help:Render()
         end
     end
 
-    self.footer:SetText(string.format("%d/%d  j k scroll  q close", self.scroll, maxScroll))
+    self.footer:SetText(string.format("%d/%d  j/k/w/s or wheel scroll  q close", self.scroll, maxScroll))
 end
 
 function Help:ApplyTheme()
@@ -375,9 +383,9 @@ end
 function Help:Key(token)
     if token == "Esc" or token == "q" or token == "Q" or token == "?" then
         self:Hide()
-    elseif token == "j" or token == "Down" then
+    elseif token == "j" or token == "s" or token == "Down" then
         self:Scroll(1)
-    elseif token == "k" or token == "Up" then
+    elseif token == "k" or token == "w" or token == "Up" then
         self:Scroll(-1)
     elseif token == "C-d" or token == "PageDown" then
         self:Scroll(8)
