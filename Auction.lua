@@ -582,7 +582,17 @@ function Auction:SetSort(field, asc)
 end
 
 function Auction:GetSortLabel()
-    return self.sortField .. " " .. (self.sortAsc and "asc" or "desc")
+    if
+        self.sortLabelField == self.sortField
+        and self.sortLabelAsc == self.sortAsc
+        and self.sortLabelText
+    then
+        return self.sortLabelText
+    end
+    self.sortLabelField = self.sortField
+    self.sortLabelAsc = self.sortAsc
+    self.sortLabelText = self.sortField .. " " .. (self.sortAsc and "asc" or "desc")
+    return self.sortLabelText
 end
 
 function Auction:GetQueryText()
@@ -593,11 +603,27 @@ function Auction:GetQueryText()
 end
 
 function Auction:GetQueryLabel()
+    local category = self.category
+    local detail = self.mode == "detail" and self.detail or nil
+    local detailName = detail and (detail.name or "item") or nil
+    local cached = self.queryLabelCache
+    if
+        cached
+        and cached.favorites == self.favoritesQuery
+        and cached.category == category
+        and cached.exact == self.exactSearch
+        and cached.queryText == self.queryText
+        and cached.queryRaw == self.queryRaw
+        and cached.detail == detail
+        and cached.detailName == detailName
+    then
+        return cached.value
+    end
     local label
     if self.favoritesQuery then
         label = "favorites"
     else
-        local categoryLabel = self.category and self.category.label or nil
+        local categoryLabel = category and category.label or nil
         local textLabel
         if self.exactSearch then
             textLabel = '"' .. tostring(self.queryText or "") .. '"'
@@ -614,21 +640,38 @@ function Auction:GetQueryLabel()
             label = textLabel
         end
     end
-    if self.mode == "detail" and self.detail then
-        local name = self.detail.name or "item"
+    local value
+    if detail then
         if label then
-            return label .. " > " .. name
+            value = label .. " > " .. detailName
+        else
+            value = detailName
         end
-        return name
+    else
+        value = label or "no search"
     end
-    return label or "no search"
+    self.queryLabelCache = {
+        favorites = self.favoritesQuery,
+        category = category,
+        exact = self.exactSearch,
+        queryText = self.queryText,
+        queryRaw = self.queryRaw,
+        detail = detail,
+        detailName = detailName,
+        value = value,
+    }
+    return value
 end
 
 function Auction:GetFilterSummary()
-    if not ns.Filters then
-        return nil
+    if self.filterSummaryFilters == self.filters and self.filterSummaryReady then
+        return self.filterSummaryValue
     end
-    return ns.Filters.Summary(self.filters)
+    local summary = ns.Filters and ns.Filters.Summary(self.filters) or nil
+    self.filterSummaryFilters = self.filters
+    self.filterSummaryValue = summary
+    self.filterSummaryReady = true
+    return summary
 end
 
 function Auction:GetFilters()
@@ -687,13 +730,33 @@ function Auction:ClearFilters()
 end
 
 function Auction:GetResultLabel()
-    local text = string.format("%d rows", #self.rows)
+    local rowCount = #self.rows
+    local cached = self.resultLabelCache
+    if
+        cached
+        and cached.rows == rowCount
+        and cached.pending == self.pending
+        and cached.mode == self.mode
+        and cached.detail == self.detail
+        and cached.maxQuantity == self.maxQuantity
+    then
+        return cached.value
+    end
+    local text = string.format("%d rows", rowCount)
     if self.pending then
         text = text .. "  loading"
     end
     if self.mode == "detail" and self.detail and self.detail.isCommodity and self.maxQuantity then
         text = text .. "  avail " .. tostring(self.maxQuantity)
     end
+    self.resultLabelCache = {
+        rows = rowCount,
+        pending = self.pending,
+        mode = self.mode,
+        detail = self.detail,
+        maxQuantity = self.maxQuantity,
+        value = text,
+    }
     return text
 end
 

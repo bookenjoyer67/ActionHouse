@@ -78,6 +78,10 @@ function ItemIndex:ObserveRows(rows)
     if type(rows) ~= "table" then
         return 0
     end
+    local store = ensureStore()
+    if not store then
+        return 0
+    end
     local changed = 0
     for _, row in ipairs(rows) do
         if type(row) == "table" then
@@ -89,8 +93,11 @@ function ItemIndex:ObserveRows(rows)
             if not name and type(row.itemLink) == "string" then
                 name = row.itemLink:match("h%[(.-)%]")
             end
-            if name and self:Observe(itemID, name) then
-                changed = changed + 1
+            if name then
+                local key = storeKey(itemID, tostring(name):lower())
+                if store.items[key] ~= name and self:Observe(itemID, name) then
+                    changed = changed + 1
+                end
             end
         end
     end
