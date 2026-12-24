@@ -16,8 +16,8 @@ This build is for Forever only. It does not target retail or other Classic clien
 ## Install
 
 1. Download the latest release zip.
-2. Extract it so the folder sits at `Interface/AddOns/ActionHouse` and `ActionHouse.toc` is directly inside it.
-3. `/reload` — the client rescans `AddOns` on a UI reload and picks the new folder up. If it is still missing, tick **ActionHouse** in the AddOns list at character select.
+2. Extract it into `Interface/AddOns` so the folders sit at `Interface/AddOns/ActionHouse` and `Interface/AddOns/ActionHouse_CheapUpgrades`.
+3. `/reload` — the client rescans `AddOns` on a UI reload and picks the new folders up. If they are still missing, tick **ActionHouse** and **ActionHouse: Cheap Upgrades** in the AddOns list at character select.
 4. Open the auction house, or type `/ahv`.
 
 ## Quick start
@@ -91,7 +91,8 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 ### Cheap Upgrades plugin
 
-- When the Cheap Upgrades addon is installed and enabled, the **Plugins** panel includes a **Cheap Upgrades** tab. It is a plugin page, not one of the main Buy/Sell/Owned/Bids tabs. Disable it from **Settings → Plugins** if you do not want ActionHouse to load its page or results.
+- The plugin is the separate **ActionHouse: Cheap Upgrades** addon (`ActionHouse_CheapUpgrades`) included in the ActionHouse release zip. It requires ActionHouse and Cheap Upgrades, so it only loads when both are enabled. When enabled, the **Plugins** panel includes a **Cheap Upgrades** tab; it is a plugin page, not one of the main Buy/Sell/Owned/Bids tabs.
+- Uncheck **ActionHouse: Cheap Upgrades** in the client's AddOns list to disable it completely: it does not load, register, or receive callbacks. ActionHouse and Cheap Upgrades keep working normally. You can also disable the registered plugin from **Settings → Plugins** while the addon is loaded.
 - Results are read from Cheap Upgrades; ActionHouse does not start scans or send extra auction house queries.
 - The page keeps the original Upgrades list presentation: item icons, relative line numbers, `# ITEM SLOT SPEC REPLACES UPGRADE PRICE` columns, sortable headers, hover item tooltips, and a DETAIL strip for the selected suggestion. Use `j`/`k` or `w`/`s` to select, `/` to filter locally, `Enter` or right-click to search Buy, `f` to toggle its favorite, `r` to re-read results, and `>`/`<` to cycle or reverse the sort. Scan from `/cu` first if the list is empty.
 - Plugin pages register through the public plugin interface described in [PLUGINS.md](PLUGINS.md). They never appear in the main tab cycle, `h`/`l`, `gt`/`gT`, or `:tab`.
@@ -155,7 +156,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 - Visual mode for selecting rows with a distinct cursor accent bar/outline and tinted visual-range fill.
 - Mouse controls for the main list: left click selects a row, left drag across rows enters visual mode, right click runs the contextual action on Buy (open detail or purchase on item/commodity rows), Sell (post), or Owned (cancel) using the clicked row or active visual range, and middle click goes back like `Backspace`. Confirmation dialogs have clickable Confirm/Cancel buttons, the Sell form has clickable Post Auction/Close/Cancel Remaining buttons, and clicking inside the addon keeps keyboard capture active.
 - **Settings** opens a separate two-pane panel without leaving the current main tab. A left sidebar lists **ActionHouse**, **Plugins** management, and each enabled plugin that declares settings; the right pane shows that page with section headings, descriptions, scroll position, and hover/selection highlighting. Changes apply immediately and match `:set`. Left click selects. The wheel scrolls the pane; only when directly over a setting’s value box does wheel adjust/toggle it; right-click anywhere on a switch/choice row flips it. Hovering the value box uses a thin outline rather than covering the value. Clickable `-`/`+` remain; `Enter` opens a settings-owned digits-only editor with Enter commit and Esc cancel. `j`/`k` and `w`/`s` move and skip headings, `a`/`d` switch sidebar pages, `-`/`=` adjust numeric values, `{`/`}` jump sections, `/` finds a setting across pages by label/description, and mouse wheel scrolls without zooming. The same `-`/`=` adjustment works on selected/editing filter levels. Inside an open panel, `h`/`l`, `[`/`]`, or `Tab`/`Shift-Tab` switch sidebar pages; main-window `h`/`l` still only cycle Buy/Sell/Owned/Bids.
-- **Plugins** opens a separate panel with enabled plugin pages such as Cheap Upgrades. A disabled plugin disappears from both panels and receives no ActionHouse callbacks other than its enable-state notification. Disabling is part of ActionHouse only; it does not unload the plugin addon. It never includes ActionHouse settings, and plugin pages never appear in Settings. Both panels are outside the main tab strip and `h`/`l` navigation; `Esc` closes the open panel and returns to the same main tab.
+- **Plugins** opens a separate panel with enabled plugin pages such as Cheap Upgrades. Disabling a plugin in ActionHouse removes it from both panels and stops its ActionHouse callbacks without unloading its addon. Disabling the plugin addon in the client's AddOns list prevents it from loading at all. It never includes ActionHouse settings, and plugin pages never appear in Settings. Both panels are outside the main tab strip and `h`/`l` navigation; `Esc` closes the open panel and returns to the same main tab.
 - Thirty-seven built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
 - WoW-inspired themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, `molten-core`, `duskwood`, `ironforge`, `thunder-bluff`, `zandalar`, `elwynn`, `dalaran`, `blackrock-spire`, and `ungoro` (aliases `ungoro-crater`, `un'goro`, `un'goro-crater`, `crater`).
 - Joke themes: `flash-bang` (blinding light, still readable), `sap` (sleepy stealth green and sap yellow), `murloc` (tidepool teal with a bubble ripple gag), and `hearthstone-inn` (light tavern oak and Hearthstone blue; aliases `hearthstone`, `inn`, `hearth`). Flash Bang, Sap, and Murloc play a one-shot visual gag when selected deliberately with `:theme`, `:set theme=`, or the picker's Enter/click; hover and `j`/`k` previews stay quiet. Hearthstone Inn is static. Disable effects with `:set gags=off`.
@@ -256,7 +257,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:history [itemID\|name\|clear]` | show recorded price history and trend for the selected or named item |
 | `:settings` | open the Settings panel |
 | `:plugins [id\|name]` | open the Plugins panel, optionally selecting a plugin page; `:plugins enable\|disable <id\|name>` changes state, and `:plugins list` reports state |
-| `:upgrades` | open the Cheap Upgrades page in the Plugins panel (when installed) |
+| `:upgrades` | open the Cheap Upgrades page in the Plugins panel (when its plugin addon is enabled) |
 | `:tab <name>` | switch among the main Buy, Sell, Owned, and Bids tabs |
 | `:b` / `:blizzard` | return to Blizzard's auction house |
 | `:q` | close ActionHouse and the auction house |
@@ -267,7 +268,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 
 Open **Settings** with its button beside the main tabs or with `:settings`. The **ActionHouse** tab groups the preferences below, the **Plugins** tab enables or disables installed plugins, and enabled plugins that declare settings add their own tab to this Settings panel. Disabled plugins keep their management row so they can be enabled again without reloading. Use `[`/`]` or `Tab`/`Shift-Tab` to switch settings tabs. In each tab, `j`/`k` moves, `Enter`/`Space` toggles or cycles, and `Left`/`Right` changes choices and numbers. Numeric rows also have clickable `-`/`+` controls, and `Enter` opens an exact-entry prompt. The Theme row opens the existing theme picker. Changes apply immediately and persist. `Esc` closes the panel without changing the main tab. Commands remain available for ActionHouse settings and use the same validation and effects.
 
-Plugin pages live behind the separate **Plugins** button or `:plugins`; `:upgrades` opens the Cheap Upgrades page there. A plugin with both pages and settings appears in each panel independently.
+Plugin pages live behind the separate **Plugins** button or `:plugins`; `:upgrades` opens the Cheap Upgrades page there when the **ActionHouse: Cheap Upgrades** addon is enabled. A plugin with both pages and settings appears in each panel independently.
 
 ```
 :set auto=on|off          open ActionHouse when the auction house opens

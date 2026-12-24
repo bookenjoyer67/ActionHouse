@@ -52,8 +52,9 @@ version; do not bump automatically when a task or tests finish.
 Before bumping:
 
 1. Run `git fetch origin` and inspect `git status --short`.
-2. Compare the version in `ActionHouse.toc` and `Core.lua` in the working tree
-   with the version in those files on `origin/main`.
+2. Compare the version in `ActionHouse.toc`, `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`,
+   and `Core.lua` in the working tree with the versions in those files on
+   `origin/main`.
 3. Bump only when the versions are equal and the local version is not already
    higher than `origin/main`.
 
@@ -73,9 +74,9 @@ Examples:
 
 When bumping, choose the next patch version unless the user specifies another
 version. Add the relevant changelog entries under the new version, update all
-version references in `ActionHouse.toc` and `Core.lua`, rerun the required
-checks, import the updated addon into the active client, and commit the bump
-separately.
+version references in `ActionHouse.toc`, `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`,
+and `Core.lua`, rerun the required checks, import the updated addon into the
+active client, and commit the bump separately.
 
 Behavior changes need matching coverage. Put parsing, planning, state, and
 non-UI logic tests in `tests/run.lua`; put UI, keymap, prompt, and workflow
@@ -107,7 +108,12 @@ unrelated formatting churn.
 - `release.sh`: one-command local release helper (preflight, metadata commit,
   CI wait, tag, Release watch). It is development tooling and must not ship.
 - `ActionHouse.toc`: shipped files and load order.
-- `.pkgmeta`: files excluded from release packages.
+- `ActionHouse_CheapUpgrades/`: standalone plugin addon with its own TOC,
+  requiring ActionHouse and CheapUpgrades. It ships in the same release zip as
+  a separate top-level addon folder and can be disabled in the AddOns list.
+- `.pkgmeta`: files excluded from release packages and the `move-folders`
+  mapping that places `ActionHouse_CheapUpgrades/` beside `ActionHouse/` in
+  the release zip.
 
 Read the nearby code before changing a module. Follow its existing patterns
 rather than introducing a parallel abstraction.
@@ -136,10 +142,14 @@ rather than introducing a parallel abstraction.
   - Purchases, posts, bids, and cancellations remain confirmation-gated.
   - Do not bypass Blizzard's auction-house throttle or protected-call rules.
   - Do not add unrequested network communication, telemetry, or data sharing.
-- New runtime Lua files must be listed in `ActionHouse.toc` in the correct load
-  order. CI rejects packages where packaged Lua files and TOC entries differ.
+- New ActionHouse runtime Lua files must be listed in `ActionHouse.toc` in the
+  correct load order. Plugin addon files must be listed in
+  `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`. CI rejects packages
+  where packaged Lua files and TOC entries differ.
 - Development-only files must be excluded through `.pkgmeta`; `install.sh` reads
-  the same ignore list so local installs match release zips.
+  the same ignore list so local installs match release zips. The release zip
+  always contains both the `ActionHouse/` and `ActionHouse_CheapUpgrades/`
+  top-level folders.
 
 ## WoW Forever auction data semantics
 
@@ -193,8 +203,8 @@ rather than introducing a parallel abstraction.
 - The tag is the version source of truth for a published release. A local
   version bump is not a release. Use `./release.sh X.Y.Z` only when the user
   explicitly requests a release; it updates release metadata in `CHANGELOG.md`,
-  `ActionHouse.toc`, and `Core.lua` as part of the release commit, then pushes
-  and tags it. Never use `./release.sh` merely to perform or undo a local
+  `ActionHouse.toc`, `ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc`,
+  and `Core.lua` as part of the release commit, then pushes and tags it. Never use `./release.sh` merely to perform or undo a local
   version bump, and never push, tag, or publish unless explicitly asked.
 - The release workflow verifies the commit, preflights and checks the package,
   then uses one packager run so CurseForge and the GitHub Release receive the

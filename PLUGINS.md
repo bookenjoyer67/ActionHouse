@@ -5,12 +5,12 @@ Plugins can contribute two independent things:
 - **Settings** — a plugin-owned tab inside the **Settings** panel.
 - **A page** — a plugin-owned tab inside the separate **Plugins** panel, such as Cheap Upgrades.
 
-Neither appears in the main Buy, Sell, Owned, and Bids strip or in `h`/`l`, `gt`/`gT`, and `:tab`. The bundled Cheap Upgrades page uses this same interface. A plugin may ship inside another addon that depends on ActionHouse.
+Neither appears in the main Buy, Sell, Owned, and Bids strip or in `h`/`l`, `gt`/`gT`, and `:tab`. The separate `ActionHouse_CheapUpgrades` addon ships in the ActionHouse release zip and uses this same interface.
 
 ## Requirements
 
 - Plugins are normal WoW addons. ActionHouse does not download or discover code.
-- A plugin addon should declare `## Dependencies: ActionHouse` so the API exists when its files load. If ActionHouse is optional, use `OptionalDeps` and skip registration when the API is absent.
+- A plugin addon should declare `## Dependencies: ActionHouse` so the API exists when its files load. Plugin-specific requirements, such as `CheapUpgrades`, belong in the same `Dependencies` line so the plugin only loads when they are enabled. If ActionHouse is optional, use `OptionalDeps` and skip registration when the API is absent.
 - Plugins use the public `_G.ActionHouseAPI` table. Do not depend on ActionHouse internal tables or call them directly.
 - The current public API version is `1`.
 
@@ -109,6 +109,7 @@ Getter errors are contained and shown as an error row. Setter errors and `false,
 | `page:Layout()` | Window size, text size, or available space changed. |
 | `page:Render()` | Repaint the page. Called after layout and during UI refreshes. |
 | `page:ApplyTheme()` | ActionHouse theme changed. Re-read colors using `context.colors()`. |
+| `page:UpdateShiftComparison(shift)` | Shift comparison state changed while the page is active. |
 | `page:Key(token, isRepeat)` | The page is active and a key was pressed. Handle navigation and actions here. |
 
 ActionHouse owns the page frame and reserves `Esc`, `h`, `l`, `a`, `d`, `w`, `s`, `[`, `]`, `Tab`, `Shift-Tab`, and `:`. Those keys are not sent to the page. Other keys are sent only while the plugin page is active. Return values from `Key` are ignored.
@@ -123,6 +124,7 @@ The context is deliberately small:
 - `context.close()` — closes the Plugins panel.
 - `context.searchBuy(itemName)` — closes Plugins and runs the normal Buy search for that item. ActionHouse checks auction-house availability and throttle rules.
 - `context.toggleFavorite(item)` — requests a favorite toggle for `{ name, itemID, itemLink, level }`. Returns whether the core request succeeded.
+- `context.openPrompt(options, onSubmit)` — opens ActionHouse's text prompt and returns whether it opened. `options` accepts `prefix`, `text` (or `initialText`), `historyKey`, `completion`, `selectAll`, `suggest`, `onChange`, and `onClosed`; `onSubmit(text)` runs when the user submits. ActionHouse closes the prompt and restores keyboard focus around the submission.
 
 Plugin pages must not register global key bindings or call auction functions directly. They cannot buy, bid, post, cancel, confirm, or invoke protected calls through this API. Requests such as `searchBuy` are performed by ActionHouse using its normal checks and confirmation flows.
 
@@ -130,4 +132,4 @@ Plugin pages must not register global key bindings or call auction functions dir
 
 A page receives key tokens such as `j`, `k`, `Enter`, `Space`, `Left`, `Right`, `Up`, and `Down`. `Esc` closes the panel, and `h`/`l` switch panel tabs, so pages should use arrow keys for internal left/right movement. Route mouse clicks and wheel events on your own controls; ActionHouse does not interpret them for plugin content.
 
-The bundled `Plugins/CheapUpgrades.lua` is the reference implementation for a scrollable page, sorting, selection, mouse controls, and the `searchBuy` and `toggleFavorite` requests.
+The separate `ActionHouse_CheapUpgrades` addon is the reference implementation for a scrollable page, sorting, selection, mouse controls, prompts, tooltips, and the `searchBuy` and `toggleFavorite` requests.

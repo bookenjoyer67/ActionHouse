@@ -456,6 +456,27 @@ function Panel:MakeContext(frame, id)
                 ns.UI:PluginSearchBuy(query)
             end
         end,
+        openPrompt = function(options, onSubmit)
+            if not ns.UI or not ns.UI.prompt or type(options) ~= "table" then
+                return false
+            end
+            local text = options.text
+            if text == nil then
+                text = options.initialText
+            end
+            ns.UI.prompt:Open(
+                options.prefix or ":",
+                tostring(text or ""),
+                options.historyKey,
+                onSubmit,
+                options.completion,
+                options.selectAll,
+                options.suggest,
+                options.onChange,
+                options.onClosed
+            )
+            return true
+        end,
         toggleFavorite = function(item)
             if ns.UI and ns.UI.PluginToggleFavorite then
                 return ns.UI:PluginToggleFavorite(item)

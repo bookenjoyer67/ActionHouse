@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: ActionHouse: Cheap Upgrades
+## Notes: Cheap Upgrades suggestions inside ActionHouse's Plugins panel.
+## Author: Argus
+## Version: 1.0.6
+## X-License: MIT
+## Dependencies: ActionHouse, CheapUpgrades
+## Category: Auction House
+## X-Category: Auctions
+## AllowLoadGameType: camelot
+## X-Compatible-With: forever
+
+ActionHouse_CheapUpgrades.lua
