@@ -79,6 +79,269 @@ local function recentSummary(source)
     return type(source.history) == "table" and type(source.history.recent) == "table" and source.history.recent or nil
 end
 
+local CATEGORY_LABELS = {
+    materials = "Materials",
+    consumables = "Consumables",
+    recipes = "Recipes",
+    gems = "Gems",
+    armor = "Armor",
+    weapons = "Weapons",
+    containers = "Containers",
+    pets = "Pets",
+    other = "Other",
+}
+
+local CATEGORY_ALIASES = {
+    mat = "materials",
+    mats = "materials",
+    material = "materials",
+    materials = "materials",
+    reagent = "materials",
+    reagents = "materials",
+    tradegoods = "materials",
+    consumable = "consumables",
+    consumables = "consumables",
+    recipe = "recipes",
+    recipes = "recipes",
+    gem = "gems",
+    gems = "gems",
+    armor = "armor",
+    weapon = "weapons",
+    weapons = "weapons",
+    container = "containers",
+    containers = "containers",
+    pet = "pets",
+    pets = "pets",
+    other = "other",
+}
+
+local SOURCE_ALIASES = {
+    buy = "buy",
+    live = "buy",
+    auctionator = "auctionator",
+    ator = "auctionator",
+    scan = "auctionator",
+    history = "history",
+    hist = "history",
+}
+
+local FILTER_ALIASES = {
+    cat = "category",
+    category = "category",
+    type = "category",
+    src = "sourceType",
+    source = "sourceType",
+    disc = "discount",
+    discount = "discount",
+    profit = "profit",
+    total = "profit",
+    net = "net",
+    unitprofit = "net",
+    price = "buy",
+    buy = "buy",
+    qty = "qty",
+    quantity = "qty",
+    age = "ageDays",
+    maxage = "ageDays",
+    trend = "trend",
+    quality = "quality",
+    level = "level",
+    name = "name",
+}
+
+local NUMERIC_FILTER_FIELDS = {
+    profit = true,
+    net = true,
+    buy = true,
+    qty = true,
+    ageDays = true,
+    discount = true,
+    quality = true,
+    level = true,
+}
+
+local function parseMoneyNumber(text)
+    text = tostring(text or ""):lower()
+    local plain = tonumber(text)
+    if plain then
+        return plain
+    end
+    local total = 0
+    local found = false
+    local rest = text:gsub("(%d+%.?%d*)([gsc])", function(amount, unit)
+        found = true
+        local number = tonumber(amount) or 0
+        if unit == "g" then
+            total = total + number * 10000
+        elseif unit == "s" then
+            total = total + number * 100
+        else
+            total = total + number
+        end
+        return ""
+    end)
+    if found and rest == "" then
+        return total
+    end
+    return nil
+end
+
+local function parseFilterExpression(expression)
+    local tokens = {}
+    local text = tostring(expression or ""):match("^%s*(.-)%s*$") or ""
+    if text == "" then
+        return tokens
+    end
+    for raw in text:gmatch("%S+") do
+        local negated = raw:sub(1, 1) == "-"
+        local body = negated and raw:sub(2) or raw
+        local key, operator, value = body:match("^([%w_]+)([<>=~!]+)(.+)$")
+        if key then
+            key = FILTER_ALIASES[key:lower()] or key:lower()
+            local lowerValue = value:lower()
+            if key == "category" then
+                lowerValue = CATEGORY_ALIASES[lowerValue] or lowerValue
+            elseif key == "sourceType" then
+                lowerValue = SOURCE_ALIASES[lowerValue] or lowerValue
+            end
+            tokens[#tokens + 1] = {
+                negated = negated,
+                key = key,
+                operator = operator,
+                lower = lowerValue,
+                number = NUMERIC_FILTER_FIELDS[key] and parseMoneyNumber(value) or nil,
+            }
+        else
+            tokens[#tokens + 1] = {
+                negated = negated,
+                lower = body:lower(),
+            }
+        end
+    end
+    return tokens
+end
+
+local function compareFilterToken(row, token)
+    local value = row[token.key]
+    if value == nil then
+        return false
+    end
+    local operator = token.operator
+    local leftNumber = tonumber(value)
+    if leftNumber and token.number then
+        if operator == "=" or operator == "==" then
+            return leftNumber == token.number
+        elseif operator == "~=" or operator == "!=" then
+            return leftNumber ~= token.number
+        elseif operator == ">" then
+            return leftNumber > token.number
+        elseif operator == ">=" then
+            return leftNumber >= token.number
+        elseif operator == "<" then
+            return leftNumber < token.number
+        elseif operator == "<=" then
+            return leftNumber <= token.number
+        end
+        return false
+    end
+    local left = tostring(value):lower()
+    local right = token.lower
+    if operator == "=" or operator == "==" then
+        return left == right
+    elseif operator == "~=" or operator == "!=" then
+        return left ~= right
+    elseif operator == "~" then
+        return left:find(right, 1, true) ~= nil
+    end
+    return false
+end
+
+function Deals:CategoryFor(source)
+    local itemType = tostring(source.itemType or ""):lower()
+    local subType = tostring(source.itemSubType or ""):lower()
+    local classID = tonumber(source.classID)
+    if subType:find("gem", 1, true) or classID == 3 then
+        return "gems", CATEGORY_LABELS.gems
+    elseif itemType == "armor" or classID == 4 then
+        return "armor", CATEGORY_LABELS.armor
+    elseif itemType == "weapon" or classID == 2 then
+        return "weapons", CATEGORY_LABELS.weapons
+    elseif itemType == "recipe" or classID == 9 then
+        return "recipes", CATEGORY_LABELS.recipes
+    elseif itemType == "container" or classID == 1 then
+        return "containers", CATEGORY_LABELS.containers
+    elseif subType:find("pet", 1, true) or itemType == "battle pets" or classID == 17 then
+        return "pets", CATEGORY_LABELS.pets
+    elseif itemType == "consumable" or classID == 0 then
+        return "consumables", CATEGORY_LABELS.consumables
+    elseif itemType == "trade goods" or itemType == "reagent" or classID == 7 then
+        return "materials", CATEGORY_LABELS.materials
+    end
+    return "other", CATEGORY_LABELS.other
+end
+
+function Deals:CategoryLabel(category)
+    return CATEGORY_LABELS[category] or CATEGORY_LABELS.other
+end
+
+function Deals:FilterRows(rows, expression)
+    local tokens = parseFilterExpression(expression)
+    if #tokens == 0 then
+        return rows or {}
+    end
+    local result = {}
+    for _, row in ipairs(rows or {}) do
+        local matched = true
+        for _, token in ipairs(tokens) do
+            local itemMatch
+            if token.key then
+                itemMatch = compareFilterToken(row, token)
+            else
+                local haystack = table
+                    .concat({
+                        tostring(row.name or ""),
+                        tostring(row.categoryLabel or ""),
+                        tostring(row.source or ""),
+                    }, " ")
+                    :lower()
+                itemMatch = haystack:find(token.lower, 1, true) ~= nil
+            end
+            if token.negated then
+                itemMatch = not itemMatch
+            end
+            if not itemMatch then
+                matched = false
+                break
+            end
+        end
+        if matched then
+            result[#result + 1] = row
+        end
+    end
+    return result
+end
+
+function Deals:FilterCompletions()
+    return {
+        "cat=materials ",
+        "cat=consumables ",
+        "cat=recipes ",
+        "cat=gems ",
+        "cat=armor ",
+        "cat=weapons ",
+        "src=buy ",
+        "src=auctionator ",
+        "src=history ",
+        "disc>=25 ",
+        "profit>=1g ",
+        "net>=10s ",
+        "qty>=20 ",
+        "age<=2 ",
+        "trend!=falling ",
+        "quality>=2 ",
+    }
+end
+
 function Deals:Init()
     local db = rawget(_G, "ActionHouseDealFinderDB")
     if type(db) ~= "table" then
@@ -100,7 +363,24 @@ function Deals:Normalize()
     db.flipmaxage = clampInt(db.flipmaxage, self.MIN_FLIP_MAX_AGE, self.MAX_FLIP_MAX_AGE, self.DEFAULT_FLIP_MAX_AGE)
     db.flipqty = clampInt(db.flipqty, self.MIN_FLIP_QTY, self.MAX_FLIP_QTY, self.DEFAULT_FLIP_QTY)
     db.flipfalling = db.flipfalling == true
+    if type(db.filters) ~= "table" then
+        db.filters = {}
+    end
+    for _, tabId in ipairs({ "flip", "vendor", "disenchant" }) do
+        db.filters[tabId] = type(db.filters[tabId]) == "string" and db.filters[tabId] or ""
+    end
     return db
+end
+
+function Deals:GetFilter(tabId)
+    local filters = self:DB().filters
+    return filters and filters[tabId] or ""
+end
+
+function Deals:SetFilter(tabId, expression)
+    local db = self:DB()
+    db.filters[tabId] = tostring(expression or ""):match("^%s*(.-)%s*$") or ""
+    return true
 end
 
 function Deals:DB()
@@ -202,6 +482,7 @@ function Deals:FlipCandidates(universe, opts, formatMoney)
                     local total = net * estimateQty
                     local label = sourceLabel(quote.source, age)
                     local slope = tonumber(recent.slopePct) or 0
+                    local category, categoryLabel = self:CategoryFor(source)
                     local row = copyRowFields({
                         view = "plugin",
                         qty = available,
@@ -214,8 +495,15 @@ function Deals:FlipCandidates(universe, opts, formatMoney)
                         profitUnit = net,
                         estimateQty = estimateQty,
                         source = label,
+                        sourceType = quote.source,
+                        category = category,
+                        categoryLabel = categoryLabel,
+                        trend = trend,
+                        ageDays = age / 86400,
+                        discount = discount,
                         marketDetail = string.format(
-                            "%s  ·  buy %s  ·  resale %s (%d recent, %s %.1f%%/day)  ·  %.0f%% off  ·  net %s/unit after 1c undercut + 5%% cut  ·  available %d, est %d  ·  total %s",
+                            "%s  ·  %s  ·  buy %s  ·  resale %s (%d recent, %s %.1f%%/day)  ·  %.0f%% off  ·  net %s/unit after 1c undercut + 5%% cut  ·  available %d, est %d  ·  total %s",
+                            categoryLabel,
                             label,
                             money(formatMoney, price),
                             money(formatMoney, resale),
@@ -261,16 +549,31 @@ function Deals:VendorCandidates(universe, opts, formatMoney)
             local unitProfit = vendor - price
             local total = unitProfit * qty
             local label = sourceLabel(quote.source, age)
+            local recent = recentSummary(source)
+            local trend = tostring(recent and recent.trend or "stable")
+            local category, categoryLabel = self:CategoryFor(source)
+            local discount = ((vendor - price) / vendor) * 100
             local row = copyRowFields({
                 view = "plugin",
                 qty = qty,
                 buy = price,
+                typical = vendor,
                 vendor = vendor,
+                pct = -discount,
+                valuePct = -discount,
+                net = unitProfit,
                 profit = total,
                 profitUnit = unitProfit,
                 source = label,
+                sourceType = quote.source,
+                category = category,
+                categoryLabel = categoryLabel,
+                trend = trend,
+                ageDays = age / 86400,
+                discount = discount,
                 marketDetail = string.format(
-                    "%s  ·  buy %s  ·  vendor %s  ·  +%s/unit  ·  %s  ·  est vendor profit %s",
+                    "%s  ·  %s  ·  buy %s  ·  vendor %s  ·  +%s/unit  ·  %s  ·  est vendor profit %s",
+                    categoryLabel,
                     label,
                     money(formatMoney, price),
                     money(formatMoney, vendor),

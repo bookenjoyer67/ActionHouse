@@ -6,7 +6,10 @@
 - Expand Deal Finder to merge live Buy, Auctionator scan, and ActionHouse history candidates with source/age labels
 - Score Flip against conservative recent resale after undercut/cut, exclude falling and stale markets by default, and cap quantity for total estimates
 - Expand Vendor candidates across fresh history/Auctionator quotes and conservatively estimate non-live quantities
-- Add public plugin main-tab registration, read-only Buy/deal-universe snapshots (including vendor price, recent history, and source/age), and `ActionHouseAPI.OpenMainTab`
+- Add a Disenchant tab with standard Classic yield tables, material-price valuation, Enchanting warnings, and conservative estimates
+- Expand the deal universe without an arbitrary item cutoff and add category-agnostic item metadata
+- Add persistent per-tab Deal Finder filters with categories, sources, money suffixes, and expression commands
+- Add public plugin main-tab registration, read-only Buy/deal-universe snapshots (including vendor price, item metadata, recent history, and source/age), filter hooks, and `ActionHouseAPI.OpenMainTab`
 
 ## 1.1.1
 

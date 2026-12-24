@@ -99,11 +99,13 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 ### Deal Finder plugin
 
-- The plugin is the separate **ActionHouse: Deal Finder** addon (`ActionHouse_DealFinder`) included in the ActionHouse release zip. It requires only ActionHouse and adds **Flip** and **Vendor** tabs to the right of the core main tabs.
-- Both tabs use a read-only deal universe combining current Buy results, Auctionator scan prices, and ActionHouse price history. Each row is labeled with its source and age: live Buy is preferred, then Auctionator scans, then history. They do not run extra scans or auction queries. Enter or right-click opens the item in the normal Buy flow; the plugin never buys, bids, posts, or vendors automatically.
+- The plugin is the separate **ActionHouse: Deal Finder** addon (`ActionHouse_DealFinder`) included in the ActionHouse release zip. It requires only ActionHouse and adds **Flip**, **Vendor**, and **Disenchant** tabs to the right of the core main tabs.
+- All tabs use a read-only, category-agnostic deal universe combining current Buy results, all scanned Auctionator items, and ActionHouse price history. Each row is labeled with its source and age: live Buy is preferred, then Auctionator scans, then history. They do not run extra scans or auction queries. Enter or right-click opens the item in the normal Buy flow; the plugin never buys, bids, posts, vendors, or disenchants automatically.
 - **Flip** requires recent history (at least 3 samples in 7 days), excludes falling markets by default, and compares buy price against a conservative recent resale (`min(recent median, recent current)`). Net profit uses a 1c undercut plus the 5% auction-house cut. Total profit uses capped quantity (`flipqty`, default 20), while available quantity is shown separately. Configure with `:set flipdiscount=5-90`, `:set flipmaxage=1-30`, `:set flipqty=1-1000`, and `:set flipfalling=on|off`.
 - **Vendor** lists rows whose unit quote is below the NPC vendor sell price, sorted by estimated vendor profit. Live Buy rows use their available quantity; non-live Auctionator/history quotes use a conservative 1-unit estimate until verified in Buy. Items without a positive vendor price are excluded.
-- Commands: `:flip` (alias `:flips`) opens Flip and `:vendor` opens Vendor. `r` refreshes the active deal tab. Estimates are based on recent historical, scan, or vendor values and do not guarantee resale.
+- **Disenchant** uses standard Classic item-level/quality yield tables, conservative minimum yields, fresh material prices, and the 5% auction-house cut to estimate armor/weapon disenchant value and profit. It warns when Enchanting or the required skill is missing, and does not hide candidates.
+- Press `F` on any Deal Finder tab to open its persistent per-tab filter prompt. Filters support categories (`materials`, `consumables`, `recipes`, `gems`, `armor`, `weapons`, `containers`, `pets`, `other`), source (`buy`, `auctionator`, `history`), `disc`, `profit`, `net`, `price`, `qty`, `age`, `trend`, and `quality`, with `g`/`s`/`c` money suffixes. Examples: `cat=materials src=auctionator profit>=1g disc>=25 qty>=20 age<=2`; `:filter <expr>` also applies to the active deal tab.
+- Commands: `:flip` (alias `:flips`) opens Flip, `:vendor` opens Vendor, and `:disenchant` (alias `:de`) opens Disenchant. `r` refreshes the active deal tab. Estimates are based on recent historical, scan, vendor, or disenchant-material values and do not guarantee resale.
 
 ### Price history
 
@@ -270,6 +272,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:upgrades` | open the Cheap Upgrades page in the Plugins panel (when its plugin addon is enabled) |
 | `:flip` / `:flips` | open the Deal Finder Flip tab (when its plugin addon is enabled) |
 | `:vendor` | open the Deal Finder Vendor tab (when its plugin addon is enabled) |
+| `:disenchant` / `:de` | open the Deal Finder Disenchant tab (when its plugin addon is enabled) |
 | `:tab <name>` | switch among the main tabs, including plugin-contributed tabs |
 | `:b` / `:blizzard` | return to Blizzard's auction house |
 | `:q` | close ActionHouse and the auction house |

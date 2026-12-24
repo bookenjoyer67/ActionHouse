@@ -43,7 +43,6 @@ local DETAIL_FIELDS = {
     "itemKey",
 }
 
-local DEAL_UNIVERSE_LIMIT = 1500
 local dealUniverseBaseCache = nil
 
 local MODE_COLORS = {
@@ -1783,25 +1782,17 @@ local function buildDealUniverseBase()
     end
     local now = History:Now()
     local map = {}
-    local count = 0
     if store and type(store.items) == "table" then
         for key in pairs(store.items) do
-            if count >= DEAL_UNIVERSE_LIMIT then
-                break
-            end
             local record = History:GetRecordByKey(key)
             local entry = historyEntryFor(key, record, now)
             if entry then
                 map[key] = entry
-                count = count + 1
             end
         end
     end
     if Market and type(Market.AllHistoryKeys) == "function" and Market:Available() then
         for _, info in ipairs(Market:AllHistoryKeys(true) or {}) do
-            if count >= DEAL_UNIVERSE_LIMIT then
-                break
-            end
             local itemID = tonumber(info and info.itemID)
             if itemID then
                 local dbKey = type(info.dbKey) == "string" and info.dbKey or nil
@@ -1852,7 +1843,6 @@ local function buildDealUniverseBase()
                                 thirtyTypical = thirty and thirty.median or nil,
                             },
                         }
-                        count = count + 1
                     end
                 end
             end
@@ -1897,6 +1887,12 @@ function UI:GetDealUniverseSnapshot()
             entry.itemLink = meta.link or entry.itemLink
             entry.quality = meta.quality or entry.quality or 1
             entry.icon = meta.icon or entry.icon
+            entry.level = tonumber(meta.itemLevel) or entry.level or 0
+            entry.itemType = meta.itemType or entry.itemType
+            entry.itemSubType = meta.itemSubType or entry.itemSubType
+            entry.equipLoc = meta.equipLoc or entry.equipLoc
+            entry.classID = meta.classID or entry.classID
+            entry.subclassID = meta.subclassID or entry.subclassID
             entry.vendorPrice = tonumber(meta.vendorPrice) or 0
         else
             entry.vendorPrice = tonumber(entry.vendorPrice) or 0
@@ -1908,16 +1904,26 @@ function UI:GetDealUniverseSnapshot()
     for _, row in ipairs(live) do
         if row.itemID then
             local key = History and History:KeyFor(row.itemID, row.itemKey) or tostring(row.itemID)
+            local rowMeta = ns.Auction and type(ns.Auction.GetItemMeta) == "function"
+                    and ns.Auction:GetItemMeta(tonumber(row.itemID))
+                or nil
             local entry = byKey[key]
             if not entry then
                 entry = {
-                    name = row.name,
+                    name = (rowMeta and rowMeta.name) or row.name,
                     itemID = row.itemID,
                     itemKey = copySimpleTable(row.itemKey),
                     itemLink = row.itemLink,
                     quality = row.quality,
                     icon = row.icon,
-                    level = row.level,
+                    level = rowMeta and tonumber(rowMeta.itemLevel) and tonumber(rowMeta.itemLevel) > 0
+                            and tonumber(rowMeta.itemLevel)
+                        or row.level,
+                    itemType = rowMeta and rowMeta.itemType or nil,
+                    itemSubType = rowMeta and rowMeta.itemSubType or nil,
+                    equipLoc = rowMeta and rowMeta.equipLoc or nil,
+                    classID = rowMeta and rowMeta.classID or nil,
+                    subclassID = rowMeta and rowMeta.subclassID or nil,
                     kind = row.kind,
                     status = row.status,
                     seller = row.seller,
@@ -1927,12 +1933,16 @@ function UI:GetDealUniverseSnapshot()
                 result[#result + 1] = entry
                 byKey[key] = entry
             else
-                entry.name = row.name or entry.name
+                entry.name = (rowMeta and rowMeta.name) or row.name or entry.name
                 entry.itemKey = copySimpleTable(row.itemKey) or entry.itemKey
                 entry.itemLink = row.itemLink or entry.itemLink
                 entry.quality = row.quality or entry.quality
                 entry.icon = row.icon or entry.icon
-                entry.level = row.level or entry.level
+                if rowMeta and tonumber(rowMeta.itemLevel) and tonumber(rowMeta.itemLevel) > 0 then
+                    entry.level = tonumber(rowMeta.itemLevel)
+                else
+                    entry.level = row.level or entry.level
+                end
                 entry.kind = row.kind or entry.kind
                 entry.status = row.status or entry.status
                 entry.seller = row.seller or entry.seller
@@ -3413,6 +3423,18 @@ function UI:SetFilter(text)
     end
     if self:IsLive() then
         self:SetMessage("Local row filters are unavailable on live Buy; press F or use :filters for server filters.", true)
+        return
+    end
+    local pluginTab = self:GetPluginTab(self.state.tab)
+    if pluginTab and type(pluginTab.setFilter) == "function" then
+        local ok, err = pcall(pluginTab.setFilter, tostring(text or ""), ns.Plugins:MakeMainTabContext(pluginTab))
+        if not ok then
+            self:SetMessage("Plugin filter failed: " .. tostring(err), true)
+            return
+        end
+        self:LoadRows(false)
+        self:Refresh()
+        self:SetMessage(text ~= "" and ("Filter: " .. tostring(text)) or "Filter cleared.")
         return
     end
     self.state:SetFilter(text)

@@ -2730,7 +2730,11 @@ local function RunDealFinderUnitTests()
     local dealsChunk, dealsErr = loadfile("ActionHouse_DealFinder/Deals.lua")
     assert(dealsChunk, dealsErr)
     dealsChunk("ActionHouse_DealFinder", pluginNs)
+    local disenchantChunk, disenchantErr = loadfile("ActionHouse_DealFinder/Disenchant.lua")
+    assert(disenchantChunk, disenchantErr)
+    disenchantChunk("ActionHouse_DealFinder", pluginNs)
     local Deals = pluginNs.Deals
+    local Disenchant = pluginNs.Disenchant
     local db = Deals:Init()
     check(
         "deal finder initializes settings defaults",
@@ -2875,6 +2879,125 @@ local function RunDealFinderUnitTests()
     universe[1].name = "Mutated"
     check("deal finder flip copies source rows", deep.name == "Deep Discount")
 
+    local categoryCases = {
+        { itemType = "Trade Goods", classID = 7, expected = "materials" },
+        { itemType = "Consumable", classID = 0, expected = "consumables" },
+        { itemType = "Recipe", classID = 9, expected = "recipes" },
+        { itemType = "Gem", classID = 3, expected = "gems" },
+        { itemType = "Armor", classID = 4, expected = "armor" },
+        { itemType = "Weapon", classID = 2, expected = "weapons" },
+        { itemType = "Container", classID = 1, expected = "containers" },
+        { itemType = "Miscellaneous", itemSubType = "Battle Pets", classID = 17, expected = "pets" },
+    }
+    local categoriesOk = true
+    for _, case in ipairs(categoryCases) do
+        if Deals:CategoryFor(case) ~= case.expected then
+            categoriesOk = false
+            break
+        end
+    end
+    check("deal finder classifies item categories", categoriesOk)
+    local filterRows = {
+        {
+            name = "Cheap Ore",
+            category = "materials",
+            categoryLabel = "Materials",
+            source = "Buy",
+            sourceType = "buy",
+            profit = 25000,
+            net = 500,
+            buy = 100,
+            qty = 50,
+            ageDays = 0,
+            discount = 40,
+            trend = "stable",
+        },
+        {
+            name = "Cheap Potion",
+            category = "consumables",
+            categoryLabel = "Consumables",
+            source = "Auctionator 1d",
+            sourceType = "auctionator",
+            profit = 5000,
+            net = 100,
+            buy = 200,
+            qty = 50,
+            ageDays = 1,
+            discount = 20,
+            trend = "falling",
+        },
+    }
+    local filtered = Deals:FilterRows(filterRows, "cat=mats src=buy profit>=1g disc>=25 qty>=20 -trend=falling")
+    check(
+        "deal finder filter supports category, source, aliases, money, and negation",
+        #filtered == 1 and filtered[1].name == "Cheap Ore"
+    )
+    local sourceFiltered = Deals:FilterRows(filterRows, "src=ator profit>=50s")
+    check("deal finder filter supports source alias and money suffix", #sourceFiltered == 1 and sourceFiltered[1].name == "Cheap Potion")
+    check("deal finder filter keeps non-matches out", #Deals:FilterRows(filterRows, "cat=recipes") == 0)
+    Deals:SetFilter("flip", "cat=materials profit>=1g")
+    check("deal finder persists per-tab filter", Deals:GetFilter("flip") == "cat=materials profit>=1g")
+    Deals:SetFilter("flip", "")
+
+    local materialUniverse = {
+        {
+            name = "Glowing Armor",
+            itemID = 2772,
+            quality = 3,
+            level = 35,
+            itemType = "Armor",
+            itemSubType = "Mail",
+            classID = 4,
+            quote = { price = 300, qty = 5, source = "buy", age = 0 },
+        },
+        {
+            name = "Vision Dust",
+            itemID = 11137,
+            quote = { price = 100, qty = 100, source = "history", age = 3600 },
+        },
+        {
+            name = "Lesser Mystic Essence",
+            itemID = 11134,
+            quote = { price = 200, qty = 100, source = "history", age = 3600 },
+        },
+        {
+            name = "Cheap Consumable",
+            itemID = 2773,
+            quality = 1,
+            level = 10,
+            itemType = "Consumable",
+            classID = 0,
+            quote = { price = 10, qty = 10, source = "buy", age = 0 },
+        },
+    }
+    local disenchant = Disenchant:Candidates(materialUniverse, { maxAgeDays = 7, qtyCap = 20 }, function(value)
+        return value .. "c"
+    end, 0)
+    check(
+        "deal finder disenchant computes conservative minimum material value",
+        #disenchant == 1
+            and disenchant[1].name == "Glowing Armor"
+            and disenchant[1].buy == 300
+            and disenchant[1].typical == 380
+            and disenchant[1].net == 80
+            and disenchant[1].profit == 400
+            and disenchant[1].category == "armor"
+    )
+    check(
+        "deal finder disenchant warns when enchanting is missing",
+        disenchant[1].marketDetail:find("Enchanting required", 1, true) ~= nil
+    )
+    local disenchantSkilled = Disenchant:Candidates(materialUniverse, { maxAgeDays = 7, qtyCap = 20 }, nil, 200)
+    check(
+        "deal finder disenchant handles eligible skill",
+        #disenchantSkilled == 1 and not disenchantSkilled[1].marketDetail:find("WARNING", 1, true)
+    )
+    local missingMaterial = Disenchant:Candidates({
+        materialUniverse[1],
+        materialUniverse[2],
+    }, { maxAgeDays = 7, qtyCap = 20 }, nil, 0)
+    check("deal finder disenchant excludes missing material prices", #missingMaterial == 0)
+
     local vendorUniverse = {
         {
             name = "Vendor A",
@@ -2998,11 +3121,13 @@ local function RunDealFinderUnitTests()
             and registered.settings.items[4].kind == "switch"
     )
     check(
-        "deal finder registers Flip and Vendor main tabs",
+        "deal finder registers Flip, Vendor, and Disenchant main tabs",
         tabs.flip
             and tabs.vendor
+            and tabs.disenchant
             and tabs.flip.name == "Flip"
             and tabs.vendor.name == "Vendor"
+            and tabs.disenchant.name == "Disenchant"
             and tabs.flip.defaultSort.field == "profit"
             and tabs.flip.defaultSort.asc == false
     )
@@ -3061,21 +3186,25 @@ local function RunDealFinderUnitTests()
     registered.settings.items[4].set(false)
     tabs.flip.getRows(context)
     check(
-        "deal finder registers flip/vendor commands and status",
+        "deal finder registers flip/vendor/disenchant commands and status",
         commands.flip ~= nil
             and commands.flip.aliases[1] == "flips"
             and commands.vendor ~= nil
+            and commands.disenchant ~= nil
+            and commands.disenchant.aliases[1] == "de"
             and type(statusCallback) == "function"
     )
     commands.flip.run("")
     commands.vendor.run("")
-    check("deal finder commands open their main tabs", openedTab == "vendor")
+    commands.disenchant.run("")
+    check("deal finder commands open their main tabs", openedTab == "disenchant")
     local status = statusCallback()
     check(
         "deal finder status reports threshold and candidate counts",
         status:find("flip threshold: 30%", 1, true) ~= nil
             and status:find("flip rows: 1", 1, true) ~= nil
-            and status:find("vendor rows: 2", 1, true) ~= nil,
+            and status:find("vendor rows: 2", 1, true) ~= nil
+            and status:find("disenchant rows:", 1, true) ~= nil,
         tostring(status)
     )
 

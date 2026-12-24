@@ -246,14 +246,22 @@ handle:AddMainTab({
         end
         return rows
     end,
+    -- Optional rich filter hooks:
+    onKey = function(token, isRepeat, context)
+        -- e.g. open context.openPrompt(...) for a filter prompt; return true when handled
+        return false
+    end,
+    getFilter = function() return "" end,
+    setFilter = function(expression) end,
 })
 ```
 
 - Core renders rows with the normal list, including navigation aliases, local filters, sorting, mouse selection, wheel scrolling, and details. Supported column keys include `index`, `name`, `qty`, `buy`, `vendor`, `typical`, `pct`, `net`, `profit`, `source`, `status`, `time`, and `value`; row fields with those names are rendered by core.
 - `defaultSort.field` can name any row field, including custom numeric fields such as `profit`.
 - `context.getBuyRows()` returns copies of the current Buy rows with item identity, unit price, quantity, vendor price, and a `value` summary (`typical`, `pct`, `count`, `span`, `auctionatorCount`) when confident history exists. Plugins cannot mutate live rows.
-- `context.getDealUniverse()` returns a bounded, cached snapshot merging live Buy rows, Auctionator scan data, and ActionHouse history. Each entry includes item identity, vendor price, `quote` (`price`, `qty`, `source` = `buy`/`auctionator`/`history`, `age` in seconds), and `history.recent`/`history.thirty` summaries (`current`, `median`, `count`, `trend`, `slopePct`, last quote time/qty). Snapshots are copies; plugins cannot mutate live data.
-- `context` also provides `tabId`, `pluginId`, `apiVersion`, `formatMoney`, `notify`, `setMessage`, `getTab`, `getMode`, `getAuctionHouseState`, and `isPluginEnabled`.
+- `context.getDealUniverse()` returns a cached snapshot merging all live Buy rows, all scanned Auctionator keys, and ActionHouse history without an arbitrary item cutoff. Each entry includes item identity, vendor price, item metadata (`itemType`, `itemSubType`, `classID`, `subclassID`, `equipLoc`, `level`, `quality`), `quote` (`price`, `qty`, `source` = `buy`/`auctionator`/`history`, `age` in seconds), and `history.recent`/`history.thirty` summaries (`current`, `median`, `count`, `trend`, `slopePct`, last quote time/qty). Snapshots are copies; plugins cannot mutate live data.
+- `context` also provides `tabId`, `pluginId`, `apiVersion`, `formatMoney`, `notify`, `setMessage`, `openPrompt`, `refreshTab`, `getTab`, `getMode`, `getAuctionHouseState`, and `isPluginEnabled`.
+- `getFilter`/`setFilter` integrate with `:filter` on the active tab; `onKey` receives keys from the active plugin tab before core list handling, enabling prompt-based rich filters. Use `context.openPrompt` and `context.refreshTab` to edit/apply plugin-owned filters.
 - `Enter`/`Space` and right-click on a plugin tab row open the selected item in the normal Buy flow through ActionHouse’s existing search/confirmation handling. Plugin tabs do not receive direct protected auction calls.
 - Plugin main tabs are always placed to the right of the core Buy, Sell, Owned, and Bids tabs, in plugin registration order. The placement is standard for every plugin addon; descriptors do not choose a core-tab insertion point.
 - Main tabs are shown only while the plugin is enabled and available. Disabling or unregistering removes them, removes them from `:tab` completion, and falls back to Buy if the active tab disappears. `ActionHouseAPI.OpenMainTab(id)` opens an enabled tab by id.
