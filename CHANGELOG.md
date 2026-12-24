@@ -21,7 +21,7 @@
 ## 1.0.0
 
 - Drop auction-house session caches when the auction house closes, compact Owned market results to per-price summaries, and report market/session cache sizes in `:mem`.
-- Leaving Owned cancels its market scan but keeps the last displayed labels; returning shows those values immediately and starts a fresh background scan that updates rows in place.
+- Switching away from and back to Owned keeps the existing market labels and resumes the background queue without restarting completed checks; manual Owned refresh (`r`) forces a fresh scan.
 - Replace the automatic Owned Auctionator scan with an interruptible market scan that shows progress and pause state in the status bar and yields to user auction-house operations.
 - Never undercut from stale owned data when auto-pricing: refresh owned listings before applying the competitive self-undercut rule, and fall back to not undercutting if freshness cannot be confirmed.
 - Refresh Owned market checks after listing changes and every 30 seconds while keeping the last known label visible until its replacement arrives.

@@ -1212,13 +1212,6 @@ function UI:SetTab(tab)
     self:ClearShiftComparison()
     if ns.Manage and self.state.tab == "owned" and tab ~= "owned" then
         ns.Manage.cancelPin = nil
-        if type(ns.Manage.ResetOwnedMarket) == "function" then
-            ns.Manage:ResetOwnedMarket()
-        end
-    elseif ns.Manage and self.state.tab ~= "owned" and tab == "owned" then
-        if type(ns.Manage.ResetOwnedMarket) == "function" then
-            ns.Manage:ResetOwnedMarket()
-        end
     end
     self.hoverUpgrade = nil
     self.hoverUpgradeRow = nil
@@ -3425,6 +3418,9 @@ function UI:RefreshAll()
         ns.Sell:RefreshBags()
         self:SetMessage("Refreshing bags.")
     elseif self.state.tab == "owned" then
+        if type(ns.Manage.RefreshOwnedMarket) == "function" then
+            ns.Manage:RefreshOwnedMarket()
+        end
         ns.Manage:RefreshOwned()
     elseif self.state.tab == "bids" then
         ns.Manage:RefreshBids()
