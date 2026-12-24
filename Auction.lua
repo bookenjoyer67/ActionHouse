@@ -6,6 +6,7 @@ ns.Auction = Auction
 local QUERY_TIMEOUT = 10
 local DETAIL_REFRESH_DELAY = 0.5
 local ITEM_BUYOUT_FALLBACK = 1.5
+local SAME_QUERY_REFRESH_WINDOW = 2
 local CACHE_LIMIT = 500
 
 local function getAPI()
@@ -53,6 +54,37 @@ end
 
 local function trim(text)
     return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function nowSeconds()
+    local fn = rawget(_G, "GetTime")
+    if type(fn) == "function" then
+        local ok, value = pcall(fn)
+        if ok and tonumber(value) then
+            return tonumber(value)
+        end
+    end
+    return 0
+end
+
+local function sameValue(left, right)
+    if type(left) ~= type(right) then
+        return false
+    end
+    if type(left) ~= "table" then
+        return left == right
+    end
+    for key, value in pairs(left) do
+        if not sameValue(value, right[key]) then
+            return false
+        end
+    end
+    for key in pairs(right) do
+        if left[key] == nil then
+            return false
+        end
+    end
+    return true
 end
 
 local function itemKeyString(itemKey)
@@ -433,6 +465,8 @@ end
 function Auction:ResetBrowseRequests()
     self.browseRequests = {}
     self.pendingBrowseToken = nil
+    self.lastBrowseQuery = nil
+    self.lastBrowseQueryAt = nil
 end
 
 function Auction:NoteIgnoredBrowseEvent()
@@ -826,6 +860,7 @@ function Auction:OnClose()
     self.favoritesQuery = false
     self.exactSearch = false
     self.browseQueued = nil
+    self.browseQueuedForce = nil
     self.queryRaw = ""
     self.category = nil
     self.filters = ns.Filters and ns.Filters.Default() or nil
@@ -866,7 +901,7 @@ function Auction:ParseSearchInput(text)
     return { raw = raw, text = raw, exact = false }
 end
 
-function Auction:Search(text)
+function Auction:Search(text, force)
     if scanLocked() then
         return
     end
@@ -923,6 +958,33 @@ function Auction:Search(text)
         previousRows = self.browseSnapshot or {}
     end
 
+    local prospectiveText = parsed and parsed.text or self.queryText
+    local prospectiveExact = parsed and parsed.exact
+    if prospectiveExact == nil then
+        prospectiveExact = self.exactSearch
+    end
+    local exactItemSearch = parsed and parsed.exact and parsed.itemID ~= nil
+    if
+        not force
+        and not exactItemSearch
+        and self.mode == "browse"
+        and self.hasQueried
+        and not self.favoritesQuery
+        and self.lastBrowseQuery
+        and (self.pending == nil or self.pending == "browse")
+    then
+        local query = self:BuildBrowseQuery(prospectiveText, prospectiveExact, nextCategory)
+        if sameValue(query, self.lastBrowseQuery) then
+            local pendingBrowse = self.pending == "browse"
+            local age = nowSeconds() - (self.lastBrowseQueryAt or 0)
+            if pendingBrowse or (self.lastError == nil and age >= 0 and age <= SAME_QUERY_REFRESH_WINDOW) then
+                self.browseQueued = nil
+                self.browseQueuedForce = nil
+                return
+            end
+        end
+    end
+
     if self.pending == "browse" then
         if parsed then
             self.queryText = parsed.text
@@ -935,12 +997,14 @@ function Auction:Search(text)
         self.mode = "browse"
         self.detail = nil
         self.browseQueued = text
+        self.browseQueuedForce = force and true or nil
         self.diagnostics = self.diagnostics or {}
         self.diagnostics.queuedSearches = (self.diagnostics.queuedSearches or 0) + 1
         self:Notify("Search queued...")
         return
     end
     self.browseQueued = nil
+    self.browseQueuedForce = nil
 
     if parsed then
         self.queryText = parsed.text
@@ -980,6 +1044,34 @@ function Auction:Search(text)
     self:SendBrowseSearch()
 end
 
+function Auction:BuildBrowseQuery(searchText, exactSearch, category)
+    local filters = {}
+    local minLevel, maxLevel
+    if ns.Filters then
+        filters = ns.Filters.BuildFilterList(self.filters, exactSearch)
+        minLevel, maxLevel = ns.Filters.LevelFields(self.filters)
+    end
+    local itemClassFilters = {}
+    if category and ns.Categories then
+        if ns.Categories.ToFilters then
+            itemClassFilters = ns.Categories.ToFilters(category)
+        else
+            local classFilter = ns.Categories.ToFilter(category)
+            if classFilter then
+                itemClassFilters[1] = classFilter
+            end
+        end
+    end
+    return {
+        searchString = searchText or "",
+        minLevel = minLevel,
+        maxLevel = maxLevel,
+        sorts = self:GetBrowseSorts(),
+        filters = filters,
+        itemClassFilters = itemClassFilters,
+    }
+end
+
 function Auction:SendBrowseSearch()
     if scanLocked() then
         return false
@@ -990,39 +1082,18 @@ function Auction:SendBrowseSearch()
         return
     end
 
-    local filters = {}
-    local minLevel, maxLevel
-    if ns.Filters then
-        filters = ns.Filters.BuildFilterList(self.filters, self.exactSearch)
-        minLevel, maxLevel = ns.Filters.LevelFields(self.filters)
-    end
-    local itemClassFilters = {}
-    if self.category and ns.Categories then
-        if ns.Categories.ToFilters then
-            itemClassFilters = ns.Categories.ToFilters(self.category)
-        else
-            local classFilter = ns.Categories.ToFilter(self.category)
-            if classFilter then
-                itemClassFilters[1] = classFilter
-            end
-        end
-    end
-    local query = {
-        searchString = self.queryText or "",
-        minLevel = minLevel,
-        maxLevel = maxLevel,
-        sorts = self:GetBrowseSorts(),
-        filters = filters,
-        itemClassFilters = itemClassFilters,
-    }
-
+    local query = self:BuildBrowseQuery(self.queryText, self.exactSearch, self.category)
     local sent, sendErr = call("SendBrowseQuery", query)
     if not sent then
+        self.lastBrowseQuery = nil
+        self.lastBrowseQueryAt = nil
         self.lastError = "Browse query failed: " .. tostring(sendErr)
         self:Notify(self.lastError, true)
         return
     end
 
+    self.lastBrowseQuery = query
+    self.lastBrowseQueryAt = nowSeconds()
     self.requestSeq = (self.requestSeq or 0) + 1
     local token = self.requestSeq
     self.pending = "browse"
@@ -2860,12 +2931,17 @@ function Auction:OnEvent(event, ...)
         end
         self:ClearPending()
         self.lastError = nil
+        if self.lastBrowseQuery then
+            self.lastBrowseQueryAt = nowSeconds()
+        end
         if self.browseQueued then
             local queued = self.browseQueued
+            local queuedForce = self.browseQueuedForce
             self.browseQueued = nil
+            self.browseQueuedForce = nil
             self.diagnostics = self.diagnostics or {}
             self.diagnostics.supersededSearches = (self.diagnostics.supersededSearches or 0) + 1
-            self:Search(queued)
+            self:Search(queued, queuedForce)
             return
         end
         self.rows = {}
@@ -2911,8 +2987,10 @@ function Auction:OnEvent(event, ...)
         self:ClearPending()
         if self.browseQueued then
             local queued = self.browseQueued
+            local queuedForce = self.browseQueuedForce
             self.browseQueued = nil
-            self:Search(queued)
+            self.browseQueuedForce = nil
+            self:Search(queued, queuedForce)
             return
         end
         self.lastError = "Auction house browse failed."
