@@ -1337,9 +1337,10 @@ function Sell:GetFormStacks(form)
     }
 end
 
-function Sell:GetFormQuantity(form)
+function Sell:GetFormQuantity(form, stacks)
+    stacks = stacks or self:GetFormStacks(form)
     local total = 0
-    for _, stack in ipairs(self:GetFormStacks(form)) do
+    for _, stack in ipairs(stacks) do
         total = total + (tonumber(stack.quantity) or 0)
     end
     return total
@@ -1461,7 +1462,7 @@ function Sell:AdjustField(form, key, delta)
     return false
 end
 
-function Sell:GetDeposit(form)
+function Sell:GetDeposit(form, stacks)
     if not form then
         return nil
     end
@@ -1469,7 +1470,7 @@ function Sell:GetDeposit(form)
     if not durationField then
         return nil
     end
-    local stacks = self:GetFormStacks(form)
+    stacks = stacks or self:GetFormStacks(form)
     if #stacks == 0 then
         return nil
     end
@@ -1502,11 +1503,11 @@ function Sell:GetDeposit(form)
     return ok and tonumber(value) or nil
 end
 
-function Sell:GetTotal(form)
+function Sell:GetTotal(form, stacks)
     if not form then
         return 0
     end
-    local quantity = self:GetFormQuantity(form)
+    local quantity = self:GetFormQuantity(form, stacks)
     if form.commodity then
         local unit = self:GetField(form, "unitPrice")
         return (unit and unit.value or 0) * quantity
