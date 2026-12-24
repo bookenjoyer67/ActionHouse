@@ -801,6 +801,8 @@ function SellForm:ApplyTheme()
     for _, option in ipairs(self.durationOptions or {}) do
         self:StyleDurationOption(option)
     end
+    self.progressState = nil
+    self.progressSnapshot = nil
     if self.form then
         self:Render()
     end
@@ -1158,7 +1160,23 @@ function SellForm:Render()
         self:Layout()
     end
 
-    local stacks = ns.Sell:GetFormStacks(form)
+    local quantityField = ns.Sell:GetField(form, "quantity")
+    local quantityKey = quantityField and quantityField.value or nil
+    local stacks
+    if
+        self.stacksCacheForm == form
+        and self.stacksCacheQuantity == quantityKey
+        and self.stacksCacheRef == form.stacks
+        and self.stacksCacheValue
+    then
+        stacks = self.stacksCacheValue
+    else
+        stacks = ns.Sell:GetFormStacks(form)
+        self.stacksCacheForm = form
+        self.stacksCacheQuantity = quantityKey
+        self.stacksCacheRef = form.stacks
+        self.stacksCacheValue = stacks
+    end
     local quantity = ns.Sell:GetFormQuantity(form, stacks)
     if form.stacks then
         self.itemLine:SetText(

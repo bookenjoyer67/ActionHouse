@@ -941,7 +941,7 @@ function History:SyncAuctionator(scope)
     end
 
     if scope == "all" and type(Auctionator.AllHistoryKeys) == "function" then
-        for _, entry in ipairs(Auctionator:AllHistoryKeys()) do
+        for _, entry in ipairs(Auctionator:AllHistoryKeys(true)) do
             add(entry.itemID, nil, nil, { dbKey = entry.dbKey })
         end
     end

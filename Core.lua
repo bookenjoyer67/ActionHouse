@@ -173,6 +173,21 @@ local function showUsage()
     ns:Print("  :back  :tab <name>  :b / :blizzard  :q  :reload")
 end
 
+local storesInitialized = false
+
+local function initStores()
+    if storesInitialized then
+        return
+    end
+    storesInitialized = true
+    if ns.History then
+        ns.History:Init()
+    end
+    if ns.ItemIndex then
+        ns.ItemIndex:Init()
+    end
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
@@ -189,12 +204,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         local addon = ...
         if addon == ADDON_NAME then
             initDatabase()
-            if ns.History then
-                ns.History:Init()
-            end
-            if ns.ItemIndex then
-                ns.ItemIndex:Init()
-            end
+            initStores()
         end
         return
     end
@@ -203,12 +213,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         if not ns.db then
             initDatabase()
         end
-        if ns.History then
-            ns.History:Init()
-        end
-        if ns.ItemIndex then
-            ns.ItemIndex:Init()
-        end
+        initStores()
         if not ns.Compat:IsForever() then
             ns.disabled = true
             ns:Print("this build targets WoW Forever (wowf, Interface 16001). Client is not supported.")

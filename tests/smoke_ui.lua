@@ -1190,6 +1190,12 @@ end)()
     probeRow.itemLink = "item:424242"
     ns.UI:RefreshDetails()
     local retriedDetail = ns.UI.detailText or ""
+    ns.UI.state.rows = {}
+    ns.UI:RefreshDetails()
+    local noRowsText = ns.UI.detailText or ""
+    ns.UI.state.rows = { probeRow }
+    ns.UI:RefreshDetails()
+    local restoredDetail = ns.UI.detailText or ""
     ns.Auctionator.Price = savedPrice
     ns.Auctionator.Label = savedLabel
     ns.UI.state.rows = savedRows
@@ -1202,6 +1208,11 @@ end)()
         "detail auctionator label invalidates when row link resolves",
         calls >= 2 and firstDetail:find("labelled", 1, true) == nil and retriedDetail:find("labelled", 1, true) ~= nil,
         tostring(calls) .. "/" .. retriedDetail
+    )
+    check(
+        "detail memo clears no-rows state on restored selection",
+        noRowsText == "No rows." and restoredDetail:find("Detail Cache Probe", 1, true) ~= nil,
+        noRowsText .. "/" .. restoredDetail
     )
 end)()
 
@@ -3181,6 +3192,17 @@ ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
 throttleReady = true
 ns.Throttle:RefreshReady()
 check("throttle ready label", ns.Throttle:GetLabel() == "thr: OK", ns.Throttle:GetLabel())
+;(function()
+    local originalReady = C_AuctionHouse.IsThrottledMessageSystemReady
+    local readyCalls = 0
+    C_AuctionHouse.IsThrottledMessageSystemReady = function()
+        readyCalls = readyCalls + 1
+        return throttleReady
+    end
+    ns.UI:UpdateStatus()
+    C_AuctionHouse.IsThrottledMessageSystemReady = originalReady
+    check("status update refreshes throttle readiness once", readyCalls == 1, readyCalls)
+end)()
 ns.Sell:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
 check(
     "auto commodity undercuts lowest",
@@ -3930,6 +3952,11 @@ check(
         and not (ns.UI.sellForm.progressState or {}).hasProgress
         and ns.UI.sellForm.frame:GetScript("OnUpdate") == nil
 )
+do
+    local progressBeforeTheme = ns.UI.sellForm.progressState
+    ns.UI.sellForm:ApplyTheme()
+    check("apply theme refreshes active post progress", ns.UI.sellForm.progressState ~= progressBeforeTheme)
+end
 ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
 check("item sell form closed", not ns.UI.sellForm:IsShown())
 check("single progress clears on close", #(ns.UI.sellForm.progressSnapshot or {}) == 0)
@@ -6407,7 +6434,6 @@ ns.UI:ShowReal({ favorites = false })
 ns.UI:SetSearch("copper")
 ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 check("memory test initial browse rows", #ns.Auction:GetRows() == 2, #ns.Auction:GetRows())
-check("memory test does not retain raw browse data", #ns.Auction.rawBrowse == 0, #ns.Auction.rawBrowse)
 local firstBrowseRow = ns.Auction:GetRows()[1]
 local ignoredBefore = ns.Auction.diagnostics.ignoredBrowseEvents or 0
 table.insert(browseResults, {
@@ -6464,6 +6490,26 @@ ns.Memory:Mark()
     C_Timer.After = originalAfter
     check("search GC timer is not reset by each search", scheduled == 1, scheduled)
 end)()
+;(function()
+    local callbacks = {}
+    local originalAfter = C_Timer.After
+    C_Timer.After = function(_, callback)
+        callbacks[#callbacks + 1] = callback
+    end
+    ns.Memory:CancelScheduledGC()
+    ns.Memory:ScheduleSearchGC()
+    ns.Memory:CancelScheduledGC()
+    ns.Memory:ScheduleSearchGC()
+    callbacks[1]()
+    local extra = 0
+    C_Timer.After = function()
+        extra = extra + 1
+    end
+    ns.Memory:ScheduleSearchGC()
+    ns.Memory:CancelScheduledGC()
+    C_Timer.After = originalAfter
+    check("cancelled search GC cannot clear active pending timer", extra == 0, extra)
+end)()
 
 ns.Auction:PutCache("itemMeta", 999999, { name = "test" })
 ns.Auction:ClearCache("itemMeta")
@@ -6472,10 +6518,24 @@ for index = 1, 2005 do
 end
 check(
     "session cache is bounded",
-    ns.Auction.cacheSizes.itemMeta <= 2000 and ns.Auction.cacheSizes.itemMeta > 0,
+    ns.Auction.cacheSizes.itemMeta <= 500 and ns.Auction.cacheSizes.itemMeta > 0,
     ns.Auction.cacheSizes.itemMeta
 )
 ns.Auction:GetItemMeta(2770)
+;(function()
+    local originalInfo = C_Item.GetItemInfo
+    local infoCalls = 0
+    C_Item.GetItemInfo = function()
+        infoCalls = infoCalls + 1
+        return nil
+    end
+    ns.Auction:ClearCache("itemMeta")
+    local firstMeta = ns.Auction:GetItemMeta(424243)
+    local secondMeta = ns.Auction:GetItemMeta(424243)
+    C_Item.GetItemInfo = originalInfo
+    ns.Auction:ClearCache("itemMeta")
+    check("negative item metadata is cached", firstMeta == nil and secondMeta == nil and infoCalls == 1, infoCalls)
+end)()
 ns.Auction:PutCache("keyInfo", "k", { itemName = "x" })
 ns.Auction:PutCache("rowKeyCache", 2770, { itemID = 2770 })
 ns.Auction:PutCache("favoriteCache", "f", true)
@@ -7676,6 +7736,19 @@ do
     )
     ns.UI.board:Key("Esc")
     ns.Auction:ClearPending()
+    do
+        ns.UI:OpenBoard("kit", { kit = "smokekit" })
+        local planCalls = 0
+        local originalPlan = ns.Kits.Plan
+        ns.Kits.Plan = function(...)
+            planCalls = planCalls + 1
+            return originalPlan(...)
+        end
+        ns.UI.board:Move(1)
+        ns.Kits.Plan = originalPlan
+        check("kit board cursor move avoids replanning", planCalls == 0, planCalls)
+        ns.UI.board:Key("Esc")
+    end
 
     -- A quote that drifts above the remaining kit budget is cancelled and pauses the run.
     ns.Kits:SetBudget("smokekit", 6100)

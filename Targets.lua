@@ -262,14 +262,16 @@ function Targets:AuctionatorEstimate(target)
     return Auctionator:Price(target.itemID, { name = target.name, cacheKey = cacheKey })
 end
 
-function Targets:Status(target)
+function Targets:Status(target, estimate)
     if not target then
         return "unknown", "unknown"
     end
     local ceiling = tonumber(target.maxPrice) or 0
     local observation = target.obs
     if not observation then
-        local estimate = self:AuctionatorEstimate(target)
+        if estimate == nil then
+            estimate = self:AuctionatorEstimate(target)
+        end
         if estimate and tonumber(estimate.price) then
             local price = tonumber(estimate.price)
             if price <= ceiling then

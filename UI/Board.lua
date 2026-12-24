@@ -120,7 +120,7 @@ function Board:New(parent)
         row:SetScript("OnMouseDown", function()
             self.cursor = index
             self.top = math.max(1, math.min(self.top, math.max(1, #self.items - ROW_COUNT + 1)))
-            self:Render()
+            self:Render(true)
         end)
         row:Hide()
         self.rows[index] = row
@@ -172,7 +172,11 @@ function Board:BuildItems()
     local result = {}
     if self.kind == "targets" then
         for _, target in ipairs(ns.Targets:List()) do
-            local status, label = ns.Targets:Status(target)
+            local estimate
+            if not target.obs and ns.Targets.AuctionatorEstimate then
+                estimate = ns.Targets:AuctionatorEstimate(target)
+            end
+            local status, label = ns.Targets:Status(target, estimate or false)
             local observation = target.obs
             local seen = "not checked"
             if observation then
@@ -187,7 +191,6 @@ function Board:BuildItems()
                     seen = "no lots · " .. ageText(observation.observedAt)
                 end
             else
-                local estimate = ns.Targets.AuctionatorEstimate and ns.Targets:AuctionatorEstimate(target) or nil
                 if estimate and tonumber(estimate.price) then
                     local age = tonumber(estimate.age)
                     seen = string.format(
@@ -212,7 +215,6 @@ function Board:BuildItems()
         end
     elseif self.kind == "kits" then
         for _, kit in ipairs(ns.Kits:List()) do
-            local plan = ns.Kits:Plan(kit)
             local total = 0
             for _, component in ipairs(kit.components or {}) do
                 total = total + (tonumber(component.quantity) or 0) * (tonumber(component.maxPrice) or 0)
@@ -221,7 +223,7 @@ function Board:BuildItems()
             result[#result + 1] = {
                 type = "kit",
                 kit = kit,
-                status = #plan.rows > 0 and "unknown" or "unavailable",
+                status = #(kit.components or {}) > 0 and "unknown" or "unavailable",
                 text = string.format(
                     "%s  ·  %d components  ·  max %s  ·  budget %s  ·  bags %s",
                     tostring(kit.name),
@@ -235,6 +237,7 @@ function Board:BuildItems()
     elseif self.kind == "kit" then
         local kit = ns.Kits:Get(self.kitName)
         if not kit then
+            self.kitPlan = nil
             return result
         end
         local live
@@ -310,13 +313,29 @@ function Board:Clamp()
     end
 end
 
-function Board:Render()
+function Board:Render(keepItems)
     if not self.frame then
         return
     end
     local theme = colors()
     ns.SetTextureColor(self.bg, theme.panelBg)
     ns.SetTextureColor(self.borderTop, theme.border)
+    local nowBucket = math.floor(ns.Targets:Now() / 60)
+    if
+        not keepItems
+        or self.itemsDirty
+        or self.itemsKind ~= self.kind
+        or self.itemsKitName ~= self.kitName
+        or self.itemsBucket ~= nowBucket
+        or not self.items
+    then
+        self.kitPlan = nil
+        self.items = self:BuildItems()
+        self.itemsKind = self.kind
+        self.itemsKitName = self.kitName
+        self.itemsBucket = nowBucket
+        self.itemsDirty = false
+    end
     local title = "Targets"
     local header = ""
     local footer = ""
@@ -333,6 +352,12 @@ function Board:Render()
         kit = ns.Kits:Get(self.kitName)
         title = "Kit · " .. tostring(kit and kit.name or self.kitName or "?")
         header = "Component · need · bags · buy · ceiling · status · last check"
+        footer =
+            "j/k move · Enter/Space buy row · A Auctionator · r run kit · e edit · d remove · b bags · Backspace kits · Esc close"
+    end
+    local noteLine
+    local noteColor
+    if self.kind == "kit" then
         local plan = self.kitPlan
         if kit and plan then
             local spent = ns.Actions
@@ -347,43 +372,60 @@ function Board:Render()
                     break
                 end
             end
-            self.note:SetText(
-                string.format(
-                    "Estimated %s%s · maximum %s · budget %s · spent %s",
-                    plan.estimate and shortMoney(plan.estimate) or "unknown",
-                    estimateSource,
-                    shortMoney(plan.totalCap),
-                    (tonumber(kit.budget) or 0) > 0 and shortMoney(kit.budget) or "none",
-                    shortMoney(spent)
-                )
+            noteLine = string.format(
+                "Estimated %s%s · maximum %s · budget %s · spent %s",
+                plan.estimate and shortMoney(plan.estimate) or "unknown",
+                estimateSource,
+                shortMoney(plan.totalCap),
+                (tonumber(kit.budget) or 0) > 0 and shortMoney(kit.budget) or "none",
+                shortMoney(spent)
             )
-            setColor(self.note, theme.dim)
+            noteColor = theme.dim
         end
-        footer =
-            "j/k move · Enter/Space buy row · A Auctionator · r run kit · e edit · d remove · b bags · Backspace kits · Esc close"
-    end
-    if self.kind ~= "kit" then
         if self.noteText ~= "" then
-            self.note:SetText(self.noteText)
-            setColor(self.note, self.noteError and theme.red or theme.gold)
-        else
-            self.note:SetText("")
+            if noteLine then
+                noteLine = noteLine .. " · " .. self.noteText
+            else
+                noteLine = self.noteText
+            end
+            if self.noteError then
+                noteColor = theme.red
+            elseif not noteColor then
+                noteColor = theme.gold
+            end
         end
     elseif self.noteText ~= "" then
-        self.note:SetText(self.note:GetText() .. " · " .. self.noteText)
+        noteLine = self.noteText
+        noteColor = self.noteError and theme.red or theme.gold
+    else
+        noteLine = ""
+        noteColor = theme.dim
     end
-    self.title:SetText(title .. (self.busy and "  [checking...]" or ""))
+    if self.noteRenderedText ~= noteLine then
+        self.noteRenderedText = noteLine
+        self.note:SetText(noteLine or "")
+    end
+    if noteColor then
+        setColor(self.note, noteColor)
+    end
+    local titleText = title .. (self.busy and "  [checking...]" or "")
+    if self.titleRenderedText ~= titleText then
+        self.titleRenderedText = titleText
+        self.title:SetText(titleText)
+    end
     setColor(self.title, theme.gold)
-    self.header:SetText(header)
+    if self.headerRenderedText ~= header then
+        self.headerRenderedText = header
+        self.header:SetText(header)
+    end
     setColor(self.header, theme.dim)
     setColor(self.close, theme.dim)
-    self.footer:SetText(footer)
-    setColor(self.footer, theme.dim)
-    if self.note and self.kind == "kit" and self.noteText == "" and not kit then
-        self.note:SetText("")
+    if self.footerRenderedText ~= footer then
+        self.footerRenderedText = footer
+        self.footer:SetText(footer)
     end
+    setColor(self.footer, theme.dim)
 
-    self.items = self:BuildItems()
     self:Clamp()
     for index = 1, ROW_COUNT do
         local frame = self.rows[index]
@@ -570,7 +612,7 @@ end
 function Board:Move(delta)
     self.cursor = self.cursor + (delta or 1)
     self.pendingG = false
-    self:Render()
+    self:Render(true)
 end
 
 function Board:SelectAllRefresh()
@@ -788,7 +830,7 @@ function Board:Key(token)
         if token == "g" then
             self.cursor = 1
             self.top = 1
-            self:Render()
+            self:Render(true)
         end
         return true
     end
@@ -803,7 +845,7 @@ function Board:Key(token)
         self.pendingG = true
     elseif token == "G" then
         self.cursor = #self.items
-        self:Render()
+        self:Render(true)
     elseif token == "C-d" or token == "PageDown" then
         self:Move(5)
     elseif token == "C-u" or token == "PageUp" then

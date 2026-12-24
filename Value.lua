@@ -49,12 +49,17 @@ local function summarize(key, record)
     local updated = tonumber(record.updated) or 0
     local count = History:SampleCount(record)
     local lastTime = History:LastSampleTime(record)
+    local revision = type(History.Revision) == "function" and History:Revision() or 0
+    local now = History:Now()
+    local bucket = math.floor(now / 60)
     local cached = cache[key]
     if
         cached
         and cached.updated == updated
         and cached.sampleCount == count
         and cached.lastTime == lastTime
+        and cached.revision == revision
+        and cached.bucket == bucket
     then
         return cached
     end
@@ -62,12 +67,14 @@ local function summarize(key, record)
     local summary = History:SummarizeSamples(series, {
         windowSeconds = WINDOW_SECONDS,
         field = BASIS_FIELD,
-        now = History:Now(),
+        now = now,
     })
     cached = {
         updated = updated,
         sampleCount = count,
         lastTime = lastTime,
+        revision = revision,
+        bucket = bucket,
         confident = false,
     }
     if summary and summary.count >= MIN_SAMPLES then
