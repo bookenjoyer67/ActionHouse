@@ -1260,16 +1260,19 @@ do
     eq("parse post item", postSpec and postSpec.itemName, "Linen Cloth")
     eq("parse post pricing mode", postSpec and postSpec.pricing and postSpec.pricing.mode, "under")
     eq("parse post pricing amount", postSpec and postSpec.pricing and postSpec.pricing.amount, 1)
-    eq("parse post duration", postSpec and postSpec.duration, 2)
+    eq("parse post duration", postSpec and postSpec.duration, 3)
 
-    postSpec = Actions:ParsePost("4 Linen Cloth match 48h")
+    postSpec = Actions:ParsePost("4 Linen Cloth match 8h")
     eq("parse post match", postSpec and postSpec.pricing and postSpec.pricing.mode, "match")
-    eq("parse post 48h", postSpec and postSpec.duration, 3)
+    eq("parse post 8h", postSpec and postSpec.duration, 2)
 
-    postSpec = Actions:ParsePost("4 Linen Cloth at 1g 12h")
+    postSpec = Actions:ParsePost("4 Linen Cloth at 1g 2h")
     eq("parse post fixed", postSpec and postSpec.pricing and postSpec.pricing.mode, "fixed")
     eq("parse post fixed amount", postSpec and postSpec.pricing and postSpec.pricing.amount, 10000)
     eq("parse post fixed duration", postSpec and postSpec.duration, 1)
+
+    postSpec = Actions:ParsePost("4 Linen Cloth at 1g 48h")
+    check("parse post rejects retail duration", postSpec == nil)
 
     postSpec = Actions:ParsePost("4 Under")
     eq("parse post item named under", postSpec and postSpec.itemName, "Under")

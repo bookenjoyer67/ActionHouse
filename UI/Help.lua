@@ -94,7 +94,7 @@ local LINES = {
     "                  posting shows a progress bar per stack and locks input",
     "  Esc (posting)   cancel remaining multi-sell stacks",
     "  :price          retry the lowest-listing price lookup",
-    "  :post <qty> <item> [under <amt>|match|at <price>] [12h|24h|48h]",
+    "  :post <qty> <item> [under <amt>|match|at <price>] [2h|8h|24h]",
     "                  stage a ruled commodity post; Enter still submits",
     "  :rules [forget <item>|clear]  remembered duration + relative rule",
     "  price fallback  uses Auctionator's last low when a live quote is absent",

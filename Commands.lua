@@ -744,7 +744,7 @@ local COMMANDS = {
     },
     {
         name = "post",
-        usage = "post | post <qty> <item> [under <amount>|match|at <price>] [12h|24h|48h]",
+        usage = "post | post <qty> <item> [under <amount>|match|at <price>] [2h|8h|24h]",
         desc = "Open the posting form or submit it, or stage a ruled commodity post.",
         run = function(rest)
             if rest ~= "" then
