@@ -990,6 +990,11 @@ function Manage:ResetOwnedMarket()
     end
 end
 
+function Manage:RefreshOwnedMarket()
+    self:ResetOwnedMarket()
+    self:ScheduleMarketCheck(0)
+end
+
 function Manage:StopMarketScan()
     self.marketScan = nil
     self.marketStopped = true
@@ -1320,11 +1325,6 @@ end
 function Manage:BuildOwnedRows()
     self.marketStopped = false
     self.ownedDataAt = nowSeconds()
-    for _, cached in pairs(self.marketResults or {}) do
-        if type(cached) == "table" then
-            cached.needsRefresh = true
-        end
-    end
     local rows = {}
     local seenKeys = {}
     local seenActiveIDs = {}
