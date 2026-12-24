@@ -1069,12 +1069,6 @@ function Manage:FinishMarketProbe()
     if UI and type(UI.Refresh) == "function" then
         pcall(UI.Refresh, UI)
     end
-    if ns.Memory and type(ns.Memory.MaybeIdleGC) == "function" then
-        pcall(ns.Memory.MaybeIdleGC, ns.Memory)
-    end
-    if ns.Sell and type(ns.Sell.ResumePriceAfterMarket) == "function" then
-        pcall(ns.Sell.ResumePriceAfterMarket, ns.Sell)
-    end
     self:ScheduleMarketCheck(1)
 end
 
@@ -1085,9 +1079,6 @@ function Manage:OnMarketResults(event, ...)
     end
     if probe.ignore then
         self.marketProbe = nil
-        if ns.Sell and type(ns.Sell.ResumePriceAfterMarket) == "function" then
-            pcall(ns.Sell.ResumePriceAfterMarket, ns.Sell)
-        end
         self:ScheduleMarketCheck(0)
         return
     end
@@ -1236,9 +1227,6 @@ function Manage:StartMarketProbe(row)
                 self:AdvanceMarketScan()
                 self:ScheduleMarketCheck(1)
             else
-                if ns.Sell and type(ns.Sell.ResumePriceAfterMarket) == "function" then
-                    pcall(ns.Sell.ResumePriceAfterMarket, ns.Sell)
-                end
                 self:ScheduleMarketCheck(0)
             end
         end
@@ -1264,6 +1252,9 @@ function Manage:ScheduleMarketCheck(delay)
         end
         local UI = ns.UI
         if not UI or not UI.state or UI.state.demo or UI.state.tab ~= "owned" then
+            return
+        end
+        if ns.Sell and ns.Sell.form then
             return
         end
         if ns.Compat and not ns.Compat:IsAuctionHouseOpen() then

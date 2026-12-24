@@ -670,16 +670,6 @@ function Sell:RequestPrice(form, isRetry)
     if form.priceQueryToken then
         return false
     end
-    if ns.Manage and type(ns.Manage.StopMarketScan) == "function" then
-        ns.Manage:StopMarketScan()
-    end
-    if ns.Manage and type(ns.Manage.IsMarketQueryPending) == "function" and ns.Manage:IsMarketQueryPending() then
-        form.priceWaitingForMarket = true
-        form.priceLookup = "searching"
-        self:RenderForm()
-        return false
-    end
-
     if not form.itemKeyInfo then
         local infoOk, info = call("GetItemKeyInfo", form.itemKey)
         if infoOk and type(info) == "table" then
