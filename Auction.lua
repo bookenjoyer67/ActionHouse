@@ -2868,6 +2868,8 @@ function Auction:OnEvent(event, ...)
             self:Search(queued)
             return
         end
+        self.rows = {}
+        self.browseRowsByItemID = nil
         local ok, results = call("GetBrowseResults")
         self:SetBrowseResults((ok and type(results) == "table") and results or {}, false)
         self:Changed(true)
@@ -2878,6 +2880,9 @@ function Auction:OnEvent(event, ...)
             self:Notify("No results.")
         else
             self:Notify(string.format("%d results.", #self.rows))
+        end
+        if ns.Memory and type(ns.Memory.ScheduleSearchGC) == "function" then
+            pcall(ns.Memory.ScheduleSearchGC, ns.Memory)
         end
         return
     end

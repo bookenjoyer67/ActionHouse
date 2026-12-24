@@ -676,7 +676,10 @@ do
     A:Invalidate()
     local row = { view = "commodity", itemID = 2770, price = 500, qty = 10, name = "Copper Ore" }
     local compare = ns.Value:Compare(row)
-    check("value lens imports auctionator history", compare ~= nil and compare.rounded == -50, compare and compare.rounded)
+    check("value lens does not auto-import auctionator history", compare == nil and History:GetRecord(2770, commodityKey) == nil)
+    History:ImportAuctionatorHistory(2770, commodityKey, "Copper Ore")
+    compare = ns.Value:Compare(row)
+    check("value lens uses explicitly imported auctionator history", compare ~= nil and compare.rounded == -50, compare and compare.rounded)
     check("value lens marks auctionator source", (compare and compare.auctionatorCount or 0) >= 3, compare and compare.auctionatorCount)
     ns.Value:Annotate(row)
     check("value detail labels auctionator", tostring(row.valueDetail):find("Auctionator", 1, true) ~= nil, row.valueDetail)

@@ -6,6 +6,7 @@ ns.Memory = Memory
 
 local baseline
 local closeToken = 0
+local searchGCToken = 0
 local lastGCAt = 0
 local lastGCReason = nil
 local gcBaseline = nil
@@ -41,10 +42,34 @@ end
 
 function Memory:CancelScheduledGC()
     closeToken = closeToken + 1
+    searchGCToken = searchGCToken + 1
+end
+
+function Memory:ScheduleSearchGC()
+    searchGCToken = searchGCToken + 1
+    local token = searchGCToken
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) ~= "table" or type(timer.After) ~= "function" then
+        return
+    end
+    timer.After(2.5, function()
+        if searchGCToken ~= token then
+            return
+        end
+        local UI = ns.UI
+        if UI and type(UI.IsShown) == "function" and not UI:IsShown() then
+            return
+        end
+        if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
+            return
+        end
+        collect("search-idle")
+    end)
 end
 
 function Memory:OnAuctionHouseClosed()
     closeToken = closeToken + 1
+    searchGCToken = searchGCToken + 1
     local token = closeToken
     local timer = rawget(_G, "C_Timer")
     if type(timer) ~= "table" or type(timer.After) ~= "function" then

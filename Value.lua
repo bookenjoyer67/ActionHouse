@@ -151,20 +151,9 @@ function Value:Compare(row)
         return nil
     end
     if not record then
-        if tryImportAuctionator(row, key) then
-            record = History:GetRecordByKey(key)
-        end
-        if not record then
-            return nil
-        end
+        return nil
     end
     local cached = summarize(key, record)
-    if not cached.confident and tryImportAuctionator(row, key) then
-        record = History:GetRecordByKey(key)
-        if record then
-            cached = summarize(key, record)
-        end
-    end
     if not cached.confident then
         return nil
     end
