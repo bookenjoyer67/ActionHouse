@@ -156,14 +156,33 @@ function Auctionator:Invalidate(refresh)
     end
 end
 
+function Auctionator:ScheduleItemIndexRefresh()
+    if self.itemIndexRefreshPending then
+        return
+    end
+    self.itemIndexRefreshPending = true
+    local function run()
+        self.itemIndexRefreshPending = false
+        if ns.ItemIndex and type(ns.ItemIndex.RefreshFromAuctionator) == "function" then
+            ns.ItemIndex:RefreshFromAuctionator()
+        end
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, 0.5, run)
+        if ok then
+            return
+        end
+    end
+    run()
+end
+
 function Auctionator:OnDatabaseUpdate()
     self:Invalidate(false)
     if ns.Manage and type(ns.Manage.InvalidateMarketResults) == "function" then
         pcall(ns.Manage.InvalidateMarketResults, ns.Manage)
     end
-    if ns.ItemIndex then
-        ns.ItemIndex:RefreshFromAuctionator()
-    end
+    self:ScheduleItemIndexRefresh()
     if self.refreshPending then
         return
     end
@@ -235,6 +254,18 @@ function Auctionator:Price(itemID, opts)
     local cacheKey = string.format("%s|%s|%s", tostring(itemID or 0), tostring(itemLink or ""), itemKeySuffix(itemKey))
     self.priceCache = self.priceCache or {}
     local cached = self.priceCache[cacheKey]
+    local function cacheEntry(value)
+        local count = tonumber(self.cacheCount) or 0
+        if count >= CACHE_LIMIT then
+            self.priceCache = {}
+            count = 0
+        end
+        if self.priceCache[cacheKey] == nil then
+            count = count + 1
+        end
+        self.priceCache[cacheKey] = value
+        self.cacheCount = count
+    end
     if cached ~= nil then
         if cached == false then
             return nil
@@ -299,15 +330,10 @@ function Auctionator:Price(itemID, opts)
     end
 
     if not info then
-        self.priceCache[cacheKey] = false
+        cacheEntry(false)
         return nil
     end
-    self.cacheCount = (tonumber(self.cacheCount) or 0) + 1
-    if self.cacheCount > CACHE_LIMIT then
-        self.priceCache = {}
-        self.cacheCount = 0
-    end
-    self.priceCache[cacheKey] = info
+    cacheEntry(info)
     return info
 end
 
@@ -513,7 +539,7 @@ function Auctionator:History(itemID, opts)
     return entries
 end
 
-function Auctionator:AllHistoryKeys()
+function Auctionator:AllHistoryKeys(skipSort)
     if not self:ShouldUsePrices() or not self:Available() then
         return {}
     end
@@ -541,9 +567,11 @@ function Auctionator:AllHistoryKeys()
     if not ok then
         return {}
     end
-    table.sort(result, function(left, right)
-        return left.itemID < right.itemID
-    end)
+    if not skipSort then
+        table.sort(result, function(left, right)
+            return left.itemID < right.itemID
+        end)
+    end
     return result
 end
 

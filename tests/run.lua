@@ -575,6 +575,16 @@ do
     check("auctionator format age", A:FormatAge(0) == "today" and A:FormatAge(2) == "2d ago")
 
 
+    A.priceCache = { stale = true }
+    A.cacheCount = 4000
+    info = A:Price(999999)
+    check(
+        "auctionator negative cache respects limit",
+        info == nil and A.cacheCount == 1 and A.priceCache.stale == nil,
+        tostring(info) .. "/" .. tostring(A.cacheCount)
+    )
+    A:Invalidate()
+
     mock.priceID = 1300
     mock.listener()
     info = A:Price(2770)

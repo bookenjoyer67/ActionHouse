@@ -174,7 +174,7 @@ function ItemIndex:RefreshFromAuctionator()
     if not Auctionator or type(Auctionator.AllHistoryKeys) ~= "function" then
         return 0
     end
-    local ok, keys = pcall(Auctionator.AllHistoryKeys, Auctionator)
+    local ok, keys = pcall(Auctionator.AllHistoryKeys, Auctionator, true)
     if not ok or type(keys) ~= "table" or #keys == 0 then
         return 0
     end
