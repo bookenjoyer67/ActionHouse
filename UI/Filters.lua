@@ -278,7 +278,7 @@ function Filters:New(parent)
     self.footer:SetPoint("BOTTOMRIGHT", -S(12), S(12))
     self.footer:SetJustifyH("LEFT")
     self.footer:SetWordWrap(false)
-    self.footer:SetText("j/k move  clicks/±/wheel level  right-click toggle  a apply  c clear  Esc close")
+    self.footer:SetText("j/k/w/s move  wheel/± level  right-click toggle  A apply  C clear  Esc close")
 
     self.cursor = 1
     self.top = 1
@@ -453,7 +453,7 @@ function Filters:Render()
     end
     self:Clamp()
     local visible = self.visibleRows or ROW_COUNT
-    local noteText = "Changes are staged until applied.  Active: "
+    local noteText = "Changes are staged until applied.  Press A to apply.  Active: "
         .. tostring(ns.Auction:GetFilterSummary() or "defaults")
     if self.noteText ~= noteText then
         self.noteText = noteText
