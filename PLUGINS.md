@@ -112,7 +112,7 @@ Getter errors are contained and shown as an error row. Setter errors and `false,
 | `page:UpdateShiftComparison(shift)` | Shift comparison state changed while the page is active. |
 | `page:Key(token, isRepeat)` | The page is active and a key was pressed. Handle navigation and actions here. |
 
-ActionHouse owns the page frame and reserves `Esc`, `h`, `l`, `a`, `d`, `w`, `s`, `[`, `]`, `Tab`, `Shift-Tab`, and `:`. Those keys are not sent to the page. Other keys are sent only while the plugin page is active. Return values from `Key` are ignored.
+ActionHouse owns the page frame and reserves `Esc`, `h`, `l`, `a`, `d`, `w`, `s`, `[`, `]`, `Tab`, `Shift-Tab`, and `:`. Those keys are not sent to the page as-is; `w`/`s` are translated to canonical `Up`/`Down` for list movement, while `h`/`l`/`a`/`d`/`Tab`/`Shift-Tab` switch panel pages. Other keys are sent only while the plugin page is active. Return values from `Key` are ignored.
 
 The context is deliberately small:
 

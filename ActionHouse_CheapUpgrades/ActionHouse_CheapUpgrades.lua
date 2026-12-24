@@ -2,6 +2,10 @@ local ADDON_NAME = ...
 
 local Upgrades = {}
 
+local function isRightClick(button)
+    return button == "RightButton" or button == 2
+end
+
 local function getCheapUpgrades()
     return rawget(_G, "CheapUpgrades")
 end
@@ -643,12 +647,9 @@ function Page:New(context)
             end
             self.cursor = row.dataIndex
             self:Render()
-            if button == "RightButton" or button == 2 then
+            if isRightClick(button) then
                 self:SearchSelected()
             end
-        end)
-        row:SetScript("OnMouseWheel", function(_, delta)
-            self:Move(delta > 0 and -3 or 3)
         end)
         row:SetScript("OnEnter", function()
             local rowData = row.dataIndex and self.data[row.dataIndex]
@@ -1060,9 +1061,9 @@ function Page:Key(token, isRepeat)
             self.filter = string.gsub(tostring(text or ""), "^%s+", ""):gsub("%s+$", "")
             self:ApplyFilter()
         end)
-    elseif token == "j" or token == "Down" then
+    elseif token == "j" or token == "s" or token == "Down" then
         self:Move(1)
-    elseif token == "k" or token == "Up" then
+    elseif token == "k" or token == "w" or token == "Up" then
         self:Move(-1)
     elseif token == "C-d" or token == "PageDown" then
         self:Move(self.visibleRows or 5)

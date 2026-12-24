@@ -208,12 +208,13 @@ function Keymap:OnKey(token, raw, isRepeat)
     local explicitCount = state.count ~= "" and tonumber(state.count) or nil
     local count = state:TakeCount()
     local visible = ui:GetRowsVisible()
+    local navigation = ns.Keys.Navigation(token)
 
-    if token == "j" or token == "s" or token == "Down" then
+    if navigation == "Down" then
         move_rows(state, count)
         refresh()
         return true
-    elseif token == "k" or token == "w" or token == "Up" then
+    elseif navigation == "Up" then
         move_rows(state, -count)
         refresh()
         return true
@@ -261,10 +262,10 @@ function Keymap:OnKey(token, raw, isRepeat)
         end
         refresh()
         return true
-    elseif token == "Tab" or token == "l" or token == "d" then
+    elseif navigation == "Tab" then
         ui:NextTab(1)
         return true
-    elseif token == "S-Tab" or token == "h" or token == "a" then
+    elseif navigation == "S-Tab" then
         ui:NextTab(-1)
         return true
     elseif token == ":" then

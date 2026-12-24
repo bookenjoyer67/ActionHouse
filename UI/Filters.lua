@@ -54,6 +54,7 @@ function Filters:New(parent)
         row:SetHeight(S(23))
         row:EnableMouse(true)
         row:EnableMouseWheel(true)
+        row.valueHovered = false
         row.bg = row:CreateTexture(nil, "BACKGROUND")
         row.bg:SetAllPoints()
         row.bar = row:CreateTexture(nil, "BORDER")
@@ -126,7 +127,6 @@ function Filters:New(parent)
             if not item or item.kind ~= "level" then
                 return
             end
-            self._valueWheelAt = ns.Compat.Now()
             self.cursor = row.itemIndex
             self:AdjustLevel(item.which, (delta > 0 and 1 or -1) * self:AdjustStep())
         end)
@@ -136,7 +136,7 @@ function Filters:New(parent)
             end
             self.cursor = row.itemIndex
             self:Render()
-            if button == "RightButton" or button == 2 then
+            if ns.Keys.IsRightClick(button) then
                 local item = self.items[row.itemIndex]
                 if item and item.kind == "level" then
                     self:BeginLevelEdit(item.which)
@@ -154,13 +154,16 @@ function Filters:New(parent)
         row.value:SetJustifyV("MIDDLE")
         row.value:SetWordWrap(false)
         row:SetScript("OnMouseDown", function(_, button)
+            if row.valueHovered == true then
+                return
+            end
             if self.editing then
                 self:CommitLevelEdit()
             end
             local itemIndex = (self.top or 1) + index - 1
             local item = self.items[itemIndex]
             self.cursor = itemIndex
-            if (button == "RightButton" or button == 2) and item then
+            if ns.Keys.IsRightClick(button) and item then
                 if item.kind == "level" then
                     self:BeginLevelEdit(item.which)
                 else
@@ -174,7 +177,7 @@ function Filters:New(parent)
             end
         end)
         row:SetScript("OnMouseWheel", function(_, delta)
-            if self:ConsumeValueWheel() then
+            if row.valueHovered == true then
                 return
             end
             local itemIndex = (self.top or 1) + index - 1
@@ -556,15 +559,6 @@ function Filters:Move(delta)
     self:Render()
 end
 
-function Filters:ConsumeValueWheel()
-    if not self._valueWheelAt then
-        return false
-    end
-    local elapsed = ns.Compat.Now() - self._valueWheelAt
-    self._valueWheelAt = nil
-    return elapsed >= 0 and elapsed < 0.05
-end
-
 function Filters:AdjustStep()
     return ns.Compat.IsShiftDown and ns.Compat.IsShiftDown() and 5 or 1
 end
@@ -652,27 +646,7 @@ function Filters:BeginLevelEdit(which, initialText)
     self:PositionEditor()
     self.editorBox:SetText(initial)
     self.editorToken = (self.editorToken or 0) + 1
-    local token = self.editorToken
-    local selectAll = initialText == nil
-    local function focus()
-        if self.editorToken ~= token or not self:IsEditingText() then
-            return
-        end
-        self.editorBox:SetFocus()
-        if selectAll and self.editorBox.HighlightText then
-            self.editorBox:HighlightText()
-        elseif not selectAll and self.editorBox.SetCursorPosition then
-            self.editorBox:SetCursorPosition(#initial)
-        end
-    end
-    local timer = rawget(_G, "C_Timer")
-    if type(timer) == "table" and type(timer.After) == "function" then
-        local ok = pcall(timer.After, 0, focus)
-        if ok then
-            return
-        end
-    end
-    focus()
+    ns.Keys.DeferEditorFocus(self, self.editorToken, self.editorBox, initialText == nil, initial)
 end
 
 function Filters:CloseLevelEditor(refocus)
@@ -936,11 +910,12 @@ function Filters:Key(token, isRepeat)
         end
         return true
     end
+    local navigation = ns.Keys.Navigation(token)
     if token == "Esc" or token == "q" or token == "Q" then
         self:Hide()
-    elseif token == "j" or token == "s" or token == "Down" then
+    elseif navigation == "Down" then
         self:Move(1)
-    elseif token == "k" or token == "w" or token == "Up" then
+    elseif navigation == "Up" then
         self:Move(-1)
     elseif token == "g" then
         self.pendingG = true
@@ -966,11 +941,11 @@ function Filters:Key(token, isRepeat)
         if not isRepeat then
             self:Clear()
         end
-    elseif token == "Tab" or token == "d" or token == "l" then
+    elseif navigation == "Tab" then
         self:Hide(true)
         ns.UI:NextTab(1)
         ns.UI:FocusKeys()
-    elseif token == "S-Tab" or token == "a" or token == "h" then
+    elseif navigation == "S-Tab" then
         self:Hide(true)
         ns.UI:NextTab(-1)
         ns.UI:FocusKeys()

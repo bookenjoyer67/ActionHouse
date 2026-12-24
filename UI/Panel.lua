@@ -799,13 +799,14 @@ function Panel:Cycle(delta)
 end
 
 function Panel:Key(token, isRepeat)
+    local navigation = ns.Keys.Navigation(token)
     if token == "Esc" then
         self:Hide()
         return true
-    elseif token == "]" or token == "Tab" or token == "l" or token == "d" then
+    elseif token == "]" or navigation == "Tab" then
         self:Cycle(1)
         return true
-    elseif token == "[" or token == "S-Tab" or token == "h" or token == "a" then
+    elseif token == "[" or navigation == "S-Tab" then
         self:Cycle(-1)
         return true
     elseif token == ":" then
@@ -821,7 +822,13 @@ function Panel:Key(token, isRepeat)
     elseif tab and tab.kind == "plugin" then
         local data = self.pluginPages[tab.entry.id]
         if data and data.page then
-            local ok, handled = callPage(data.page, "Key", token, isRepeat)
+            local pageToken = token
+            if token == "w" then
+                pageToken = "Up"
+            elseif token == "s" then
+                pageToken = "Down"
+            end
+            local ok, handled = callPage(data.page, "Key", pageToken, isRepeat)
             if not ok then
                 self.pluginErrors[tab.entry.id] = tostring(handled)
                 self:SetPageMessage("Plugin " .. tab.name .. " failed: " .. tostring(handled), true)

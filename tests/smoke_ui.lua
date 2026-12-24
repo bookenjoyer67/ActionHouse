@@ -242,6 +242,7 @@ UIParent = newObject("Frame", "UIParent")
 function CreateFrame(kind, name, parent, template)
     local obj = newObject(kind, name)
     obj.__template = template
+    obj.__parent = parent
     if parent and parent.__children then
         parent.__children[#parent.__children + 1] = obj
     end
@@ -1327,6 +1328,82 @@ local keyDown = catcher.__scripts.OnKeyDown
 local enterPressed = catcher.__scripts.OnEnterPressed
 local escapePressed = catcher.__scripts.OnEscapePressed
 local tabPressed = catcher.__scripts.OnTabPressed
+
+InputSim = { pointer = nil }
+function InputSim.fire(frame, script, ...)
+    local handler = frame and frame.__scripts and frame.__scripts[script]
+    if handler then
+        return handler(frame, ...)
+    end
+end
+function InputSim.hooks(frame, script, ...)
+    local hooks = frame and frame.__hooks and frame.__hooks[script]
+    if hooks then
+        for _, hook in ipairs(hooks) do
+            hook(frame, ...)
+        end
+    end
+end
+function InputSim.walk(frame, visit)
+    local current = frame
+    while current and current ~= UIParent do
+        visit(current)
+        local parent = rawget(current, "__parent")
+        if not parent and current.GetParent then
+            parent = current:GetParent()
+        end
+        if parent == current or parent == nil then
+            break
+        end
+        current = parent
+    end
+end
+function InputSim.simulatePointer(frame)
+    if InputSim.pointer == frame then
+        return
+    end
+    local previous = InputSim.pointer
+    InputSim.pointer = frame
+    if previous and previous ~= frame then
+        InputSim.fire(previous, "OnLeave")
+    end
+    if frame then
+        InputSim.fire(frame, "OnEnter")
+    end
+end
+function InputSim.simulateClick(frame, button)
+    button = button or "LeftButton"
+    if InputSim.pointer ~= frame then
+        InputSim.simulatePointer(frame)
+    end
+    local chain = {}
+    InputSim.walk(frame, function(ancestor)
+        chain[#chain + 1] = ancestor
+    end)
+    for _, ancestor in ipairs(chain) do
+        InputSim.fire(ancestor, "OnMouseDown", button)
+        InputSim.hooks(ancestor, "OnMouseDown", button)
+    end
+    InputSim.fire(frame, "OnMouseUp", button)
+    InputSim.hooks(frame, "OnMouseUp", button)
+    if frame.__scripts and frame.__scripts.OnClick then
+        InputSim.fire(frame, "OnClick", button)
+    end
+    InputSim.hooks(frame, "OnClick", button)
+end
+function InputSim.simulateWheel(frame, delta)
+    if InputSim.pointer ~= frame then
+        InputSim.simulatePointer(frame)
+    end
+    InputSim.walk(frame, function(ancestor)
+        InputSim.fire(ancestor, "OnMouseWheel", delta)
+        InputSim.hooks(ancestor, "OnMouseWheel", delta)
+    end)
+end
+function InputSim.pressKey(key)
+    catcher.__heldKeys = {}
+    keyDown(catcher, key)
+end
 
 shiftDown = true
 keyDown(catcher, "=")
@@ -2645,7 +2722,7 @@ filtersPanel.cursor = 1
 filtersPanel:Render()
 local scaleBeforeWheel = ns.db.textScale
 local minBeforeWheel = filtersPanel.draft.minLevel or 0
-filtersPanel.rows[1].__scripts.OnMouseWheel(filtersPanel.rows[1], 1)
+InputSim.simulateWheel(filtersPanel.rows[1], 1)
 check(
     "filter wheel adjusts minimum level without zooming",
     filtersPanel.draft.minLevel == minBeforeWheel + 1 and ns.db.textScale == scaleBeforeWheel,
@@ -2702,23 +2779,32 @@ check("filter - decreases selected level", (filtersPanel.draft.minLevel or 0) ==
 filtersPanel.top = 1
 filtersPanel.cursor = 1
 filtersPanel:Render()
-filtersPanel.rows[1].valueHit.__scripts.OnEnter(filtersPanel.rows[1].valueHit)
+InputSim.simulatePointer(filtersPanel.rows[1].valueHit)
 ns.Keymap:OnKey("i", "i")
 check(
     "i over hovered filter level opens editor and hides old value",
     filtersPanel:IsEditingText() and filtersPanel.rows[1].value:GetText() == ""
 )
 ns.Keymap:OnKey("Esc", "ESCAPE")
-filtersPanel.hoveredLevelIndex = 1
+flushTimers()
 ns.Keymap:OnKey("4", "4")
+check(
+    "number over hovered filter level defers editor focus",
+    filtersPanel:IsEditingText()
+        and filtersPanel.editorBox:GetText() == "4"
+        and keyboardFocus ~= filtersPanel.editorBox,
+    tostring(filtersPanel.editorBox:GetText()) .. " / " .. tostring(keyboardFocus == filtersPanel.editorBox)
+)
 flushTimers()
 check(
     "number over hovered filter level opens editor with one digit",
-    filtersPanel:IsEditingText() and filtersPanel.editorBox:GetText() == "4",
-    tostring(filtersPanel.editorBox:GetText())
+    filtersPanel:IsEditingText()
+        and filtersPanel.editorBox:GetText() == "4"
+        and keyboardFocus == filtersPanel.editorBox,
+    tostring(filtersPanel.editorBox:GetText()) .. " / " .. tostring(keyboardFocus == filtersPanel.editorBox)
 )
 ns.Keymap:OnKey("Esc", "ESCAPE")
-filtersPanel.hoveredLevelIndex = nil
+InputSim.simulatePointer(nil)
 filtersPanel.cursor = 2
 filtersPanel:Render()
 ns.Keymap:OnKey("e", "e")
@@ -10573,23 +10659,34 @@ local function RunSettingsAndPluginsTests()
     scrollRow.minus.__scripts.OnClick(scrollRow.minus)
     check("settings numeric minus click decrements", ns.db.scrolloff == 3, tostring(ns.db.scrolloff))
     local scaleBeforeSettingsWheel = ns.db.textScale
-    local topBeforeWheel = corePage.top
-    scrollRow.__scripts.OnMouseWheel(scrollRow, 1)
+    local scrollCalls = 0
+    local originalScroll = corePage.Scroll
+    corePage.Scroll = function(pageSelf, delta)
+        scrollCalls = scrollCalls + 1
+        return originalScroll(pageSelf, delta)
+    end
+    InputSim.simulateWheel(scrollRow, 1)
     check(
-        "settings wheel over numeric row scrolls instead of adjusting",
+        "settings wheel over numeric row scrolls once instead of adjusting",
         ns.db.scrolloff == 3
             and ns.db.textScale == scaleBeforeSettingsWheel
-            and corePage.top == topBeforeWheel,
-        tostring(ns.db.scrolloff) .. " / " .. tostring(corePage.top)
+            and scrollCalls == 1,
+        tostring(ns.db.scrolloff) .. " / " .. tostring(scrollCalls)
     )
-    scrollRow.valueHit.__scripts.OnMouseWheel(scrollRow.valueHit, 1)
+    scrollCalls = 0
+    InputSim.simulateWheel(scrollRow.valueHit, 1)
     check(
-        "settings wheel over value box adjusts numeric row",
-        ns.db.scrolloff == 4 and ns.db.textScale == scaleBeforeSettingsWheel,
-        tostring(ns.db.scrolloff) .. " / " .. tostring(ns.db.textScale)
+        "settings wheel over value box adjusts numeric row without scrolling",
+        ns.db.scrolloff == 4 and ns.db.textScale == scaleBeforeSettingsWheel and scrollCalls == 0,
+        tostring(ns.db.scrolloff) .. " / " .. tostring(scrollCalls)
     )
-    scrollRow.valueHit.__scripts.OnMouseWheel(scrollRow.valueHit, -1)
-    check("settings wheel over value box reverses numeric row", ns.db.scrolloff == 3)
+    InputSim.simulateWheel(scrollRow.valueHit, -1)
+    check(
+        "settings wheel over value box reverses numeric row",
+        ns.db.scrolloff == 3 and scrollCalls == 0,
+        tostring(ns.db.scrolloff) .. " / " .. tostring(scrollCalls)
+    )
+    corePage.Scroll = originalScroll
     corePage.cursor = itemIndexFor(corePage, "scrolloff")
     corePage:Render()
     press("=")
@@ -10607,39 +10704,49 @@ local function RunSettingsAndPluginsTests()
         end
     end
     local autoBeforeLeft = ns.db.autoShow
-    autoRow.__scripts.OnMouseDown(autoRow, 1)
+    InputSim.simulateClick(autoRow, 1)
     check(
         "settings left click selects without toggling",
         ns.db.autoShow == autoBeforeLeft and corePage.cursor == itemIndexFor(corePage, "auto")
     )
-    autoRow.__scripts.OnMouseDown(autoRow, "RightButton")
-    check("settings right click on row toggles switch", ns.db.autoShow == not autoBeforeLeft)
-    corePage._rightClickAt = nil
-    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, "RightButton")
-    check("settings right click on value box toggles switch back", ns.db.autoShow == autoBeforeLeft)
-    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, "RightButton")
+    InputSim.simulateClick(autoRow, "RightButton")
+    check("settings right click on row toggles switch once", ns.db.autoShow == not autoBeforeLeft)
+    InputSim.simulatePointer(autoRow.valueHit)
+    InputSim.simulateClick(autoRow.valueHit, 2)
+    check("settings right click on value box toggles switch once", ns.db.autoShow == autoBeforeLeft)
+    InputSim.simulateClick(autoRow.valueHit, "RightButton")
     check(
-        "settings right click bubbling within the same click does not toggle twice",
-        ns.db.autoShow == autoBeforeLeft
+        "settings right click bubbling from value box does not toggle twice",
+        ns.db.autoShow == not autoBeforeLeft
     )
 
-    scrollRow.valueHit.__scripts.OnEnter(scrollRow.valueHit)
+    InputSim.simulatePointer(scrollRow.valueHit)
     press("i")
     check("i over hovered settings value opens numeric editor", corePage:IsEditingText())
     press("Esc")
-    press("6")
+    flushTimers()
+    InputSim.pressKey("6")
+    check(
+        "number over hovered settings value defers editor focus",
+        corePage:IsEditingText()
+            and corePage.editorBox:GetText() == "6"
+            and keyboardFocus ~= corePage.editorBox,
+        tostring(corePage.editorBox:GetText()) .. " / " .. tostring(keyboardFocus == corePage.editorBox)
+    )
     flushTimers()
     check(
         "number over hovered settings value opens editor with one digit",
-        corePage:IsEditingText() and corePage.editorBox:GetText() == "6",
-        tostring(corePage.editorBox:GetText())
+        corePage:IsEditingText()
+            and corePage.editorBox:GetText() == "6"
+            and keyboardFocus == corePage.editorBox,
+        tostring(corePage.editorBox:GetText()) .. " / " .. tostring(keyboardFocus == corePage.editorBox)
     )
     press("Esc")
-    corePage._rightClickAt = nil
-    scrollRow.valueHit.__scripts.OnMouseDown(scrollRow.valueHit, "RightButton")
+    flushTimers()
+    InputSim.simulateClick(scrollRow.valueHit, "RightButton")
     check("right click on settings number opens editor", corePage:IsEditingText())
     press("Esc")
-    scrollRow.valueHit.__scripts.OnLeave(scrollRow.valueHit)
+    InputSim.simulatePointer(nil)
     corePage.hoveredValueRow = nil
     corePage.cursor = itemIndexFor(corePage, "scrolloff")
     corePage:Render()
@@ -11170,5 +11277,550 @@ end
 RunSettingsAndPluginsTests()
 
 RunCategorySheetTests()
+
+function InputSim.runContractTests()
+    local function send(token)
+        if token == "Tab" then
+            shiftDown = false
+            tabPressed(catcher)
+        elseif token == "S-Tab" then
+            shiftDown = true
+            tabPressed(catcher)
+            shiftDown = false
+        else
+            InputSim.pressKey(token)
+        end
+        flushTimers()
+    end
+
+    InputSim.simulatePointer(nil)
+    local constantHandle = _G.ActionHouseAPI.RegisterPlugin({
+        id = "test.contract-movement",
+        name = "Contract Movement",
+        version = "1",
+        apiVersion = _G.ActionHouseAPI.APIVersion,
+        settings = {
+            title = "Contract Movement",
+            items = {
+                {
+                    id = "flag",
+                    label = "Flag",
+                    kind = "switch",
+                    get = function()
+                        return true
+                    end,
+                    set = function() end,
+                },
+            },
+        },
+    })
+    check("contract fixture plugin registers", constantHandle ~= nil)
+    local constantHandle2 = _G.ActionHouseAPI.RegisterPlugin({
+        id = "test.contract-movement-2",
+        name = "Contract Movement 2",
+        version = "1",
+        apiVersion = _G.ActionHouseAPI.APIVersion,
+        settings = {
+            title = "Contract Movement 2",
+            items = {
+                {
+                    id = "flag",
+                    label = "Flag",
+                    kind = "switch",
+                    get = function()
+                        return true
+                    end,
+                    set = function() end,
+                },
+            },
+        },
+    })
+    check("contract fixture second plugin registers", constantHandle2 ~= nil)
+
+    -- Static guardrails: keep the shared input helpers as the only route.
+    local tocFiles = {}
+    for line in io.lines("ActionHouse.toc") do
+        local path = line:match("^([%w_/%.%-]+%.lua)%s*$")
+        if path then
+            tocFiles[#tocFiles + 1] = path
+        end
+    end
+    local navigationFiles = {
+        ["Keymap.lua"] = true,
+        ["UI/Settings.lua"] = true,
+        ["UI/Filters.lua"] = true,
+        ["UI/Panel.lua"] = true,
+        ["UI/PluginManager.lua"] = true,
+        ["UI/Board.lua"] = true,
+        ["UI/History.lua"] = true,
+        ["UI/ThemePicker.lua"] = true,
+        ["UI/SellForm.lua"] = true,
+    }
+    for _, path in ipairs(tocFiles) do
+        local handle = assert(io.open(path, "rb"))
+        local source = handle:read("*a")
+        handle:close()
+        if path ~= "Util/Keys.lua" then
+            check(
+                "input guard: no raw mouse button checks in " .. path,
+                not source:find("button%s*[~=]=%s*[123]")
+                    and not source:find('button%s*==%s*"RightButton"')
+                    and not source:find('button%s*==%s*"LeftButton"')
+                    and not source:find('button%s*==%s*"MiddleButton"'),
+                path
+            )
+        end
+        check(
+            "input guard: no timestamp debounce in " .. path,
+            not source:find("ConsumeValueWheel", 1, true)
+                and not source:find("_valueWheelAt", 1, true)
+                and not source:find("_rightClickAt", 1, true)
+                and not source:find("_rightClickRow", 1, true),
+            path
+        )
+        if navigationFiles[path] then
+            check("input guard: navigation helper used in " .. path, source:find("Keys.Navigation", 1, true) ~= nil)
+        end
+        if path == "UI/Settings.lua" or path == "UI/Filters.lua" then
+            check("input guard: shared editor focus in " .. path, source:find("DeferEditorFocus", 1, true) ~= nil)
+            check("input guard: no direct editor focus in " .. path, source:find("editorBox:SetFocus", 1, true) == nil)
+        end
+    end
+    local inputHandle = assert(io.open("INPUT.md", "rb"))
+    local inputDoc = inputHandle:read("*a")
+    inputHandle:close()
+    check(
+        "input guard: contract document covers aliases and ownership",
+        inputDoc:find("Canonical navigation keys", 1, true) ~= nil
+            and inputDoc:find("ns.Keys.Navigation", 1, true) ~= nil
+            and inputDoc:find("DeferEditorFocus", 1, true) ~= nil
+    )
+
+    -- Main list movement and tab contract.
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    ns.UI:SetTab("buy")
+    for _, token in ipairs({ "j", "s", "Down" }) do
+        ns.UI.state:SetCursor(3)
+        ns.UI:Refresh()
+        send(token)
+        check(
+            "contract: main list down alias " .. token,
+            ns.UI.state.cursor == 4,
+            tostring(ns.UI.state.cursor) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "k", "w", "Up" }) do
+        ns.UI.state:SetCursor(3)
+        ns.UI:Refresh()
+        send(token)
+        check(
+            "contract: main list up alias " .. token,
+            ns.UI.state.cursor == 2,
+            tostring(ns.UI.state.cursor) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "l", "d", "Tab" }) do
+        ns.UI:SetTab("buy")
+        ns.UI:Refresh()
+        send(token)
+        check(
+            "contract: main list next tab alias " .. token,
+            ns.UI.state.tab ~= "buy",
+            tostring(ns.UI.state.tab) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "h", "a", "S-Tab" }) do
+        ns.UI:SetTab("buy")
+        ns.UI:Refresh()
+        send(token)
+        check(
+            "contract: main list previous tab alias " .. token,
+            ns.UI.state.tab ~= "buy",
+            tostring(ns.UI.state.tab) .. " for " .. token
+        )
+    end
+    ns.UI:SetTab("buy")
+    ns.UI:Refresh()
+
+    -- Settings row movement and sidebar aliases.
+    ns.UI:OpenSettings()
+    flushTimers()
+    local settingsPanel = ns.UI.settingsPanel
+    local corePage = settingsPanel.settingsPages.actionhouse
+    local definitionIndices = {}
+    for index, item in ipairs(corePage.items) do
+        if item.definition then
+            definitionIndices[#definitionIndices + 1] = index
+            if #definitionIndices == 2 then
+                break
+            end
+        end
+    end
+    local firstDefinition, secondDefinition = definitionIndices[1], definitionIndices[2]
+    for _, token in ipairs({ "j", "s", "Down" }) do
+        corePage.cursor = firstDefinition
+        corePage:Render()
+        send(token)
+        check(
+            "contract: settings down alias " .. token,
+            corePage.cursor == secondDefinition,
+            tostring(corePage.cursor) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "k", "w", "Up" }) do
+        corePage.cursor = secondDefinition
+        corePage:Render()
+        send(token)
+        check(
+            "contract: settings up alias " .. token,
+            corePage.cursor == firstDefinition,
+            tostring(corePage.cursor) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "l", "d", "Tab" }) do
+        settingsPanel:SwitchTab("actionhouse")
+        send(token)
+        check(
+            "contract: settings sidebar next alias " .. token,
+            settingsPanel.activeId ~= "actionhouse",
+            tostring(settingsPanel.activeId) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "h", "a", "S-Tab" }) do
+        settingsPanel:SwitchTab("actionhouse")
+        send(token)
+        check(
+            "contract: settings sidebar previous alias " .. token,
+            settingsPanel.activeId ~= "actionhouse",
+            tostring(settingsPanel.activeId) .. " for " .. token
+        )
+    end
+
+    -- Plugin manager row movement aliases.
+    check("contract: plugin manager tab exists", settingsPanel:FindTab("plugin-manager") ~= nil)
+    settingsPanel:SwitchTab("plugin-manager")
+    flushTimers()
+    local manager = settingsPanel:GetManagerPage()
+    manager:Render()
+    check("contract: plugin manager has multiple entries", #manager.entries >= 2, tostring(#manager.entries))
+    for _, token in ipairs({ "j", "s", "Down" }) do
+        manager.cursor = 1
+        manager:Render()
+        send(token)
+        check(
+            "contract: plugin manager down alias " .. token,
+            manager.cursor == 1 + 1,
+            tostring(manager.cursor) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "k", "w", "Up" }) do
+        manager.cursor = 2
+        manager:Render()
+        send(token)
+        check(
+            "contract: plugin manager up alias " .. token,
+            manager.cursor == 1,
+            tostring(manager.cursor) .. " for " .. token
+        )
+    end
+    settingsPanel:SwitchTab("actionhouse")
+    settingsPanel:Hide()
+    flushTimers()
+
+    -- Filters row movement, mouse button forms, and value-box wheel ownership.
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    local filtersPanel = ns.UI.filtersPanel
+    check("contract: filters panel opens", filtersPanel:Show() == true and filtersPanel:IsShown())
+    flushTimers()
+    for _, token in ipairs({ "j", "s", "Down" }) do
+        filtersPanel.cursor = 1
+        filtersPanel:Render()
+        send(token)
+        check(
+            "contract: filters down alias " .. token,
+            filtersPanel.cursor == 2,
+            tostring(filtersPanel.cursor) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "k", "w", "Up" }) do
+        filtersPanel.cursor = 3
+        filtersPanel:Render()
+        send(token)
+        check(
+            "contract: filters up alias " .. token,
+            filtersPanel.cursor == 2,
+            tostring(filtersPanel.cursor) .. " for " .. token
+        )
+    end
+    filtersPanel.cursor = 1
+    filtersPanel.draft.minLevel = 5
+    filtersPanel.itemsDirty = true
+    filtersPanel:Render()
+    local filterScaleBefore = ns.db.textScale
+    local filterMinBefore = filtersPanel.draft.minLevel or 0
+    InputSim.simulateWheel(filtersPanel.rows[1].valueHit, 1)
+    check(
+        "contract: filter value wheel changes one level and not zoom",
+        filtersPanel.draft.minLevel == filterMinBefore + 1
+            and ns.db.textScale == filterScaleBefore
+            and filtersPanel.cursor == 1,
+        tostring(filtersPanel.draft.minLevel) .. " / " .. tostring(filtersPanel.cursor)
+    )
+    InputSim.simulateWheel(filtersPanel.rows[1].valueHit, -1)
+    check(
+        "contract: filter value wheel reverses level once",
+        (filtersPanel.draft.minLevel or 0) == filterMinBefore,
+        tostring(filtersPanel.draft.minLevel) .. " / expected " .. tostring(filterMinBefore)
+    )
+    filtersPanel.cursor = 3
+    filtersPanel:Render()
+    local filterUncollected = filtersPanel.draft.uncollected
+    InputSim.simulateClick(filtersPanel.rows[3], "RightButton")
+    check(
+        "contract: filter right click toggles once with name button",
+        filtersPanel.draft.uncollected == not filterUncollected and filtersPanel.cursor == 3,
+        tostring(filtersPanel.draft.uncollected)
+    )
+    InputSim.simulateClick(filtersPanel.rows[3], 2)
+    check(
+        "contract: filter right click toggles once with numeric button",
+        filtersPanel.draft.uncollected == filterUncollected and filtersPanel.cursor == 3,
+        tostring(filtersPanel.draft.uncollected)
+    )
+    filtersPanel:Hide()
+    InputSim.simulatePointer(nil)
+    flushTimers()
+
+    -- Plugin page movement: Panel translates w/s to canonical Up/Down.
+    local pageState = { cursor = 2, tokens = {} }
+    local pageHandle = _G.ActionHouseAPI.RegisterPlugin({
+        id = "test.contract-page",
+        name = "Contract Page",
+        version = "1",
+        apiVersion = _G.ActionHouseAPI.APIVersion,
+        create = function()
+            return {
+                ApplyTheme = function() end,
+                Layout = function() end,
+                Render = function() end,
+                Show = function() end,
+                Hide = function() end,
+                Key = function(_, token, isRepeat)
+                    if isRepeat then
+                        return
+                    end
+                    pageState.tokens[#pageState.tokens + 1] = token
+                    if token == "Down" or token == "j" then
+                        pageState.cursor = pageState.cursor + 1
+                    elseif token == "Up" or token == "k" then
+                        pageState.cursor = pageState.cursor - 1
+                    end
+                end,
+            }
+        end,
+    })
+    check("contract fixture page plugin registers", pageHandle ~= nil)
+    ns.UI:OpenPlugins("test.contract-page")
+    flushTimers()
+    local pluginPanel = ns.UI.pluginsPanel
+    check(
+        "contract: contract plugin page opens",
+        pluginPanel:IsShown() and pluginPanel.activeId == "test.contract-page"
+    )
+    for _, token in ipairs({ "j", "s", "Down" }) do
+        pageState.cursor = 2
+        pageState.tokens = {}
+        send(token)
+        check(
+            "contract: plugin page down alias " .. token,
+            pageState.cursor == 3,
+            tostring(pageState.cursor) .. " for " .. token
+        )
+        if token == "s" then
+            check(
+                "contract: plugin page receives canonical Down for s",
+                pageState.tokens[1] == "Down",
+                tostring(pageState.tokens[1])
+            )
+        end
+    end
+    for _, token in ipairs({ "k", "w", "Up" }) do
+        pageState.cursor = 2
+        pageState.tokens = {}
+        send(token)
+        check(
+            "contract: plugin page up alias " .. token,
+            pageState.cursor == 1,
+            tostring(pageState.cursor) .. " for " .. token
+        )
+        if token == "w" then
+            check(
+                "contract: plugin page receives canonical Up for w",
+                pageState.tokens[1] == "Up",
+                tostring(pageState.tokens[1])
+            )
+        end
+    end
+    pluginPanel:Hide()
+    pageHandle.Unregister()
+    flushTimers()
+
+    -- Board movement aliases.
+    local savedTargets = {}
+    for _, target in ipairs(ns.Targets:List()) do
+        savedTargets[#savedTargets + 1] = { itemID = target.itemID, name = target.name, maxPrice = target.maxPrice }
+    end
+    ns.Targets:ClearAll()
+    ns.Targets:Add(2770, "Contract A", 1000)
+    ns.Targets:Add(2771, "Contract B", 2000)
+    ns.Targets:Add(2772, "Contract C", 3000)
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    ns.UI:OpenBoard("targets", { refresh = false })
+    flushTimers()
+    local board = ns.UI.board
+    check("contract: board has rows", board and board:IsShown() and #board.items >= 3)
+    for _, token in ipairs({ "j", "s", "Down" }) do
+        board.cursor = 1
+        board:Render(true)
+        send(token)
+        check(
+            "contract: board down alias " .. token,
+            board.cursor == 2,
+            tostring(board.cursor) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "k", "w", "Up" }) do
+        board.cursor = 2
+        board:Render(true)
+        send(token)
+        check(
+            "contract: board up alias " .. token,
+            board.cursor == 1,
+            tostring(board.cursor) .. " for " .. token
+        )
+    end
+    board:Hide()
+    ns.Targets:ClearAll()
+    for _, target in ipairs(savedTargets) do
+        ns.Targets:Add(target.itemID, target.name, target.maxPrice)
+    end
+    flushTimers()
+
+    -- History movement aliases.
+    local historyPanel = ns.UI.historyPanel
+    local savedSamples = historyPanel.samples
+    local savedScroll = historyPanel.scroll
+    local savedVisibleRows = historyPanel.visibleRows
+    local savedMode = ns.UI.state.mode
+    historyPanel.samples = ns.Demo.GetHistory({ itemID = 2770 })
+    historyPanel.visibleRows = 3
+    historyPanel.scroll = 2
+    historyPanel.frame:Show()
+    ns.UI.state.mode = "HISTORY"
+    historyPanel:Render()
+    for _, token in ipairs({ "j", "s", "Down" }) do
+        historyPanel.scroll = 2
+        historyPanel:Render()
+        send(token)
+        check(
+            "contract: history down alias " .. token,
+            historyPanel.scroll == 3,
+            tostring(historyPanel.scroll) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "k", "w", "Up" }) do
+        historyPanel.scroll = 2
+        historyPanel:Render()
+        send(token)
+        check(
+            "contract: history up alias " .. token,
+            historyPanel.scroll == 1,
+            tostring(historyPanel.scroll) .. " for " .. token
+        )
+    end
+    historyPanel.frame:Hide()
+    historyPanel.samples = savedSamples
+    historyPanel.scroll = savedScroll
+    historyPanel.visibleRows = savedVisibleRows
+    ns.UI.state.mode = savedMode
+
+    -- Theme picker movement aliases.
+    local savedTheme = ns.Theme:Name()
+    local savedDbTheme = ns.db.theme
+    ns.UI:ShowDemo("buy")
+    flushTimers()
+    ns.UI:OpenThemePicker()
+    flushTimers()
+    local themePicker = ns.UI.themePicker
+    for _, token in ipairs({ "j", "s", "Down" }) do
+        themePicker.selected = 1
+        send(token)
+        check(
+            "contract: theme down alias " .. token,
+            themePicker.selected == 2,
+            tostring(themePicker.selected) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "k", "w", "Up" }) do
+        themePicker.selected = 3
+        send(token)
+        check(
+            "contract: theme up alias " .. token,
+            themePicker.selected == 2,
+            tostring(themePicker.selected) .. " for " .. token
+        )
+    end
+    themePicker:Hide()
+    ns.Theme:Set(savedTheme, false, false)
+    ns.db.theme = savedDbTheme
+    flushTimers()
+
+    -- Sell form movement aliases (render stubbed to isolate key routing).
+    local sellForm = ns.UI.sellForm
+    local savedSellRender = sellForm.Render
+    local savedSellForm = sellForm.form
+    local savedSellMode = ns.UI.state.mode
+    sellForm.Render = function() end
+    sellForm.form = {
+        fields = {
+            { kind = "quantity", value = 1 },
+            { kind = "duration", value = 1 },
+            { kind = "money", value = 0 },
+        },
+        selected = 2,
+    }
+    ns.UI.state.mode = "SELLFORM"
+    for _, token in ipairs({ "j", "s", "Down" }) do
+        sellForm.form.selected = 2
+        send(token)
+        check(
+            "contract: sell form down alias " .. token,
+            sellForm.form.selected == 3,
+            tostring(sellForm.form.selected) .. " for " .. token
+        )
+    end
+    for _, token in ipairs({ "k", "w", "Up" }) do
+        sellForm.form.selected = 2
+        send(token)
+        check(
+            "contract: sell form up alias " .. token,
+            sellForm.form.selected == 1,
+            tostring(sellForm.form.selected) .. " for " .. token
+        )
+    end
+    sellForm.Render = savedSellRender
+    sellForm.form = savedSellForm
+    ns.UI.state.mode = savedSellMode
+
+    constantHandle.Unregister()
+    constantHandle2.Unregister()
+    ns.UI:SetTab("buy")
+    ns.UI:Hide()
+    flushTimers()
+end
+InputSim.runContractTests()
 
 io.write("smoke_ui: ", count, " checks passed\n")

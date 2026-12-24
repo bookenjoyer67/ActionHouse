@@ -70,7 +70,7 @@ function PluginManager:New(host, parent)
                 return
             end
             self.cursor = row.itemIndex
-            if button == "RightButton" or button == 2 then
+            if ns.Keys.IsRightClick(button) then
                 self:Change(row.entryId)
             else
                 self:Render()
@@ -78,9 +78,6 @@ function PluginManager:New(host, parent)
             if ns.UI then
                 ns.UI:FocusKeys()
             end
-        end)
-        row:SetScript("OnMouseWheel", function(_, delta)
-            self:Scroll(delta > 0 and -2 or 2)
         end)
         row:SetScript("OnEnter", function()
             row.hovered = true
@@ -317,9 +314,10 @@ function PluginManager:Render()
 end
 
 function PluginManager:Key(token, isRepeat)
-    if token == "j" or token == "s" or token == "Down" then
+    local navigation = ns.Keys.Navigation(token)
+    if navigation == "Down" then
         self:Move(1)
-    elseif token == "k" or token == "w" or token == "Up" then
+    elseif navigation == "Up" then
         self:Move(-1)
     elseif token == "C-d" or token == "PageDown" then
         self:Move(self.visibleRows or 5)

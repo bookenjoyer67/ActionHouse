@@ -14,6 +14,9 @@
 - Standardize WASD movement aliases across list panels and scroll Settings unless directly over a value box
 - Use a thin value-box hover outline and allow row-wide right-click toggles in Settings
 - Allow - and = to adjust selected or editing numeric settings and filter levels
+- Apply WASD movement consistently across target, history, theme, sell form, and plugin pages
+- Make mouse clicks and wheel notches over value boxes and rows act exactly once
+- Keep numeric editor focus deferred so the opening digit is never duplicated
 
 
 ## 1.0.6
