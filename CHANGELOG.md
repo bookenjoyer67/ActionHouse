@@ -12,6 +12,7 @@
 - Fix Cheap Upgrades tooltip ownership and Shift inspection so comparison tooltips do not stack or stick
 - Standardize WASD movement aliases across list panels and scroll Settings unless directly over a value box
 - Use a thin value-box hover outline and allow row-wide right-click toggles in Settings
+- Allow - and = to adjust selected or editing numeric settings and filter levels
 
 
 ## 1.0.6

@@ -740,6 +740,16 @@ function Filters:EditingKey(token, raw, isRepeat)
         local text = (self.editorBox:GetText() or ""):sub(1, -2)
         self.editorBox:SetText(text)
         return true
+    elseif token == "-" or token == "=" or token == "+" then
+        local maxLevel = ns.Filters.MAX_LEVEL or 1000
+        local current = tonumber(self.editorBox:GetText() or "") or 0
+        local nextValue = current + (token == "-" and -1 or 1)
+        nextValue = math.max(1, math.min(maxLevel, nextValue))
+        self.editorBox:SetText(tostring(nextValue))
+        if self.editorBox.SetCursorPosition then
+            self.editorBox:SetCursorPosition(#tostring(nextValue))
+        end
+        return true
     end
     local char = token
     if char == "Space" then
@@ -913,6 +923,13 @@ function Filters:Key(token, isRepeat)
                 return true
             end
         end
+    end
+    if token == "-" or token == "=" or token == "+" then
+        local item = self:Selected()
+        if item and item.kind == "level" then
+            self:AdjustLevel(item.which, (token == "-" and -1 or 1) * self:AdjustStep())
+        end
+        return true
     end
     if token == "Esc" or token == "q" or token == "Q" then
         self:Hide()

@@ -116,7 +116,7 @@ local LINES = {
     "  Settings button / :settings  open ActionHouse + plugin settings",
     "  Plugins button / :plugins    open plugin pages in a separate panel",
     "  h l / [ ] / Tab      switch sidebar pages inside the open panel",
-    "  j k Enter Right Left move/edit; { } section jump; / find setting",
+    "  j k Enter Right Left move/edit; - = adjust numbers; { } section jump; / find setting",
     "  mouse wheel scrolls; wheel/right-click on a value box changes only that value",
     "  Esc                  close the open panel",
     "  Neither panel is in Buy/Sell/Owned/Bids or reached with h l / gt gT.",
