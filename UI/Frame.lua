@@ -1212,6 +1212,13 @@ function UI:SetTab(tab)
     self:ClearShiftComparison()
     if ns.Manage and self.state.tab == "owned" and tab ~= "owned" then
         ns.Manage.cancelPin = nil
+        if type(ns.Manage.ResetOwnedMarket) == "function" then
+            ns.Manage:ResetOwnedMarket()
+        end
+    elseif ns.Manage and self.state.tab ~= "owned" and tab == "owned" then
+        if type(ns.Manage.ResetOwnedMarket) == "function" then
+            ns.Manage:ResetOwnedMarket()
+        end
     end
     self.hoverUpgrade = nil
     self.hoverUpgradeRow = nil
