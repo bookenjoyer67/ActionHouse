@@ -446,7 +446,10 @@ function SettingsPage:ToggleRowRight(row)
     self._rightClickAt = now
     local definition = row.definition
     self.cursor = row.itemIndex
-    if definition.kind == "switch" or definition.kind == "choice" then
+    if definition.kind == "number" then
+        self.cursor = row.itemIndex
+        self:BeginLevelEdit(definition)
+    elseif definition.kind == "switch" or definition.kind == "choice" then
         self:Change(definition.id, nil, 1)
     else
         self:Render()
