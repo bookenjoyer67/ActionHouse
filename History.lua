@@ -9,6 +9,72 @@ local RETENTION_SECONDS = 45 * 86400
 local COALESCE_SECONDS = 600
 local MAX_ITEMS = 500
 local MAX_SCAN_ITEMS = 250
+local SAMPLE_STRIDE = 6
+
+local function packSamples(samples)
+    local packed = {}
+    local offset = 1
+    for _, sample in ipairs(samples or {}) do
+        packed[offset] = tonumber(sample.t) or 0
+        packed[offset + 1] = tonumber(sample.min) or 0
+        packed[offset + 2] = tonumber(sample.market) or 0
+        packed[offset + 3] = tonumber(sample.qty) or 0
+        packed[offset + 4] = tonumber(sample.count) or 0
+        packed[offset + 5] = tostring(sample.src or "view")
+        offset = offset + SAMPLE_STRIDE
+    end
+    return packed
+end
+
+local function unpackSamples(packed)
+    local samples = {}
+    if type(packed) ~= "table" then
+        return samples
+    end
+    local count = math.floor(#packed / SAMPLE_STRIDE)
+    for index = 1, count do
+        local offset = (index - 1) * SAMPLE_STRIDE + 1
+        samples[index] = {
+            t = packed[offset],
+            min = packed[offset + 1],
+            market = packed[offset + 2],
+            qty = packed[offset + 3],
+            count = packed[offset + 4],
+            src = packed[offset + 5],
+        }
+    end
+    return samples
+end
+
+local function normalizeRecord(record)
+    if type(record) ~= "table" then
+        return record
+    end
+    local rawSamples = rawget(record, "samples")
+    if type(rawSamples) == "table" then
+        record.packed = packSamples(rawSamples)
+        rawset(record, "samples", nil)
+    elseif type(record.packed) ~= "table" then
+        record.packed = {}
+    end
+    if getmetatable(record) ~= nil then
+        return record
+    end
+    return setmetatable(record, {
+        __index = function(target, key)
+            if key == "samples" then
+                return unpackSamples(target.packed)
+            end
+        end,
+    })
+end
+
+local function sampleCount(record)
+    if type(record) ~= "table" or type(record.packed) ~= "table" then
+        return 0
+    end
+    return math.floor(#record.packed / SAMPLE_STRIDE)
+end
 local DEFAULT_WINDOW = 30 * 86400
 local EMA_ALPHA = 0.35
 local TREND_THRESHOLD_PCT = 0.5
@@ -158,17 +224,49 @@ local function itemKeyFromKey(key)
 end
 
 function History:PruneRecord(record, now)
-    if type(record) ~= "table" or type(record.samples) ~= "table" then
+    if type(record) ~= "table" then
         return
     end
-    local samples = record.samples
+    normalizeRecord(record)
+    local packed = record.packed
+    local count = sampleCount(record)
+    if count <= 0 then
+        record.packed = {}
+        return
+    end
     local cutoff = (now or self:Now()) - RETENTION_SECONDS
-    while samples[1] and samples[1].t < cutoff do
-        table.remove(samples, 1)
+    local first = math.max(1, count - MAX_SAMPLES + 1)
+    while first <= count do
+        local offset = (first - 1) * SAMPLE_STRIDE + 1
+        if (tonumber(packed[offset]) or 0) >= cutoff then
+            break
+        end
+        first = first + 1
     end
-    while #samples > MAX_SAMPLES do
-        table.remove(samples, 1)
+    if first > count then
+        record.packed = {}
+        return
     end
+    if first > 1 then
+        local trimmed = {}
+        local target = 1
+        for index = first, count do
+            local source = (index - 1) * SAMPLE_STRIDE + 1
+            for field = 0, SAMPLE_STRIDE - 1 do
+                trimmed[target + field] = packed[source + field]
+            end
+            target = target + SAMPLE_STRIDE
+        end
+        record.packed = trimmed
+    end
+end
+
+function History:SampleCount(record)
+    return sampleCount(record)
+end
+
+function History:NormalizeRecord(record)
+    return normalizeRecord(record)
 end
 
 function History:EnforceItemLimit(keepKey)
@@ -236,8 +334,9 @@ function History:Record(itemID, sample, opts)
     if not record then
         record = {
             itemID = tonumber(itemID) or 0,
-            samples = {},
+            packed = {},
         }
+        normalizeRecord(record)
         itemCount(store)
         store.items[key] = record
         adjustItemCount(store, 1)
@@ -296,6 +395,7 @@ function History:Record(itemID, sample, opts)
         end
     end
 
+    record.packed = packSamples(samples)
     self:PruneRecord(record, now)
     self:EnforceItemLimit(key)
     return record, added
@@ -306,7 +406,7 @@ function History:GetRecordByKey(key)
     if not store or type(key) ~= "string" then
         return nil
     end
-    return store.items[key]
+    return normalizeRecord(store.items[key])
 end
 
 function History:GetRecord(itemID, itemKey)
