@@ -1344,6 +1344,7 @@ local function defaultSortFor(tab)
 end
 
 function UI:SetTab(tab)
+    local previousTab = self.state and self.state.tab or nil
     if self:BlockScanAction() then
         return
     end
@@ -1406,6 +1407,9 @@ function UI:SetTab(tab)
         end
     end
     self:RefreshTabs()
+    if previousTab ~= tab and ns.Plugins and type(ns.Plugins.Emit) == "function" then
+        pcall(ns.Plugins.Emit, ns.Plugins, "tab_changed", { tab = tab, previous = previousTab })
+    end
 end
 
 function UI:NextTab(delta)
@@ -4571,6 +4575,9 @@ function UI:OnAuctionHouseShow()
     if ns.Scan and type(ns.Scan.CheckPeriodic) == "function" then
         ns.Scan:CheckPeriodic()
     end
+    if ns.Plugins and type(ns.Plugins.Emit) == "function" then
+        pcall(ns.Plugins.Emit, ns.Plugins, "auction_house_show", { open = true })
+    end
 end
 
 function UI:OnAuctionHouseClosed()
@@ -4610,6 +4617,9 @@ function UI:OnAuctionHouseClosed()
     end
     if ns.Memory and type(ns.Memory.OnAuctionHouseClosed) == "function" then
         ns.Memory:OnAuctionHouseClosed()
+    end
+    if ns.Plugins and type(ns.Plugins.Emit) == "function" then
+        pcall(ns.Plugins.Emit, ns.Plugins, "auction_house_closed", { open = false })
     end
 end
 

@@ -421,6 +421,86 @@ function Panel:FindSetting(query)
     return false
 end
 
+local function copySelectedRow()
+    local ui = ns.UI
+    local state = ui and ui.state
+    if not state or type(state.GetSelected) ~= "function" then
+        return nil
+    end
+    local ok, row = pcall(state.GetSelected, state)
+    if not ok or type(row) ~= "table" then
+        return nil
+    end
+    local copy = {}
+    for _, key in ipairs({
+        "name",
+        "itemID",
+        "itemLink",
+        "quality",
+        "icon",
+        "level",
+        "reqLevel",
+        "qty",
+        "price",
+        "buyout",
+        "minBid",
+        "bid",
+        "view",
+        "status",
+        "marketDetail",
+        "valueDetail",
+        "seller",
+        "timeLeft",
+        "slot",
+        "specText",
+        "upgradeText",
+    }) do
+        if row[key] ~= nil and type(row[key]) ~= "function" then
+            copy[key] = row[key]
+        end
+    end
+    if type(row.itemKey) == "table" then
+        copy.itemKey = {}
+        for key, value in pairs(row.itemKey) do
+            if type(value) ~= "function" and type(value) ~= "table" then
+                copy.itemKey[key] = value
+            end
+        end
+    end
+    return copy
+end
+
+local function readItemInfo(value)
+    if value == nil then
+        return nil
+    end
+    local cItem = rawget(_G, "C_Item")
+    local getInfo = (cItem and cItem.GetItemInfo) or rawget(_G, "GetItemInfo")
+    if type(getInfo) ~= "function" then
+        return nil
+    end
+    local ok, name, link, quality, itemLevel, minLevel, class, subclass, stackCount, equipLoc, icon =
+        pcall(getInfo, value)
+    if not ok or type(name) ~= "string" or name == "" then
+        return nil
+    end
+    if not icon and ns.ItemIcon then
+        icon = ns.ItemIcon(tonumber(value), type(link) == "string" and link or nil)
+    end
+    return {
+        name = name,
+        link = link,
+        quality = quality,
+        itemLevel = itemLevel,
+        minLevel = minLevel,
+        class = class,
+        subclass = subclass,
+        stackCount = stackCount,
+        equipLoc = equipLoc,
+        icon = icon,
+    }
+end
+
 function Panel:MakeContext(frame, id)
     return {
         apiVersion = ns.Plugins.API_VERSION,
@@ -482,6 +562,44 @@ function Panel:MakeContext(frame, id)
                 return ns.UI:PluginToggleFavorite(item)
             end
             return false
+        end,
+        getAuctionHouseState = function()
+            local ui = ns.UI
+            local state = ui and ui.state
+            return {
+                open = ns.Compat and type(ns.Compat.IsAuctionHouseOpen) == "function"
+                        and ns.Compat:IsAuctionHouseOpen()
+                    or false,
+                shown = ui and type(ui.IsShown) == "function" and ui:IsShown() or false,
+                demo = state and state.demo == true or false,
+                live = state and state.live == true or false,
+                scanLocked = ui and type(ui.IsScanLocked) == "function" and ui:IsScanLocked() or false,
+            }
+        end,
+        getSelection = copySelectedRow,
+        getTab = function()
+            local state = ns.UI and ns.UI.state
+            return state and state.tab or nil
+        end,
+        getMode = function()
+            local state = ns.UI and ns.UI.state
+            return state and state.mode or nil
+        end,
+        getItemInfo = readItemInfo,
+        formatMoney = function(copper)
+            if ns.Money and type(ns.Money.FormatShort) == "function" then
+                return ns.Money.FormatShort(tonumber(copper) or 0)
+            end
+            return tostring(copper or 0)
+        end,
+        itemIcon = function(itemID, itemLink)
+            if ns.ItemIcon then
+                return ns.ItemIcon(tonumber(itemID), itemLink)
+            end
+            return nil
+        end,
+        isPluginEnabled = function(pluginId)
+            return ns.Plugins and type(ns.Plugins.IsEnabled) == "function" and ns.Plugins:IsEnabled(pluginId) or false
         end,
         close = function()
             self:Hide()

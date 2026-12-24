@@ -37,7 +37,10 @@ end
 
 function Scan:RegisterProvider(id, value)
     if type(id) ~= "string" or id == "" or type(value) ~= "table" then
-        return false
+        return false, "invalid scan provider"
+    end
+    if provider ~= nil and providerId ~= id then
+        return false, "scan provider already registered by " .. tostring(providerId)
     end
     provider = value
     providerId = id
