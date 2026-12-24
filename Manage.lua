@@ -977,12 +977,80 @@ function Manage:IsMarketQueryPending()
     return self.marketProbe ~= nil
 end
 
+function Manage:GetMarketScanProgress()
+    local scan = self.marketScan
+    if not scan or not scan.active then
+        return nil
+    end
+    return {
+        completed = scan.completed or 0,
+        total = scan.total or 0,
+        paused = scan.paused and true or false,
+        complete = scan.complete and true or false,
+        item = scan.item,
+    }
+end
+
+function Manage:StopMarketScan()
+    self.marketScan = nil
+    self.marketStopped = true
+    if self.marketProbe then
+        self.marketProbe.ignore = true
+    end
+    self.marketCheckScheduled = false
+    local UI = ns.UI
+    if UI and type(UI.Refresh) == "function" then
+        pcall(UI.Refresh, UI)
+    end
+    return true
+end
+
+function Manage:SetMarketScanPaused(paused, reason)
+    local scan = self.marketScan
+    if not scan or not scan.active then
+        return
+    end
+    local changed = scan.paused ~= paused or scan.reason ~= reason
+    scan.paused = paused and true or false
+    scan.reason = reason
+    if changed then
+        local UI = ns.UI
+        if UI and type(UI.Refresh) == "function" then
+            pcall(UI.Refresh, UI)
+        end
+    end
+end
+
+function Manage:AdvanceMarketScan()
+    local scan = self.marketScan
+    if not scan or not scan.active then
+        return
+    end
+    scan.completed = math.min(scan.total or 0, (scan.completed or 0) + 1)
+    if scan.completed >= (scan.total or 0) then
+        scan.complete = true
+        scan.paused = false
+        local token = (self.marketScanCompleteToken or 0) + 1
+        self.marketScanCompleteToken = token
+        C_Timer.After(2, function()
+            if self.marketScanCompleteToken == token and self.marketScan == scan then
+                self.marketScan = nil
+                local UI = ns.UI
+                if UI and type(UI.Refresh) == "function" then
+                    pcall(UI.Refresh, UI)
+                end
+            end
+        end)
+    end
+end
+
 function Manage:ClearMarketProbe()
     self.marketProbe = nil
 end
 
 function Manage:FinishMarketProbe()
     self.marketProbe = nil
+    self:AdvanceMarketScan()
     self:ApplyOwnedMarket(self.ownedRows or {})
     local UI = ns.UI
     if UI and type(UI.Refresh) == "function" then
@@ -994,6 +1062,10 @@ end
 function Manage:OnMarketResults(event, ...)
     local probe = self.marketProbe
     if not probe then
+        return
+    end
+    if probe.ignore then
+        self.marketProbe = nil
         return
     end
     local kindArg = ...
@@ -1086,19 +1158,27 @@ function Manage:StartMarketProbe(row)
         self.marketProbe = nil
         self.marketResults = self.marketResults or {}
         self.marketResults[key] = { failed = true, checkedAt = nowSeconds() }
+        self:AdvanceMarketScan()
         return false
     end
     C_Timer.After(MARKET_TIMEOUT, function()
         if self.marketProbe and self.marketProbe.token == token then
+            local ignore = self.marketProbe.ignore
             self.marketProbe = nil
-            self:ScheduleMarketCheck(1)
+            if not ignore then
+                self:AdvanceMarketScan()
+                self:ScheduleMarketCheck(1)
+            end
         end
     end)
     return true
 end
 
 function Manage:ScheduleMarketCheck(delay)
-    if self.marketCheckScheduled then
+    if type(ns.db) == "table" and ns.db.auctionatorOwnedScan == false then
+        return false
+    end
+    if self.marketCheckScheduled or self.marketStopped then
         return false
     end
     if not self.active then
@@ -1117,25 +1197,9 @@ function Manage:ScheduleMarketCheck(delay)
         if ns.Compat and not ns.Compat:IsAuctionHouseOpen() then
             return
         end
-        if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
-            return
-        end
-        if self.pendingKind or self.cancelJob then
-            return
-        end
-        if ns.Auction and type(ns.Auction.IsQueryPending) == "function" and ns.Auction:IsQueryPending() then
-            return
-        end
-        if ns.Sell and type(ns.Sell.IsPriceQueryPending) == "function" and ns.Sell:IsPriceQueryPending() then
-            return
-        end
-        if ns.Scan and type(ns.Scan.IsScanning) == "function" and ns.Scan:IsScanning() then
-            return
-        end
-
         local nowValue = nowSeconds()
         self.marketResults = self.marketResults or {}
-        local target
+        local targets = {}
         local nextWait
         local seen = {}
         for _, row in ipairs(self.ownedRows or {}) do
@@ -1146,9 +1210,7 @@ function Manage:ScheduleMarketCheck(delay)
                     local cached = self.marketResults[key]
                     local age = cached and cached.checkedAt and (nowValue - cached.checkedAt) or nil
                     if not age or age >= MARKET_TTL then
-                        if not target then
-                            target = row
-                        end
+                        targets[#targets + 1] = row
                     else
                         local remaining = math.max(1, MARKET_TTL - age + 0.1)
                         if not nextWait or remaining < nextWait then
@@ -1158,16 +1220,43 @@ function Manage:ScheduleMarketCheck(delay)
                 end
             end
         end
-        if target then
-            self:ApplyOwnedMarket(self.ownedRows or {})
-            if ns.UI and type(ns.UI.Refresh) == "function" then
-                pcall(ns.UI.Refresh, ns.UI)
+        if #targets == 0 then
+            if nextWait then
+                self:ScheduleMarketCheck(nextWait)
             end
-            if not self:StartMarketProbe(target) then
-                self:ScheduleMarketCheck(1)
-            end
-        elseif nextWait then
-            self:ScheduleMarketCheck(nextWait)
+            return
+        end
+
+        local scan = self.marketScan
+        if not scan or not scan.active or scan.complete then
+            scan = { active = true, completed = 0, total = #targets, item = targets[1].name }
+            self.marketScan = scan
+        end
+        local busyReason
+        if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
+            busyReason = "auction house busy"
+        elseif self.pendingKind or self.cancelJob then
+            busyReason = "owned query running"
+        elseif ns.Auction and type(ns.Auction.IsQueryPending) == "function" and ns.Auction:IsQueryPending() then
+            busyReason = "auction house busy"
+        elseif ns.Sell and type(ns.Sell.IsPriceQueryPending) == "function" and ns.Sell:IsPriceQueryPending() then
+            busyReason = "sell price running"
+        elseif ns.Scan and type(ns.Scan.IsScanning) == "function" and ns.Scan:IsScanning() then
+            busyReason = "Auctionator scan running"
+        end
+        if busyReason then
+            self:SetMarketScanPaused(true, busyReason)
+            self:ScheduleMarketCheck(1)
+            return
+        end
+        self:SetMarketScanPaused(false, nil)
+        scan.item = targets[1].name
+        self:ApplyOwnedMarket(self.ownedRows or {})
+        if ns.UI and type(ns.UI.Refresh) == "function" then
+            pcall(ns.UI.Refresh, ns.UI)
+        end
+        if not self:StartMarketProbe(targets[1]) then
+            self:ScheduleMarketCheck(1)
         end
     end
     local timer = rawget(_G, "C_Timer")
@@ -1183,6 +1272,7 @@ end
 
 function Manage:BuildOwnedRows()
     self.marketResults = {}
+    self.marketStopped = false
     self.ownedDataAt = nowSeconds()
     local rows = {}
     local seenKeys = {}
@@ -2149,9 +2239,6 @@ function Manage:ApplyOwnedRows(wasPending, tab)
             self.cancelPin = nil
         end
         if tab == "owned" then
-            if ns.Scan and type(ns.Scan.ScheduleOwnedStart) == "function" then
-                ns.Scan:ScheduleOwnedStart()
-            end
             self:ScheduleMarketCheck(2)
         end
     end
