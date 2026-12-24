@@ -606,7 +606,7 @@ local COMMANDS = {
     {
         name = "set",
         usage = "set <key>=<value>",
-        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, update, theme, text, lens, postrules, ator, autoscan, ownedscan.",
+        desc = "Change settings: auto, confirm, scrolloff, buyqty, gags, update, theme, text, lens, postrules, ator, autoscan, actionscan, periodicscan, scaninterval, ownedscan.",
         complete = function()
             return {
                 "auto=",
@@ -621,6 +621,9 @@ local COMMANDS = {
                 "postrules=",
                 "ator=",
                 "autoscan=",
+                "actionscan=",
+                "periodicscan=",
+                "scaninterval=",
                 "ownedscan=",
             }
         end,

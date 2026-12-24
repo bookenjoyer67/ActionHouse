@@ -92,6 +92,10 @@ function Keymap:OnKey(token, raw, isRepeat)
         return true
     end
 
+    if ui.filtersPanel and ui.filtersPanel.IsEditingText and ui.filtersPanel:IsEditingText() then
+        return ui.filtersPanel:EditingKey(token, raw, isRepeat)
+    end
+
     if ns.ProtectedActions and ns.ProtectedActions:HasCancelPrompt() then
         if ns.ProtectedActions:HandleCancelKey(token, isRepeat) then
             return true

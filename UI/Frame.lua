@@ -1253,6 +1253,9 @@ function UI:FocusKeys()
     if self.prompt and self.prompt:IsShown() then
         return
     end
+    if self.filtersPanel and self.filtersPanel.IsEditingText and self.filtersPanel:IsEditingText() then
+        return
+    end
     if not self.catcher then
         return
     end
@@ -2613,6 +2616,9 @@ function UI:StartPeriodicSync()
             self:UpdateShiftComparison(shift)
         end
         self:RefreshUpdateDriver(shift)
+        if self.periodicSyncTicks % 50 == 0 and ns.Scan and ns.Scan.CheckPeriodic then
+            ns.Scan:CheckPeriodic()
+        end
         C_Timer.After(0.1, tick)
     end
     C_Timer.After(0.1, tick)
@@ -2788,7 +2794,7 @@ function UI:OpenFilters()
     end
     local shown = self.filtersPanel:Show()
     if shown then
-        self:SetMessage("Buy filters: j/k move, Enter edit/toggle, a apply, c clear, Esc cancel.")
+        self:SetMessage("Buy filters: mouse/wheel adjust levels, right-click toggles, j/k move, Enter edit/toggle, a apply, c clear, Esc close.")
     end
     return shown
 end
@@ -4534,6 +4540,9 @@ function UI:OnAuctionHouseShow()
     end
     if ns.Scan and type(ns.Scan.ScheduleAutoStart) == "function" then
         ns.Scan:ScheduleAutoStart()
+    end
+    if ns.Scan and type(ns.Scan.CheckPeriodic) == "function" then
+        ns.Scan:CheckPeriodic()
     end
 end
 

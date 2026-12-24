@@ -14,6 +14,7 @@ local QUALITY_DEFS = {
 }
 
 local MAX_LEVEL = 1000
+Filters.MAX_LEVEL = MAX_LEVEL
 
 local trim = ns.Compat.Trim
 

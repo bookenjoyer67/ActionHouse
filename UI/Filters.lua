@@ -23,6 +23,10 @@ function Filters:New(parent)
     self.frame:SetAllPoints(parent)
     self.frame:SetFrameLevel(parent:GetFrameLevel() + 8)
     self.frame:EnableMouse(true)
+    self.frame:EnableMouseWheel(true)
+    self.frame:SetScript("OnMouseWheel", function()
+        return true
+    end)
     self.frame:Hide()
 
     self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
@@ -49,6 +53,7 @@ function Filters:New(parent)
         local row = CreateFrame("Frame", nil, self.frame)
         row:SetHeight(S(23))
         row:EnableMouse(true)
+        row:EnableMouseWheel(true)
         row.bg = row:CreateTexture(nil, "BACKGROUND")
         row.bg:SetAllPoints()
         row.bar = row:CreateTexture(nil, "BORDER")
@@ -63,24 +68,152 @@ function Filters:New(parent)
         row.value:SetPoint("LEFT", S(VALUE_LEFT), 0)
         row.value:SetWidth(S(VALUE_WIDTH))
         row.value:SetJustifyH("RIGHT")
+
+        row.minus = CreateFrame("Button", nil, row)
+        row.minus:SetSize(S(20), S(20))
+        row.minus.text = ns.Fonts:Create(row.minus, "ARTWORK", "GameFontNormalSmall")
+        row.minus.text:SetAllPoints()
+        row.minus.text:SetText("-")
+        row.minus.text:SetJustifyH("CENTER")
+        row.minus:SetScript("OnClick", function()
+            if self.editing then
+                self:CommitLevelEdit()
+            end
+            local itemIndex = (self.top or 1) + index - 1
+            local item = self.items[itemIndex]
+            if item and item.kind == "level" then
+                self:AdjustLevel(item.which, -self:AdjustStep())
+            end
+        end)
+
+        row.plus = CreateFrame("Button", nil, row)
+        row.plus:SetSize(S(20), S(20))
+        row.plus.text = ns.Fonts:Create(row.plus, "ARTWORK", "GameFontNormalSmall")
+        row.plus.text:SetAllPoints()
+        row.plus.text:SetText("+")
+        row.plus.text:SetJustifyH("CENTER")
+        row.plus:SetScript("OnClick", function()
+            if self.editing then
+                self:CommitLevelEdit()
+            end
+            local itemIndex = (self.top or 1) + index - 1
+            local item = self.items[itemIndex]
+            if item and item.kind == "level" then
+                self:AdjustLevel(item.which, self:AdjustStep())
+            end
+        end)
+
         row.label:SetPoint("LEFT", S(12), 0)
         row.label:SetPoint("RIGHT", row.value, "LEFT", -S(8), 0)
         row.value:SetJustifyV("MIDDLE")
         row.value:SetWordWrap(false)
-        row:SetScript("OnMouseDown", function()
-            self.cursor = index
-            self:Render()
+        row:SetScript("OnMouseDown", function(_, button)
+            if self.editing then
+                self:CommitLevelEdit()
+            end
+            local itemIndex = (self.top or 1) + index - 1
+            local item = self.items[itemIndex]
+            self.cursor = itemIndex
+            if item and item.kind ~= "level" and button == 2 then
+                self:ToggleSelected()
+            else
+                self:Render()
+            end
+            if ns.UI then
+                ns.UI:FocusKeys()
+            end
+        end)
+        row:SetScript("OnMouseWheel", function(_, delta)
+            local itemIndex = (self.top or 1) + index - 1
+            local item = self.items[itemIndex]
+            if self.editing then
+                self:CommitLevelEdit()
+                itemIndex = (self.top or 1) + index - 1
+                item = self.items[itemIndex]
+            end
+            if not item or item.kind ~= "level" then
+                return
+            end
+            self.cursor = itemIndex
+            self:AdjustLevel(item.which, (delta > 0 and 1 or -1) * self:AdjustStep())
         end)
         row:Hide()
         self.rows[index] = row
     end
+
+    self.editorFrame = CreateFrame("Frame", nil, self.frame)
+    self.editorFrame:SetSize(S(VALUE_WIDTH), S(21))
+    self.editorFrame:SetFrameLevel(self.frame:GetFrameLevel() + 4)
+    self.editorFrame:Hide()
+    self.editorBg = self.editorFrame:CreateTexture(nil, "BACKGROUND")
+    self.editorBg:SetAllPoints()
+    self.editorBox = CreateFrame("EditBox", nil, self.editorFrame)
+    self.editorBox:SetPoint("LEFT", 4, 0)
+    self.editorBox:SetPoint("RIGHT", -4, 0)
+    self.editorBox:SetHeight(S(18))
+    self.editorBox:SetAutoFocus(false)
+    self.editorBox:SetMaxLetters(4)
+    self.editorBox:SetFontObject(ChatFontNormal)
+    ns.Fonts:Attach(self.editorBox)
+    self.editorBox:SetTextInsets(1, 1, 0, 0)
+    self.editorBox:SetScript("OnEnterPressed", function()
+        self:CommitLevelEdit()
+    end)
+    self.editorBox:SetScript("OnEscapePressed", function()
+        self:CancelLevelEdit()
+    end)
+    self.editorBox:SetScript("OnTextChanged", function(_, userInput)
+        if not self.editing then
+            return
+        end
+        local text = self.editorBox:GetText() or ""
+        local digits = text:gsub("%D", "")
+        if #digits > 4 then
+            digits = digits:sub(1, 4)
+        end
+        if digits ~= text and userInput then
+            self.editorBox:SetText(digits)
+            if self.editorBox.SetCursorPosition then
+                self.editorBox:SetCursorPosition(#digits)
+            end
+        end
+        self.editPreview = digits
+        self.itemsDirty = true
+        self:Render()
+    end)
+
+    self.applyButton = CreateFrame("Button", nil, self.frame)
+    self.applyButton:SetSize(S(54), S(18))
+    self.applyButton.text = ns.Fonts:Create(self.applyButton, "ARTWORK", "GameFontNormalSmall")
+    self.applyButton.text:SetAllPoints()
+    self.applyButton.text:SetText("Apply")
+    self.applyButton.text:SetJustifyH("CENTER")
+    self.applyButton:SetScript("OnClick", function()
+        if self.editing then
+            self:CommitLevelEdit()
+        end
+        self:Apply()
+    end)
+
+    self.clearButton = CreateFrame("Button", nil, self.frame)
+    self.clearButton:SetSize(S(54), S(18))
+    self.clearButton.text = ns.Fonts:Create(self.clearButton, "ARTWORK", "GameFontNormalSmall")
+    self.clearButton.text:SetAllPoints()
+    self.clearButton.text:SetText("Clear")
+    self.clearButton.text:SetJustifyH("CENTER")
+    self.clearButton:SetScript("OnClick", function()
+        if self.editing then
+            self:CancelLevelEdit(false)
+        end
+        self:Clear()
+    end)
 
     self.footer = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.footer:SetPoint("BOTTOMLEFT", S(12), S(12))
     self.footer:SetPoint("BOTTOMRIGHT", -S(12), S(12))
     self.footer:SetJustifyH("LEFT")
     self.footer:SetWordWrap(false)
-    self.footer:SetText("j/k move  Enter/Space edit/toggle  a apply  c clear  Esc cancel")
+    self.footer:SetText("j/k move  clicks/±/wheel level  right-click toggle  a apply  c clear  Esc close")
 
     self.cursor = 1
     self.top = 1
@@ -135,7 +268,13 @@ function Filters:Layout()
     end
     self.footer:ClearAllPoints()
     self.footer:SetPoint("BOTTOMLEFT", S(12), S(12))
-    self.footer:SetPoint("BOTTOMRIGHT", -S(12), S(12))
+    self.footer:SetPoint("BOTTOMRIGHT", -S(132), S(12))
+    self.applyButton:ClearAllPoints()
+    self.applyButton:SetPoint("BOTTOMLEFT", -S(118), S(11))
+    self.applyButton:SetSize(S(54), S(18))
+    self.clearButton:ClearAllPoints()
+    self.clearButton:SetPoint("BOTTOMLEFT", -S(60), S(11))
+    self.clearButton:SetSize(S(54), S(18))
     self.layoutHeight = height
     self.layoutScale = ns.Fonts:GetPercent()
 end
@@ -150,6 +289,10 @@ function Filters:ApplyTheme()
     setColor(self.title, theme.gold)
     setColor(self.note, theme.dim)
     setColor(self.footer, theme.dim)
+    setColor(self.applyButton.text, theme.gold)
+    setColor(self.clearButton.text, theme.gold)
+    self.editorBg:SetColorTexture(theme.panelBg[1], theme.panelBg[2], theme.panelBg[3], 1)
+    setColor(self.editorBox, theme.text)
     if self:IsShown() then
         self:Render()
     end
@@ -292,6 +435,7 @@ function Filters:Render()
             render.shown = false
         end
     end
+    self:PositionEditor()
 end
 
 function Filters:Selected()
@@ -308,63 +452,176 @@ function Filters:Move(delta)
     self:Render()
 end
 
-function Filters:EditLevel(which)
+function Filters:AdjustStep()
+    return ns.Compat.IsShiftDown and ns.Compat.IsShiftDown() and 5 or 1
+end
+
+function Filters:AdjustLevel(which, delta)
     local field = which == "min" and "minLevel" or "maxLevel"
-    local prefix = which == "min" and "min " or "max "
+    local maxLevel = ns.Filters.MAX_LEVEL or 1000
+    local value = self.draft[field]
+    if value == nil then
+        if which == "min" then
+            if delta > 0 then
+                value = 1
+            else
+                return
+            end
+        elseif delta < 0 then
+            value = maxLevel
+        else
+            return
+        end
+    else
+        value = value + delta
+    end
+    value = math.max(1, math.min(maxLevel, value))
+    local previous = self.draft[field]
+    self.draft[field] = value
+    local ok, err = ns.Filters.Validate(self.draft)
+    if not ok then
+        self.draft[field] = previous
+        ns.UI:SetMessage(err or "Invalid level range.", true)
+        return
+    end
+    self.itemsDirty = true
+    local label = which == "min" and "Minimum level" or "Maximum level"
+    ns.UI:SetMessage(label .. ": " .. tostring(value))
+    self:Render()
+    if ns.UI then
+        ns.UI:FocusKeys()
+    end
+end
+
+function Filters:IsEditingText()
+    return self.editing ~= nil and self.editorFrame and self.editorFrame:IsShown()
+end
+
+function Filters:PositionEditor()
+    if not self.editing then
+        self.editorFrame:Hide()
+        return
+    end
+    local itemIndex
+    for index, item in ipairs(self.items) do
+        if item.kind == "level" and item.which == self.editing then
+            itemIndex = index
+            break
+        end
+    end
+    if not itemIndex then
+        self.editorFrame:Hide()
+        return
+    end
+    local rowIndex = itemIndex - (self.top or 1) + 1
+    if rowIndex < 1 or rowIndex > (self.visibleRows or ROW_COUNT) then
+        self.editorFrame:Hide()
+        return
+    end
+    local firstTop = S(54)
+    local rowHeight = S(23)
+    self.editorFrame:ClearAllPoints()
+    self.editorFrame:SetPoint("TOPLEFT", S(VALUE_LEFT), -(firstTop + (rowIndex - 1) * rowHeight + S(1)))
+    self.editorFrame:SetSize(S(VALUE_WIDTH), S(21))
+    self.editorFrame:Show()
+end
+
+function Filters:BeginLevelEdit(which)
+    local field = which == "min" and "minLevel" or "maxLevel"
     local initial = self.draft[field] and tostring(self.draft[field]) or ""
     self.editing = which
     self.editPreview = initial
     self.itemsDirty = true
     self:Render()
-    ns.UI.prompt:Open(
-        prefix,
-        initial,
-        "edit",
-        function(text)
-            self.editing = nil
-            self.editPreview = nil
-            self.itemsDirty = true
-            local value, err = ns.Filters.ParseLevel(text)
-            if err then
-                ns.UI:SetMessage(err, true)
-                self:Render()
-                return
-            end
-            local previous = self.draft[field]
-            self.draft[field] = value
-            local ok, validateErr = ns.Filters.Validate(self.draft)
-            if not ok then
-                self.draft[field] = previous
-                ns.UI:SetMessage(validateErr or "Invalid level range.", true)
-                self.itemsDirty = true
-                self:Render()
-                return
-            end
-            local label = which == "min" and "Minimum level" or "Maximum level"
-            ns.UI:SetMessage(label .. ": " .. (value and tostring(value) or "any"))
-            self.itemsDirty = true
-            self:Render()
-        end,
-        nil,
-        true,
-        false,
-        function(text)
-            if self.editing ~= which then
-                return
-            end
-            self.editPreview = text
-            self.itemsDirty = true
-            self:Render()
-        end,
-        function()
-            if self.editing == which then
-                self.editing = nil
-                self.editPreview = nil
-                self.itemsDirty = true
-                self:Render()
+    self:PositionEditor()
+    self.editorBox:SetText(initial)
+    self.editorBox:SetFocus()
+    if self.editorBox.HighlightText then
+        self.editorBox:HighlightText()
+    end
+end
+
+function Filters:CloseLevelEditor(refocus)
+    self.editing = nil
+    self.editPreview = nil
+    self.itemsDirty = true
+    if self.editorBox then
+        self.editorBox:ClearFocus()
+        self.editorBox:SetText("")
+    end
+    if self.editorFrame then
+        self.editorFrame:Hide()
+    end
+    self:Render()
+    if refocus and ns.UI then
+        ns.UI:FocusKeys()
+    end
+end
+
+function Filters:CommitLevelEdit()
+    if not self.editing then
+        return
+    end
+    local which = self.editing
+    local field = which == "min" and "minLevel" or "maxLevel"
+    local text = self.editorBox:GetText() or ""
+    local value, err = ns.Filters.ParseLevel(text)
+    if err then
+        ns.UI:SetMessage(err, true)
+        self:CloseLevelEditor(true)
+        return
+    end
+    local previous = self.draft[field]
+    self.draft[field] = value
+    local ok, validateErr = ns.Filters.Validate(self.draft)
+    if not ok then
+        self.draft[field] = previous
+        ns.UI:SetMessage(validateErr or "Invalid level range.", true)
+    else
+        local label = which == "min" and "Minimum level" or "Maximum level"
+        ns.UI:SetMessage(label .. ": " .. (value and tostring(value) or "any"))
+    end
+    self:CloseLevelEditor(true)
+end
+
+function Filters:CancelLevelEdit(refocus)
+    if not self.editing then
+        return
+    end
+    self:CloseLevelEditor(refocus ~= false)
+end
+
+function Filters:EditingKey(token, raw, isRepeat)
+    if not self:IsEditingText() then
+        return false
+    end
+    if token == "Esc" then
+        self:CancelLevelEdit(true)
+        return true
+    elseif token == "Enter" then
+        self:CommitLevelEdit()
+        return true
+    elseif token == "Backspace" then
+        local text = (self.editorBox:GetText() or ""):sub(1, -2)
+        self.editorBox:SetText(text)
+        return true
+    end
+    local char = token
+    if char == "Space" then
+        char = " "
+    elseif type(raw) == "string" and #raw == 1 then
+        char = raw
+    end
+    if type(char) == "string" and #char == 1 and char:match("%d") then
+        local text = (self.editorBox:GetText() or "") .. char
+        if #text <= 4 then
+            self.editorBox:SetText(text)
+            if self.editorBox.SetCursorPosition then
+                self.editorBox:SetCursorPosition(#text)
             end
         end
-    )
+    end
+    return true
 end
 
 function Filters:ToggleSelected()
@@ -373,7 +630,7 @@ function Filters:ToggleSelected()
         return
     end
     if item.kind == "level" then
-        self:EditLevel(item.which)
+        self:BeginLevelEdit(item.which)
         return
     end
     if item.kind == "toggle" then
@@ -471,9 +728,10 @@ function Filters:Hide(skipRefresh)
     if not self.frame or not self:IsShown() then
         return
     end
+    if self.editing then
+        self:CloseLevelEditor(false)
+    end
     self.frame:Hide()
-    self.editing = nil
-    self.editPreview = nil
     if ns.UI then
         if ns.UI.listHeader then
             ns.UI.listHeader:Show()

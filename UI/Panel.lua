@@ -582,10 +582,10 @@ function Panel:Key(token, isRepeat)
     if token == "Esc" then
         self:Hide()
         return true
-    elseif token == "]" or token == "Tab" then
+    elseif token == "]" or token == "Tab" or token == "l" then
         self:Cycle(1)
         return true
-    elseif token == "[" or token == "S-Tab" then
+    elseif token == "[" or token == "S-Tab" or token == "h" then
         self:Cycle(-1)
         return true
     elseif token == ":" then

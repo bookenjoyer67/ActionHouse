@@ -239,6 +239,65 @@ local definitions = {
         end,
     },
     {
+        id = "actionscan",
+        key = "actionscan",
+        label = "Scan after auction actions",
+        description = "Start an incremental scan after a successful buy, bid, post, or cancellation finishes.",
+        group = "Auctionator",
+        kind = "switch",
+        get = function()
+            return ns.db.auctionatorScanAfterAction
+        end,
+        set = function(value)
+            ns.db.auctionatorScanAfterAction = value
+        end,
+        unavailable = function()
+            return not (ns.Auctionator and ns.Auctionator:Available())
+        end,
+    },
+    {
+        id = "periodicscan",
+        key = "periodicscan",
+        label = "Periodic scan while auction house is open",
+        description = "Start an incremental scan when the last completed scan is older than the interval.",
+        group = "Auctionator",
+        kind = "switch",
+        get = function()
+            return ns.db.auctionatorPeriodicScan
+        end,
+        set = function(value)
+            ns.db.auctionatorPeriodicScan = value
+        end,
+        unavailable = function()
+            return not (ns.Auctionator and ns.Auctionator:Available())
+        end,
+    },
+    {
+        id = "scaninterval",
+        key = "scaninterval",
+        aliases = { "scanminutes" },
+        label = "Scan interval",
+        description = "Minutes between periodic scans while the auction house is open.",
+        group = "Auctionator",
+        kind = "number",
+        min = 5,
+        max = 1440,
+        step = 5,
+        suffix = " min",
+        get = function()
+            return tonumber(ns.db.auctionatorScanInterval) or 60
+        end,
+        set = function(value)
+            ns.db.auctionatorScanInterval = value
+            if ns.Scan and type(ns.Scan.CheckPeriodic) == "function" then
+                ns.Scan:CheckPeriodic()
+            end
+        end,
+        unavailable = function()
+            return not (ns.Auctionator and ns.Auctionator:Available())
+        end,
+    },
+    {
         id = "ownedscan",
         key = "ownedscan",
         label = "Automatic Owned checks",

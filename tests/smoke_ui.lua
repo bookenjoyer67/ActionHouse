@@ -2451,8 +2451,8 @@ ns.Keymap:OnKey("j", "j")
 ns.Keymap:OnKey("j", "j")
 ns.Keymap:OnKey("Enter", "ENTER")
 check("filter usable toggle staged", filtersPanel.draft.usable == true and calls.browse == nil)
-local function typePrompt(text)
-    local edit = ns.UI.prompt.edit
+local function typeLevel(text)
+    local edit = filtersPanel.editorBox
     edit:SetText(text)
     local script = edit:GetScript("OnTextChanged")
     if script then
@@ -2463,36 +2463,46 @@ end
 filtersPanel.cursor = 1
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
-check("filter level edit opens prompt", ns.UI.prompt:IsShown())
+check(
+    "filter level edit opens filter-owned editor",
+    filtersPanel:IsEditingText() and not ns.UI.prompt:IsShown() and filtersPanel.editorFrame:IsShown()
+)
 check("filter level row starts with staged value", filtersPanel.rows[1].value:GetText() == "any")
-typePrompt("1")
+typeLevel("1")
 check("filter level row mirrors typing", filtersPanel.rows[1].value:GetText() == "1")
-typePrompt("10")
+typeLevel("10")
 check("filter level row shows full input", filtersPanel.rows[1].value:GetText() == "10")
-typePrompt("")
+typeLevel("")
 check("filter level row shows any when input cleared", filtersPanel.rows[1].value:GetText() == "any")
-typePrompt("10")
-ns.UI.prompt:Submit()
+typeLevel("10")
+ns.Keymap:OnKey("Enter", "ENTER")
 check(
     "filter minimum level staged and displayed",
-    filtersPanel.draft.minLevel == 10 and filtersPanel.rows[1].value:GetText() == "10" and calls.browse == nil
+    filtersPanel.draft.minLevel == 10
+        and filtersPanel.rows[1].value:GetText() == "10"
+        and not filtersPanel:IsEditingText()
+        and not filtersPanel.editorFrame:IsShown()
+        and calls.browse == nil
 )
 filtersPanel.cursor = 1
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
-typePrompt("99")
+typeLevel("99")
 check("filter level preview updates before cancel", filtersPanel.rows[1].value:GetText() == "99")
-ns.UI.prompt:Close()
+ns.Keymap:OnKey("Esc", "ESCAPE")
 check(
     "filter level cancel restores staged display",
-    filtersPanel.rows[1].value:GetText() == "10" and filtersPanel.draft.minLevel == 10
+    filtersPanel:IsShown()
+        and not filtersPanel:IsEditingText()
+        and filtersPanel.rows[1].value:GetText() == "10"
+        and filtersPanel.draft.minLevel == 10
 )
 filtersPanel.cursor = 2
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
-typePrompt("20")
+typeLevel("20")
 check("filter maximum row mirrors typing", filtersPanel.rows[2].value:GetText() == "20")
-ns.UI.prompt:Submit()
+ns.Keymap:OnKey("Enter", "ENTER")
 check(
     "filter maximum level staged and displayed",
     filtersPanel.draft.maxLevel == 20 and filtersPanel.rows[2].value:GetText() == "20"
@@ -2500,18 +2510,21 @@ check(
 filtersPanel.cursor = 1
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
-typePrompt("abc")
-check("filter invalid typing remains visible", filtersPanel.rows[1].value:GetText() == "abc")
-ns.UI.prompt:Submit()
+typeLevel("abc")
 check(
-    "filter invalid level reverts display",
+    "filter level editor strips non-digits",
+    filtersPanel.editorBox:GetText() == "" and filtersPanel.rows[1].value:GetText() == "any"
+)
+ns.Keymap:OnKey("Esc", "ESCAPE")
+check(
+    "filter rejected characters leave staged level intact",
     filtersPanel.draft.minLevel == 10 and filtersPanel.rows[1].value:GetText() == "10"
 )
 filtersPanel.cursor = 1
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
-typePrompt("30")
-ns.UI.prompt:Submit()
+typeLevel("30")
+ns.Keymap:OnKey("Enter", "ENTER")
 check(
     "filter invalid level range rejected",
     filtersPanel.draft.minLevel == 10
@@ -2604,6 +2617,64 @@ check(
     "filter escape cancels without query",
     not ns.UI.filtersPanel:IsShown() and ns.UI.state.mode == "NORMAL" and calls.browse == nil
 )
+
+;(function()
+ns.UI:OpenFilters()
+calls.browse = nil
+filtersPanel.cursor = 1
+filtersPanel:Render()
+local scaleBeforeWheel = ns.db.textScale
+local minBeforeWheel = filtersPanel.draft.minLevel or 0
+filtersPanel.rows[1].__scripts.OnMouseWheel(filtersPanel.rows[1], 1)
+check(
+    "filter wheel adjusts minimum level without zooming",
+    filtersPanel.draft.minLevel == minBeforeWheel + 1 and ns.db.textScale == scaleBeforeWheel,
+    tostring(filtersPanel.draft.minLevel) .. " / " .. tostring(ns.db.textScale)
+)
+local minAfterWheel = filtersPanel.draft.minLevel
+filtersPanel.rows[1].plus.__scripts.OnClick(filtersPanel.rows[1].plus)
+check("filter plus click adjusts minimum level", filtersPanel.draft.minLevel == minAfterWheel + 1)
+filtersPanel.rows[1].minus.__scripts.OnClick(filtersPanel.rows[1].minus)
+check("filter minus click adjusts minimum level", filtersPanel.draft.minLevel == minAfterWheel)
+local uncollectedBefore = filtersPanel.draft.uncollected
+filtersPanel.rows[3].__scripts.OnMouseDown(filtersPanel.rows[3], 2)
+check(
+    "filter right click toggles boolean row",
+    filtersPanel.draft.uncollected == not uncollectedBefore and filtersPanel.cursor == 3,
+    tostring(filtersPanel.draft.uncollected)
+)
+filtersPanel.rows[3].__scripts.OnMouseDown(filtersPanel.rows[3], 2)
+check("filter second right click toggles boolean back", filtersPanel.draft.uncollected == uncollectedBefore)
+
+filtersPanel.cursor = 1
+filtersPanel:Render()
+ns.Keymap:OnKey("Enter", "ENTER")
+check("filter level editor captures focus", filtersPanel:IsEditingText())
+local cursorWhileEditing = filtersPanel.cursor
+local levelBeforeTyping = filtersPanel.draft.minLevel
+ns.Keymap:OnKey("j", "j")
+check(
+    "letters typed in level editor do not trigger filter navigation",
+    filtersPanel:IsEditingText()
+        and filtersPanel.cursor == cursorWhileEditing
+        and filtersPanel.draft.minLevel == levelBeforeTyping
+)
+ns.Keymap:OnKey("4", "4")
+check(
+    "digits typed in level editor update preview without staging",
+    filtersPanel.editorBox:GetText():find("4", 1, true) ~= nil
+        and filtersPanel.draft.minLevel == levelBeforeTyping
+)
+ns.Keymap:OnKey("Esc", "ESCAPE")
+check(
+    "escape in level editor cancels edit but keeps filters open",
+    filtersPanel:IsShown() and not filtersPanel:IsEditingText() and ns.UI.state.mode == "FILTERS"
+)
+flushTimers()
+check("filter editor cancel restores key catcher focus", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
+ns.Keymap:OnKey("Esc", "ESCAPE")
+check("filter panel still closes from navigation mode", not filtersPanel:IsShown())
+end)();
 
 calls.browse = nil
 ns.UI:SetSearch("@weapon")
@@ -7435,6 +7506,17 @@ do
     )
     local pluginData = ns.UI.pluginsPanel.pluginPages["actionhouse.cheap-upgrades"]
     check("cheap upgrades plugin page has rows", pluginData and pluginData.page and #pluginData.page.data == 1)
+    check(
+        "cheap upgrades page renders detail strip",
+        pluginData.page.detail:GetText():find("ITEM: 12345", 1, true) ~= nil,
+        pluginData.page.detail:GetText()
+    )
+    pluginData.page.filter = "no-such-upgrade"
+    pluginData.page:ApplyFilter()
+    check("cheap upgrades local filter hides non-matches", #pluginData.page.data == 0)
+    pluginData.page.filter = "Upgrade Test"
+    pluginData.page:ApplyFilter()
+    check("cheap upgrades local filter restores matches", #pluginData.page.data == 1)
     keyDown(catcher, "Enter")
     check(
         "plugin Enter searches Buy and closes tools",
@@ -10021,6 +10103,37 @@ do
     end
     ns.Scan:Poll()
     check("autoscan cleanup clears running state", (ns.Scan:IsScanning()) == false)
+    check("completed scan records timestamp", (tonumber(ns.db.auctionatorLastScanAt) or 0) > 0)
+
+    ns.db.auctionatorAutoScan = false
+    ns.db.auctionatorScanAfterAction = true
+    mock.incrementalCalls = 0
+    check("action autoscan schedules when enabled", ns.Scan:NotifyAuctionAction() == true)
+    flushTimers(2.1)
+    check("action autoscan starts incremental scan", mock.incrementalCalls == 1, mock.incrementalCalls)
+    scanFrame.doingFullScan = false
+    if scanListener then
+        scanListener:ReceiveEvent("full_incremental_scan_complete")
+    end
+    ns.Scan:Poll()
+    ns.db.auctionatorScanAfterAction = false
+
+    ns.db.auctionatorPeriodicScan = true
+    ns.db.auctionatorScanInterval = 5
+    ns.db.auctionatorLastScanAt = 0
+    mock.incrementalCalls = 0
+    check("periodic scan becomes due when stale", ns.Scan:CheckPeriodic() == true)
+    flushTimers(1.1)
+    check("periodic autoscan starts incremental scan", mock.incrementalCalls == 1, mock.incrementalCalls)
+    scanFrame.doingFullScan = false
+    if scanListener then
+        scanListener:ReceiveEvent("full_incremental_scan_complete")
+    end
+    ns.Scan:Poll()
+    ns.db.auctionatorLastScanAt = time()
+    check("recent scan suppresses periodic reschedule", ns.Scan:CheckPeriodic() == false)
+    ns.db.auctionatorPeriodicScan = false
+    ns.db.auctionatorScanInterval = 60
 
     ns.db.auctionatorAutoScan = false
     ns.db.auctionatorOwnedScan = true
@@ -10497,7 +10610,19 @@ local function RunSettingsAndPluginsTests()
         settingsPanel:FindTab("plugin-manager") ~= nil
             and settingsPanel:FindTab("plugin-manager").name == "Plugins"
     )
-    press("]")
+    press("l")
+    check(
+        "l reaches the Plugins management page in Settings",
+        settingsPanel.activeId == "plugin-manager",
+        tostring(settingsPanel.activeId)
+    )
+    press("h")
+    check(
+        "h returns to ActionHouse settings",
+        settingsPanel.activeId == "actionhouse",
+        tostring(settingsPanel.activeId)
+    )
+    press("l")
     local managerPage = settingsPanel:GetManagerPage()
     local managerIndex
     for index, entry in ipairs(managerPage.entries) do
@@ -10678,9 +10803,9 @@ local function RunSettingsAndPluginsTests()
         tostring(pluginsPanel.activeId) .. " / " .. tostring(ns.UI.state.mode) .. " / " .. tostring(pageShown)
     )
     check("page-only plugin has no settings tab", settingsPanel:FindTab("plugin-settings:test.page-only") == nil)
-    press("l")
+    press("m")
     check(
-        "plugin receives l without switching primary tabs",
+        "plugin receives non-reserved key without switching primary tabs",
         pageKeys == 1 and ns.UI.state.tab == "buy" and ns.UI.state.mode == "PLUGINS",
         tostring(pageKeys) .. " / " .. tostring(ns.UI.state.tab)
     )

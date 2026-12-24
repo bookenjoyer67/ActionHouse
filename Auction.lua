@@ -2195,6 +2195,9 @@ function Auction:FinishItemBuyout(job)
             ns.Money.Format(job.totalCost or 0)
         )
     )
+    if ns.Scan and ns.Scan.NotifyAuctionAction then
+        ns.Scan:NotifyAuctionAction()
+    end
     self:ScheduleDetailRefresh("action")
     self:Touch()
 end
@@ -3189,6 +3192,9 @@ function Auction:OnEvent(event, ...)
         self.purchase = nil
         self.quote = nil
         self:Notify("Commodity purchase complete.")
+        if ns.Scan and ns.Scan.NotifyAuctionAction then
+            ns.Scan:NotifyAuctionAction()
+        end
         if context and ns.Actions and ns.Actions.OnPurchaseSucceeded then
             ns.Actions:OnPurchaseSucceeded(context, quote)
         end
@@ -3279,6 +3285,9 @@ function Auction:OnEvent(event, ...)
         if self.actionPending then
             self.actionPending = false
             self:Notify("Auction action completed.")
+            if ns.Scan and ns.Scan.NotifyAuctionAction then
+                ns.Scan:NotifyAuctionAction()
+            end
             self:ScheduleDetailRefresh("action")
         end
         return

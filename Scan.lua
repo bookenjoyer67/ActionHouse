@@ -118,6 +118,9 @@ local function finishSession(kind, outcome)
         state.hasProgress = false
     end
     if outcome == "complete" then
+        if type(ns.db) == "table" then
+            ns.db.auctionatorLastScanAt = now()
+        end
         notify("Auctionator " .. labelFor(state.kind) .. " complete.")
         if ns.History and type(ns.History.RecordScan) == "function" then
             local ok, count = pcall(ns.History.RecordScan, ns.History)
@@ -273,9 +276,34 @@ function Scan:Poll()
     end
 end
 
-function Scan:ScheduleAutoStart()
+local function autoTriggerEnabled(reason)
     local db = ns.db
-    if type(db) ~= "table" or not db.auctionatorAutoScan then
+    if type(db) ~= "table" then
+        return false
+    end
+    if reason == "action" then
+        return db.auctionatorScanAfterAction == true
+    elseif reason == "periodic" then
+        return db.auctionatorPeriodicScan == true
+    end
+    return db.auctionatorAutoScan == true
+end
+
+local function after(delay, callback)
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, delay, callback)
+        if ok then
+            return true
+        end
+    end
+    callback()
+    return false
+end
+
+function Scan:ScheduleAutoScan(reason, delay)
+    reason = reason or "open"
+    if not autoTriggerEnabled(reason) then
         return false
     end
     if state.autoPending then
@@ -285,53 +313,98 @@ function Scan:ScheduleAutoStart()
         return false
     end
     state.autoPending = true
+    state.autoReason = reason
     local function run()
-        state.autoPending = false
-        if type(ns.db) ~= "table" or not ns.db.auctionatorAutoScan then
+        if not state.autoPending then
+            return
+        end
+        if not autoTriggerEnabled(reason) then
+            state.autoPending = false
+            state.autoReason = nil
             return
         end
         if not ns.Compat:IsAuctionHouseOpen() then
+            state.autoPending = false
+            state.autoReason = nil
             return
         end
         local UI = ns.UI
         if UI and UI.state and UI.state.demo then
+            state.autoPending = false
+            state.autoReason = nil
             return
         end
+        local busy = false
         if UI and type(UI.IsPromptOpen) == "function" and UI:IsPromptOpen() then
+            busy = true
+        elseif UI and UI.confirm and UI.confirm:IsShown() then
+            busy = true
+        elseif ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
+            busy = true
+        elseif ns.Sell and (ns.Sell.form or ns.Sell.prefetch or ns.Sell.posting) then
+            busy = true
+        elseif ns.Auction and (
+            (ns.Auction.IsItemBuyoutActive and ns.Auction:IsItemBuyoutActive())
+            or (ns.Auction.IsCommodityPurchaseActive and ns.Auction:IsCommodityPurchaseActive())
+        ) then
+            busy = true
+        elseif ns.Manage and ns.Manage.IsCancelJobActive and ns.Manage:IsCancelJobActive() then
+            busy = true
+        end
+        if reason == "periodic" then
+            local db = ns.db
+            local interval = math.max(1, math.min(1440, tonumber(db and db.auctionatorScanInterval) or 60))
+            local last = tonumber(db and db.auctionatorLastScanAt) or 0
+            if last > 0 and now() - last < interval * 60 then
+                state.autoPending = false
+                state.autoReason = nil
+                return
+            end
+        end
+        if busy or self:IsScanning() then
+            after(1, run)
             return
         end
-        if UI and UI.confirm and UI.confirm:IsShown() then
-            return
-        end
-        if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
-            return
-        end
-        if ns.Sell and (ns.Sell.form or ns.Sell.prefetch) then
-            return
-        end
-        local scanning = self:IsScanning()
-        if scanning then
-            return
-        end
+        state.autoPending = false
+        state.autoReason = nil
         local ok, message = self:Start("auto")
         if ok then
             notify(message)
         end
     end
-    local timer = rawget(_G, "C_Timer")
-    if type(timer) == "table" and type(timer.After) == "function" then
-        local ok = pcall(timer.After, 1, run)
-        if ok then
-            return true
-        end
-    end
-    run()
+    after(delay or 1, run)
     return true
+end
+
+function Scan:ScheduleAutoStart()
+    return self:ScheduleAutoScan("open", 1)
+end
+
+function Scan:NotifyAuctionAction()
+    return self:ScheduleAutoScan("action", 2)
+end
+
+function Scan:CheckPeriodic()
+    local db = ns.db
+    if type(db) ~= "table" or not db.auctionatorPeriodicScan then
+        return false
+    end
+    if not ns.Compat:IsAuctionHouseOpen() then
+        return false
+    end
+    local interval = tonumber(db.auctionatorScanInterval) or 60
+    interval = math.max(1, math.min(1440, interval))
+    local last = tonumber(db.auctionatorLastScanAt) or 0
+    if last > 0 and now() - last < interval * 60 then
+        return false
+    end
+    return self:ScheduleAutoScan("periodic", 1)
 end
 
 function Scan:OnAuctionHouseClosed()
     state.closed = true
     state.autoPending = false
+    state.autoReason = nil
     if state.active then
         local kind = state.kind
         if finishSession(kind, "failed") then
