@@ -6267,6 +6267,19 @@ check("memory report has cache line", type(memLines[5]) == "string" and memLines
 check("memory snapshot has row counts", heapBeforeMark.auctionRows == 3 and heapBeforeMark.uiRows == 3)
 ns.Commands:Run("mem")
 ns.Memory:ResetBaseline()
+;(function()
+    local scheduled = 0
+    local originalAfter = C_Timer.After
+    C_Timer.After = function()
+        scheduled = scheduled + 1
+    end
+    ns.Memory:CancelScheduledGC()
+    ns.Memory:ScheduleSearchGC()
+    ns.Memory:ScheduleSearchGC()
+    ns.Memory:CancelScheduledGC()
+    C_Timer.After = originalAfter
+    check("search GC timer is not reset by each search", scheduled == 1, scheduled)
+end)()
 
 ns.Auction:PutCache("itemMeta", 999999, { name = "test" })
 ns.Auction:ClearCache("itemMeta")

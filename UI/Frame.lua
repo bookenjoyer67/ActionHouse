@@ -1420,7 +1420,7 @@ function UI:LoadRows(reset)
         self.state.live = false
         self.state:SetRows(ns.Upgrades and ns.Upgrades:GetRows() or {}, reset)
     end
-    if ns.ItemIndex and self.state.rows and not self.state.demo then
+    if ns.ItemIndex and self.state.rows and not self.state.demo and self.state.tab ~= "buy" then
         ns.ItemIndex:ObserveRows(self.state.rows)
     end
 end

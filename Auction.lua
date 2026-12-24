@@ -415,9 +415,6 @@ function Auction:GetItemMeta(itemID)
         icon = icon,
     }
     self:PutCache("itemMeta", itemID, meta)
-    if ns.ItemIndex then
-        ns.ItemIndex:Observe(itemID, meta.name)
-    end
     return meta
 end
 
@@ -1793,9 +1790,6 @@ function Auction:BuildRows()
     end
 
     self.rows = rows
-    if ns.ItemIndex then
-        ns.ItemIndex:ObserveRows(rows)
-    end
 end
 
 function Auction:GetRows()
