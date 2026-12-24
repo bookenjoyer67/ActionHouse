@@ -266,11 +266,8 @@ function Kits:AuctionatorEstimate(itemID, name)
     if not itemID then
         return nil
     end
-    if ns.db and ns.db.auctionatorPrices == false then
-        return nil
-    end
-    local Auctionator = ns.Auctionator
-    if not Auctionator or type(Auctionator.Price) ~= "function" then
+    local Auctionator = ns.Market
+    if not Auctionator or not Auctionator:Available() or type(Auctionator.Price) ~= "function" then
         return nil
     end
     return Auctionator:Price(itemID, { name = name })

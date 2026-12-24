@@ -17,12 +17,6 @@ local DEFAULTS = {
     themeGags = true,
     updateNotices = true,
     valueLens = true,
-    auctionatorPrices = true,
-    auctionatorAutoScan = false,
-    auctionatorScanAfterAction = false,
-    auctionatorPeriodicScan = false,
-    auctionatorScanInterval = 60,
-    auctionatorLastScanAt = 0,
     auctionatorOwnedScan = true,
     postRulesEnabled = true,
     targets = {
@@ -228,8 +222,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         if ns.Throttle then
             ns.Throttle:Init()
         end
-        if ns.Auctionator then
-            ns.Auctionator:Init()
+        if ns.Market and ns.Market:Available() then
+            ns.Market:Init()
         end
         if ns.Auction then
             ns.Auction:Init()

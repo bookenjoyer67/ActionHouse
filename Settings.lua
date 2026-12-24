@@ -198,120 +198,17 @@ local definitions = {
         end,
     },
     {
-        id = "ator",
-        key = "ator",
-        aliases = { "auctionator" },
-        label = "Auctionator fallback prices",
-        description = "Use Auctionator's last low as a labelled fallback when live data is unavailable.",
-        group = "Auctionator",
-        kind = "switch",
-        get = function()
-            return ns.db.auctionatorPrices
-        end,
-        set = function(value)
-            ns.db.auctionatorPrices = value
-            if ns.Auctionator then
-                ns.Auctionator:Invalidate(true)
-            end
-            if ns.UI then
-                ns.UI:Refresh()
-            end
-        end,
-        unavailable = function()
-            return not (ns.Auctionator and ns.Auctionator:Available())
-        end,
-    },
-    {
-        id = "autoscan",
-        key = "autoscan",
-        label = "Scan when auction house opens",
-        description = "Start one incremental Auctionator scan after the auction house opens.",
-        group = "Auctionator",
-        kind = "switch",
-        get = function()
-            return ns.db.auctionatorAutoScan
-        end,
-        set = function(value)
-            ns.db.auctionatorAutoScan = value
-        end,
-        unavailable = function()
-            return not (ns.Auctionator and ns.Auctionator:Available())
-        end,
-    },
-    {
-        id = "actionscan",
-        key = "actionscan",
-        label = "Scan after auction actions",
-        description = "Start an incremental scan after a successful buy, bid, post, or cancellation finishes.",
-        group = "Auctionator",
-        kind = "switch",
-        get = function()
-            return ns.db.auctionatorScanAfterAction
-        end,
-        set = function(value)
-            ns.db.auctionatorScanAfterAction = value
-        end,
-        unavailable = function()
-            return not (ns.Auctionator and ns.Auctionator:Available())
-        end,
-    },
-    {
-        id = "periodicscan",
-        key = "periodicscan",
-        label = "Periodic scan while auction house is open",
-        description = "Start an incremental scan when the last completed scan is older than the interval.",
-        group = "Auctionator",
-        kind = "switch",
-        get = function()
-            return ns.db.auctionatorPeriodicScan
-        end,
-        set = function(value)
-            ns.db.auctionatorPeriodicScan = value
-        end,
-        unavailable = function()
-            return not (ns.Auctionator and ns.Auctionator:Available())
-        end,
-    },
-    {
-        id = "scaninterval",
-        key = "scaninterval",
-        aliases = { "scanminutes" },
-        label = "Scan interval",
-        description = "Minutes between periodic scans while the auction house is open.",
-        group = "Auctionator",
-        kind = "number",
-        min = 5,
-        max = 1440,
-        step = 5,
-        suffix = " min",
-        get = function()
-            return tonumber(ns.db.auctionatorScanInterval) or 60
-        end,
-        set = function(value)
-            ns.db.auctionatorScanInterval = value
-            if ns.Scan and type(ns.Scan.CheckPeriodic) == "function" then
-                ns.Scan:CheckPeriodic()
-            end
-        end,
-        unavailable = function()
-            return not (ns.Auctionator and ns.Auctionator:Available())
-        end,
-    },
-    {
         id = "ownedscan",
         key = "ownedscan",
         label = "Automatic Owned checks",
         description = "Check Owned market prices when the Owned tab opens.",
-        group = "Auctionator",
+        group = "Owned auctions",
         kind = "switch",
         get = function()
             return ns.db.auctionatorOwnedScan
         end,
         set = function(value)
             ns.db.auctionatorOwnedScan = value
-        end,
-        unavailable = function()
-            return not (ns.Auctionator and ns.Auctionator:Available())
         end,
     },
 }
@@ -454,6 +351,11 @@ function Settings:Set(id, rawValue)
         shown = self:Display(id)
     end
     return true, definition.key .. " = " .. shown
+end
+
+function Settings:DefinitionForKey(key)
+    key = tostring(key or ""):lower()
+    return self._byKey[key]
 end
 
 function Settings:SetByKey(key, value)

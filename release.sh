@@ -330,7 +330,7 @@ if [[ "$dry_run" -eq 1 ]]; then
     else
         info "Would keep the existing CHANGELOG.md section"
     fi
-    info "Would stamp $version into ActionHouse.toc, ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc, and Core.lua"
+    info "Would stamp $version into ActionHouse.toc, ActionHouse_Auctionator/ActionHouse_Auctionator.toc, ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc, and Core.lua"
     info "Would commit any metadata changes as 'Release $version' and push main"
     info "Would wait for CI on the release commit"
     info "Would create and push annotated tag $version, then wait for Release"
@@ -347,11 +347,11 @@ bash .github/scripts/stamp-version.sh "$version"
 
 info "Running local tests for $version"
 if ! lua5.1 tests/run.lua; then
-    git checkout -- CHANGELOG.md ActionHouse.toc ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc Core.lua
+    git checkout -- CHANGELOG.md ActionHouse.toc ActionHouse_Auctionator/ActionHouse_Auctionator.toc ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc Core.lua
     die "Unit tests failed; release aborted and release metadata was reverted."
 fi
 if ! lua5.1 tests/smoke_ui.lua; then
-    git checkout -- CHANGELOG.md ActionHouse.toc ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc Core.lua
+    git checkout -- CHANGELOG.md ActionHouse.toc ActionHouse_Auctionator/ActionHouse_Auctionator.toc ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc Core.lua
     die "UI smoke tests failed; release aborted and release metadata was reverted."
 fi
 
@@ -359,15 +359,15 @@ while IFS= read -r line; do
     [[ -n "$line" ]] || continue
     path="${line:3}"
     case "$path" in
-        CHANGELOG.md|ActionHouse.toc|ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc|Core.lua) ;;
+        CHANGELOG.md|ActionHouse.toc|ActionHouse_Auctionator/ActionHouse_Auctionator.toc|ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc|Core.lua) ;;
         *) die "Unexpected working-tree change after preparing release: $line" ;;
     esac
 done < <(git status --porcelain --untracked-files=normal)
 
 if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
     info "Release metadata changes:"
-    git --no-pager diff --stat -- CHANGELOG.md ActionHouse.toc ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc Core.lua
-    git add -- CHANGELOG.md ActionHouse.toc ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc Core.lua
+    git --no-pager diff --stat -- CHANGELOG.md ActionHouse.toc ActionHouse_Auctionator/ActionHouse_Auctionator.toc ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc Core.lua
+    git add -- CHANGELOG.md ActionHouse.toc ActionHouse_Auctionator/ActionHouse_Auctionator.toc ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc Core.lua
     git commit -m "Release $version"
     info "Pushing main"
     git push origin main || die "Could not push main; the release commit exists locally but was not published."

@@ -40,7 +40,7 @@ loadModule("Util/Keys.lua")
 loadModule("CancelService.lua")
 loadModule("ProtectedActions.lua")
 loadModule("State.lua")
-loadModule("Auctionator.lua")
+loadModule("Market.lua")
 loadModule("History.lua")
 loadModule("Value.lua")
 loadModule("Targets.lua")
@@ -52,6 +52,67 @@ loadModule("Categories.lua")
 loadModule("ItemIndex.lua")
 loadModule("Filters.lua")
 loadModule("Scan.lua")
+
+do
+    local pluginNs = {}
+    local function loadAddonFile(path)
+        local chunk, err = loadfile(path)
+        assert(chunk, path .. ": " .. tostring(err))
+        chunk("ActionHouse_Auctionator", pluginNs)
+    end
+    loadAddonFile("ActionHouse_Auctionator/Auctionator.lua")
+    loadAddonFile("ActionHouse_Auctionator/Scan.lua")
+    pluginNs.db = {
+        auctionatorPrices = true,
+        auctionatorAutoScan = false,
+        auctionatorScanAfterAction = false,
+        auctionatorPeriodicScan = false,
+        auctionatorScanInterval = 60,
+        auctionatorLastScanAt = 0,
+    }
+    pluginNs.enabled = true
+    pluginNs.api = {
+        Now = function()
+            return ns.Compat.Now()
+        end,
+        Notify = function(text, isError)
+            if type(ns.Notify) == "function" then
+                return ns:Notify(text, isError)
+            end
+        end,
+        IsAuctionHouseOpen = function()
+            return type(ns.Compat.IsAuctionHouseOpen) == "function" and ns.Compat:IsAuctionHouseOpen() or false
+        end,
+        IsScanBusy = function()
+            return false, nil
+        end,
+        RecordScanHistory = function()
+            return ns.History and ns.History:RecordScan() or 0
+        end,
+        NotifyExternalDataChanged = function()
+            ns.Market:OnDatabaseUpdate()
+        end,
+        IsMarketQueryPending = function()
+            return ns.Manage and ns.Manage:IsMarketQueryPending() or false
+        end,
+        ScheduleMarketCheck = function(delay)
+            if ns.Manage then
+                pcall(ns.Manage.ScheduleMarketCheck, ns.Manage, delay)
+            end
+        end,
+        ResumeSellPriceAfterMarket = function()
+            if ns.Sell then
+                pcall(ns.Sell.ResumePriceAfterMarket, ns.Sell)
+            end
+        end,
+    }
+    pluginNs.onDatabaseUpdate = function()
+        ns.Market:OnDatabaseUpdate()
+    end
+    ns.Market:RegisterProvider("test.auctionator", pluginNs.Auctionator)
+    ns.Scan:RegisterProvider("test.auctionator", pluginNs.Scan)
+    ns._testAuctionatorProvider = pluginNs
+end
 
 local Money = ns.Money
 local Keys = ns.Keys
@@ -434,8 +495,8 @@ _G.Auctionator = {
         },
     },
 }
-if ns.Auctionator then
-    ns.Auctionator:Invalidate()
+if ns.Market then
+    ns.Market:Invalidate()
 end
 fakeNow = fakeNow + 3600
 local scanCount = History:RecordScan()
@@ -445,8 +506,8 @@ eq("history scan adds sample", #record.samples, 3)
 eq("history scan latest price", record.samples[3].market, 1450)
 eq("history scan source", record.samples[3].src, "scan")
 _G.Auctionator = nil
-if ns.Auctionator then
-    ns.Auctionator:Invalidate()
+if ns.Market then
+    ns.Market:Invalidate()
 end
 
 eq("history clear removes item", History:Clear(2770, commodityKey), true)
@@ -506,7 +567,8 @@ History.clock = nil
 
 -- Auctionator bridge, history import, and fallback pricing -------------------
 do
-    local A = ns.Auctionator
+    local A = ns.Market
+    local P = ns._testAuctionatorProvider.Auctionator
     local oldDB = ns.db
     local oldClock = History.clock
     local dayZero = fakeNow - 6 * 86400
@@ -637,12 +699,12 @@ do
     check("auctionator price by id", info ~= nil and info.price == 1200, info and info.price)
     eq("auctionator id age", info and info.age, 2)
     local priceCallsBeforeHit = mock.priceCalls
-    local cacheCountBeforeHit = A.cacheCount
+    local cacheCountBeforeHit = P.cacheCount
     local cachedInfo = A:Price(2770)
     check(
         "auctionator price cache hit avoids lookup and count bump",
-        cachedInfo == info and mock.priceCalls == priceCallsBeforeHit and A.cacheCount == cacheCountBeforeHit,
-        tostring(mock.priceCalls) .. "/" .. tostring(A.cacheCount)
+        cachedInfo == info and mock.priceCalls == priceCallsBeforeHit and P.cacheCount == cacheCountBeforeHit,
+        tostring(mock.priceCalls) .. "/" .. tostring(P.cacheCount)
     )
     local mutableKey = { itemID = 2770, itemLevel = 1, itemSuffix = 0, battlePetSpeciesID = 0 }
     local suffixBefore = A:PriceKey(2770, nil, mutableKey)
@@ -657,13 +719,13 @@ do
     check("auctionator format age", A:FormatAge(0) == "today" and A:FormatAge(2) == "2d ago")
 
 
-    A.priceCache = { stale = true }
-    A.cacheCount = 4000
+    P.priceCache = { stale = true }
+    P.cacheCount = 4000
     info = A:Price(999999)
     check(
         "auctionator negative cache respects limit",
-        info == nil and A.cacheCount == 1 and A.priceCache.stale == nil,
-        tostring(info) .. "/" .. tostring(A.cacheCount)
+        info == nil and P.cacheCount == 1 and P.priceCache.stale == nil,
+        tostring(info) .. "/" .. tostring(P.cacheCount)
     )
     A:Invalidate()
 
@@ -1845,9 +1907,9 @@ do
     eq("item index seeds kits", ItemIndex:Complete("flask of")[1], "Flask of Wisdom")
     eq("item index seeds post rules", ItemIndex:Complete("arcane")[1], "Arcane Powder")
 
-    local oldAuctionatorKeys = ns.Auctionator.AllHistoryKeys
+    local oldAuctionatorKeys = ns.Market.AllHistoryKeys
     local oldCItem = rawget(_G, "C_Item")
-    ns.Auctionator.AllHistoryKeys = function()
+    ns.Market.AllHistoryKeys = function()
         return { { itemID = 900 } }
     end
     _G.C_Item = {
@@ -1858,18 +1920,18 @@ do
             return nil
         end,
     }
-    eq("item index refreshes from auctionator keys", ItemIndex:RefreshFromAuctionator(), 1)
+    eq("item index refreshes from auctionator keys", ItemIndex:RefreshFromProvider(), 1)
     eq("item index auctionator item completes", ItemIndex:Complete("ghost")[1], "Ghost Mushroom")
     local allKeyCalls = 0
-    ns.Auctionator.AllHistoryKeys = function()
+    ns.Market.AllHistoryKeys = function()
         allKeyCalls = allKeyCalls + 1
         return { { itemID = 901 } }
     end
     local indexStore = ns.db.itemIndex
     indexStore.count = 5000
-    eq("item index auctionator refresh skips at cap", ItemIndex:RefreshFromAuctionator(), 0)
+    eq("item index auctionator refresh skips at cap", ItemIndex:RefreshFromProvider(), 0)
     check("item index auctionator avoids db scan at cap", allKeyCalls == 0, allKeyCalls)
-    ns.Auctionator.AllHistoryKeys = oldAuctionatorKeys
+    ns.Market.AllHistoryKeys = oldAuctionatorKeys
     _G.C_Item = oldCItem
     ns.db = oldDB
 end
@@ -2305,6 +2367,80 @@ do
         "actionhouse no longer optionally depends on cheap upgrades",
         actionToc:find("\n## OptionalDeps: CheapUpgrades", 1, true) == nil
     )
+    check(
+        "actionhouse no longer loads or depends on auctionator integration",
+        actionToc:find("Auctionator.lua", 1, true) == nil
+            and actionToc:find("OptionalDeps: Auctionator", 1, true) == nil
+            and actionToc:find("\nMarket.lua\n", 1, true) ~= nil
+    )
+    local auctionatorToc = readFile("ActionHouse_Auctionator/ActionHouse_Auctionator.toc")
+    check(
+        "auctionator plugin addon requires actionhouse and auctionator",
+        auctionatorToc:find("\n## Dependencies: ActionHouse, Auctionator\n", 1, true) ~= nil
+            and auctionatorToc:find("\n## SavedVariables: ActionHouseAuctionatorDB\n", 1, true) ~= nil
+    )
+
+    ns.Market:UnregisterProvider("test.auctionator")
+    ns.Scan:UnregisterProvider("test.auctionator")
+    check("auctionator fallback prices are unavailable without provider", ns.Market:Price(2770) == nil)
+    local added, considered = ns.History:ImportAuctionatorHistory(2770, nil, "Copper Ore")
+    check("auctionator history import is a no-op without provider", added == 0 and considered == 0)
+    check("auctionator scan is unavailable without provider", ns.Scan:Available() == false)
+    local started, startMessage = ns.Scan:Start("incremental")
+    check(
+        "auctionator scan refuses to start without provider",
+        started == false and tostring(startMessage):find("not enabled", 1, true) ~= nil,
+        startMessage
+    )
+    check(
+        "auctionator status reports plugin addon disabled without provider",
+        ns.Scan:Status():find("not enabled", 1, true) ~= nil,
+        ns.Scan:Status()
+    )
+
+    local savedActionHouseDB = _G.ActionHouseDB
+    local savedAuctionatorDB = _G.ActionHouseAuctionatorDB
+    local savedAPI = _G.ActionHouseAPI
+    _G.ActionHouseDB = {
+        auctionatorPrices = false,
+        auctionatorAutoScan = true,
+        auctionatorScanInterval = 15,
+    }
+    _G.ActionHouseAuctionatorDB = nil
+    _G.ActionHouseAPI = {
+        APIVersion = 1,
+        RegisterPlugin = function()
+            return { Unregister = function() end }
+        end,
+        RegisterMarketData = function()
+            return true
+        end,
+        RegisterScanProvider = function()
+            return true
+        end,
+    }
+    local pluginNs = {}
+    local mainChunk, mainErr = loadfile("ActionHouse_Auctionator/ActionHouse_Auctionator.lua")
+    assert(mainChunk, "ActionHouse_Auctionator.lua: " .. tostring(mainErr))
+    mainChunk("ActionHouse_Auctionator", pluginNs)
+    local migrated = _G.ActionHouseAuctionatorDB or {}
+    check(
+        "auctionator plugin migrates legacy ActionHouseDB settings",
+        migrated.auctionatorPrices == false
+            and migrated.auctionatorAutoScan == true
+            and migrated.auctionatorScanInterval == 15
+            and migrated.migrated == true,
+        tostring(migrated.auctionatorPrices) .. "/" .. tostring(migrated.auctionatorAutoScan) .. "/" .. tostring(migrated.auctionatorScanInterval)
+    )
+    check(
+        "auctionator plugin settings defaults fill missing keys",
+        migrated.auctionatorPeriodicScan == false
+            and migrated.auctionatorScanAfterAction == false
+            and migrated.auctionatorLastScanAt == 0
+    )
+    _G.ActionHouseDB = savedActionHouseDB
+    _G.ActionHouseAuctionatorDB = savedAuctionatorDB
+    _G.ActionHouseAPI = savedAPI
 end
 
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))

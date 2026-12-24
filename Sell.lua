@@ -325,11 +325,11 @@ function Sell:GetItemKey(location, itemID)
 end
 
 function Sell:GetAuctionatorPrice(form)
-    if not form or (ns.db and ns.db.auctionatorPrices == false) then
+    if not form then
         return nil
     end
-    local Auctionator = ns.Auctionator
-    if not Auctionator or type(Auctionator.Price) ~= "function" then
+    local Auctionator = ns.Market
+    if not Auctionator or not Auctionator:Available() or type(Auctionator.Price) ~= "function" then
         return nil
     end
     local cacheKey = form.__atorPriceKey
@@ -405,8 +405,8 @@ function Sell:GetPriceLabel(form)
     end
     local fallback = form.priceFallback
     local fallbackAge
-    if fallback and ns.Auctionator and type(ns.Auctionator.FormatAge) == "function" then
-        fallbackAge = ns.Auctionator:FormatAge(fallback.age)
+    if fallback and ns.Market and type(ns.Market.FormatAge) == "function" then
+        fallbackAge = ns.Market:FormatAge(fallback.age)
     end
     if form.priceSource == "rule" and form.pricingRule then
         local label = ns.Actions and ns.Actions.FormatPricing and ns.Actions:FormatPricing(form.pricingRule) or "rule"
@@ -969,7 +969,7 @@ function Sell:HandleCommodityPrice(itemID)
     if form.pricingRule then
         if not bestOther then
             if self:ApplyAuctionatorFallback(form) then
-                self:Notify("No live listing; priced from " .. ns.Auctionator:Label(form.priceFallback) .. ".")
+                self:Notify("No live listing; priced from " .. ns.Market:Label(form.priceFallback) .. ".")
                 return
             end
             form.priceLookup = "none"
@@ -998,7 +998,7 @@ function Sell:HandleCommodityPrice(itemID)
             return
         end
         if self:ApplyAuctionatorFallback(form) then
-            self:Notify("No live listing; priced from " .. ns.Auctionator:Label(form.priceFallback) .. ".")
+            self:Notify("No live listing; priced from " .. ns.Market:Label(form.priceFallback) .. ".")
             return
         end
         self:RenderForm()
@@ -1109,7 +1109,7 @@ function Sell:HandleItemPrice(itemKey)
             return
         end
         if self:ApplyAuctionatorFallback(form) then
-            self:Notify("No live listing; priced from " .. ns.Auctionator:Label(form.priceFallback) .. ".")
+            self:Notify("No live listing; priced from " .. ns.Market:Label(form.priceFallback) .. ".")
             return
         end
         self:RenderForm()

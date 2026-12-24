@@ -180,7 +180,7 @@ function Panel:AvailableTabs()
             }
         end
         for _, entry in ipairs(ns.Plugins:List()) do
-            if ns.Plugins:HasSettings(entry) and ns.Plugins:IsEnabled(entry) then
+            if ns.Plugins:HasSettings(entry) and ns.Plugins:IsEnabled(entry) and ns.Plugins:IsAvailable(entry) then
                 tabs[#tabs + 1] = {
                     id = "plugin-settings:" .. entry.id,
                     name = ns.Plugins:SettingsTitle(entry),

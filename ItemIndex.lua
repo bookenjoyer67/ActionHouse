@@ -180,9 +180,9 @@ function ItemIndex:RefreshFromDB()
     return changed
 end
 
-function ItemIndex:RefreshFromAuctionator()
-    local Auctionator = ns.Auctionator
-    if not Auctionator or type(Auctionator.AllHistoryKeys) ~= "function" then
+function ItemIndex:RefreshFromProvider()
+    local Auctionator = ns.Market
+    if not Auctionator or not Auctionator:Available() or type(Auctionator.AllHistoryKeys) ~= "function" then
         return 0
     end
     local store = ensureStore()
@@ -247,7 +247,7 @@ end
 
 function ItemIndex:Init()
     local changed = self:RefreshFromDB()
-    changed = changed + self:RefreshFromAuctionator()
+    changed = changed + self:RefreshFromProvider()
     self:Prune()
     return changed
 end

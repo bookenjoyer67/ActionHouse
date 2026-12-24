@@ -1219,7 +1219,7 @@ function UI:BindKeyFocus(frame)
         frame:HookScript("OnMouseDown", function(_, button)
             restore()
             if
-                (button == "MiddleButton" or button == 3)
+                ns.Keys.IsMiddleClick(button)
                 and frame ~= ns.UI.blocker
                 and ns.Keymap
                 and ns.Keymap.OnKey
@@ -1816,7 +1816,7 @@ function UI:RefreshDetails()
     local historyBucket = ns.History and type(ns.History.Now) == "function"
             and math.floor(ns.History:Now() / 60)
         or 0
-    local auctionatorRevision = ns.Auctionator and tonumber(ns.Auctionator.revision) or 0
+    local auctionatorRevision = ns.Market and type(ns.Market.Revision) == "function" and ns.Market:Revision() or 0
     local memo = self.detailMemo
     local sameDetail = memo
         and memo.row == row
@@ -1912,22 +1912,22 @@ function UI:RefreshDetails()
     if
         not self.state.demo
         and row.itemID
-        and ns.Auctionator
-        and type(ns.Auctionator.Price) == "function"
+        and ns.Market
+        and type(ns.Market.Price) == "function"
     then
-        local revision = ns.Auctionator.revision or 0
+        local revision = ns.Market:Revision()
         if
             row.__detailAuctionatorRevision ~= revision
             or row.__detailAuctionatorID ~= row.itemID
             or row.__detailAuctionatorLink ~= row.itemLink
             or row.__detailAuctionatorKey ~= row.itemKey
         then
-            local info = ns.Auctionator:Price(row.itemID, {
+            local info = ns.Market:Price(row.itemID, {
                 itemKey = row.itemKey,
                 itemLink = row.itemLink,
                 name = row.name,
             })
-            row.__detailAuctionatorLabel = info and ns.Auctionator:Label(info) or false
+            row.__detailAuctionatorLabel = info and ns.Market:Label(info) or false
             row.__detailAuctionatorRevision = revision
             row.__detailAuctionatorID = row.itemID
             row.__detailAuctionatorLink = row.itemLink
@@ -4460,9 +4460,16 @@ function UI:ShowBlizzard()
     ns:Print("Returned to the normal auction house UI. Use /ahv or :live to bring ActionHouse back.")
 end
 
+local function marketUnavailableMessage()
+    if ns.Market and type(ns.Market.Provider) == "function" and not ns.Market:Provider() then
+        return "ActionHouse: Auctionator plugin addon is not enabled."
+    end
+    return "Auctionator is not installed or not loaded."
+end
+
 function UI:ShowAuctionator()
-    if not ns.Auctionator or not ns.Auctionator:Available() then
-        self:SetMessage("Auctionator is not installed or not loaded.", true)
+    if not ns.Market or not ns.Market:Available() then
+        self:SetMessage(marketUnavailableMessage(), true)
         return false
     end
     if self.state.demo then
@@ -4476,8 +4483,8 @@ function UI:ShowAuctionator()
 end
 
 function UI:ShowAuctionatorSearch(terms, exact)
-    if not ns.Auctionator or not ns.Auctionator:Available() then
-        self:SetMessage("Auctionator is not installed or not loaded.", true)
+    if not ns.Market or not ns.Market:Available() then
+        self:SetMessage(marketUnavailableMessage(), true)
         return false
     end
     if self.state.demo then
@@ -4505,7 +4512,7 @@ function UI:ShowAuctionatorSearch(terms, exact)
     local label = table.concat(cleaned, ", ")
     self:Hide()
     ns.Compat:RevealBlizzard()
-    local ok, err = ns.Auctionator:MultiSearch(cleaned, exact)
+    local ok, err = ns.Market:MultiSearch(cleaned, exact)
     if ok then
         ns:Print("Opened in Auctionator: " .. label .. ". Use /ahv or :live to return.")
     else
@@ -4539,8 +4546,8 @@ function UI:OnAuctionHouseShow()
     if ns.Memory and type(ns.Memory.CancelScheduledGC) == "function" then
         ns.Memory:CancelScheduledGC()
     end
-    if ns.Auctionator then
-        ns.Auctionator:Init()
+    if ns.Market then
+        ns.Market:Init()
     end
     if ns.Scan and type(ns.Scan.OnAuctionHouseShow) == "function" then
         ns.Scan:OnAuctionHouseShow()
@@ -4583,8 +4590,8 @@ function UI:OnAuctionHouseClosed()
     if ns.Manage then
         ns.Manage:OnClose()
     end
-    if ns.Auctionator and type(ns.Auctionator.Invalidate) == "function" then
-        ns.Auctionator:Invalidate(false)
+    if ns.Market and type(ns.Market.Invalidate) == "function" then
+        ns.Market:Invalidate(false)
     end
     if ns.ItemIndex and type(ns.ItemIndex.ClearSessionCache) == "function" then
         ns.ItemIndex:ClearSessionCache()
