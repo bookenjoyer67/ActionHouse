@@ -15,15 +15,8 @@ local function historyStats()
     if type(items) == "table" then
         for _, record in pairs(items) do
             itemCount = itemCount + 1
-            local count = 0
-            if type(record) == "table" then
-                if ns.History and type(ns.History.SampleCount) == "function" then
-                    count = ns.History:SampleCount(record)
-                else
-                    local samples = record.samples
-                    count = type(samples) == "table" and #samples or 0
-                end
-            end
+            local samples = type(record) == "table" and record.samples
+            local count = type(samples) == "table" and #samples or 0
             sampleCount = sampleCount + count
             if count > maxSamples then
                 maxSamples = count
