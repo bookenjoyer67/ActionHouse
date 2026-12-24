@@ -118,6 +118,10 @@ function Throttle:IsQueued()
     return (self.queueDepth or 0) > 0 or self.state == "queued"
 end
 
+function Throttle:IsStuck()
+    return self.stuck and true or false
+end
+
 function Throttle:GetState()
     return {
         ready = self.ready,
