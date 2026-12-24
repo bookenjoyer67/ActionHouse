@@ -20,6 +20,7 @@
 
 ## 1.0.0
 
+- Show an immediate Auctionator estimate labelled `estimate - fetching live...` on first sell-form open, prevent Auctionator/Owned scans starting while a sell prefetch or form is active, and report last sell-price fetch latency in `:mem`.
 - Prefetch the selected Sell-tab bag item after a short debounce, cache live quotes briefly, and attach the sell form to an in-flight prefetch so pricing is ready before the form opens.
 - Sell auto-pricing shows `fetching live price...` from form open, sends directly without waiting on Owned market probes, and resumes immediately when an Auctionator scan finishes.
 - Bound search-driven caches: Value summaries/import checks cap at 500 and clear on AH close, Auction per-item caches drop from 2,000 to 500, Owned item-kind cache caps at 2,000, and idle GC can run after browse results settle.

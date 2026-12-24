@@ -140,6 +140,9 @@ function Memory:Snapshot()
     if ns.Value and type(ns.Value.CacheCounts) == "function" then
         valueCache, valueAttempted = ns.Value:CacheCounts()
     end
+    local priceDiag = ns.Sell and type(ns.Sell.GetPriceDiagnostics) == "function"
+            and ns.Sell:GetPriceDiagnostics()
+        or {}
     return {
         heapKiB = heapKiB,
         historyItems = historyItems,
@@ -168,6 +171,7 @@ function Memory:Snapshot()
         auctionatorCache = tonumber(atorCache) or 0,
         valueCache = valueCache,
         valueAttempted = valueAttempted,
+        priceLatencyMs = tonumber(priceDiag.latencyMs) or 0,
         lastGCReason = lastGCReason,
         lastGCAt = lastGCAt,
         itemIndex = ns.db and type(ns.db.itemIndex) == "table" and type(ns.db.itemIndex.items) == "table"
@@ -266,9 +270,10 @@ function Memory:Format(snapshot)
             snapshot.valueAttempted
         ),
         string.format(
-            "forced GC: %s%s",
+            "forced GC: %s%s; last sell price fetch: %dms",
             snapshot.lastGCReason or "none",
-            snapshot.lastGCAt and snapshot.lastGCAt > 0 and string.format(" at %.0f", snapshot.lastGCAt) or ""
+            snapshot.lastGCAt and snapshot.lastGCAt > 0 and string.format(" at %.0f", snapshot.lastGCAt) or "",
+            snapshot.priceLatencyMs or 0
         ),
     }
 end
