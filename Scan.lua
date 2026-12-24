@@ -290,7 +290,7 @@ function Scan:ScheduleAutoStart()
         if type(ns.db) ~= "table" or not ns.db.auctionatorAutoScan then
             return
         end
-        if not ns.Compat or not ns.Compat:IsAuctionHouseOpen() then
+        if not ns.Compat:IsAuctionHouseOpen() then
             return
         end
         local UI = ns.UI
@@ -409,7 +409,7 @@ function Scan:Start(mode, opts)
     if not self:Available() then
         return false, "Auctionator is not installed or not loaded."
     end
-    if not ns.Compat or not ns.Compat:IsAuctionHouseOpen() then
+    if not ns.Compat:IsAuctionHouseOpen() then
         return false, "Open the auction house first."
     end
     if ns.Manage and type(ns.Manage.IsMarketQueryPending) == "function" and ns.Manage:IsMarketQueryPending() then

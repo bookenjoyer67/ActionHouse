@@ -1179,7 +1179,7 @@ function Manage:ScheduleMarketCheck(delay)
         if ns.Sell and (ns.Sell.form or ns.Sell.prefetch) then
             return
         end
-        if ns.Compat and not ns.Compat:IsAuctionHouseOpen() then
+        if not ns.Compat:IsAuctionHouseOpen() then
             return
         end
         local nowValue = nowSeconds()

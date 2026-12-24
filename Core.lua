@@ -265,9 +265,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     end
 
     if event == "AUCTION_HOUSE_SHOW" then
-        if ns.Compat then
-            ns.Compat.ahOpen = true
-        end
+        ns.Compat.ahOpen = true
         ns.UI:Init()
         ns.UI:OnAuctionHouseShow()
         if not ns.db.autoShow and not ns.sawAuctionHouse then
@@ -275,9 +273,7 @@ events:SetScript("OnEvent", function(_, event, ...)
             ns:Print("auction house detected. Use /ahv or :blizzard from the AH.")
         end
     elseif event == "AUCTION_HOUSE_CLOSED" then
-        if ns.Compat then
-            ns.Compat.ahOpen = false
-        end
+        ns.Compat.ahOpen = false
         if ns.UI then
             ns.UI:OnAuctionHouseClosed()
         end
@@ -307,7 +303,7 @@ local function safeReloadUI(...)
     reloadQueued = true
 
     local auction = ns.Auction
-    local ahOpen = ns.Compat and ns.Compat:IsAuctionHouseOpen() and true or false
+    local ahOpen = ns.Compat:IsAuctionHouseOpen() and true or false
     if auction and auction.IsActive and auction:IsActive() then
         ahOpen = true
     end

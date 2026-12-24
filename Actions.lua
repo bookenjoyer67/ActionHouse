@@ -682,10 +682,16 @@ function Actions:GetAuctionatorImportCap(job, entry, detail)
         if not Auctionator or type(Auctionator.Price) ~= "function" then
             return nil
         end
+        local cacheKey = detail.__atorPriceKey
+        if not cacheKey then
+            cacheKey = Auctionator:PriceKey(detail.itemID, detail.itemLink, detail.itemKey)
+            detail.__atorPriceKey = cacheKey
+        end
         local info = Auctionator:Price(detail.itemID, {
             itemKey = detail.itemKey,
             itemLink = detail.itemLink,
             name = detail.name,
+            cacheKey = cacheKey,
         })
         if not info or not tonumber(info.price) then
             return nil

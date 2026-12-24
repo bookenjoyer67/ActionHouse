@@ -254,7 +254,12 @@ function Targets:AuctionatorEstimate(target)
     if not Auctionator or type(Auctionator.Price) ~= "function" then
         return nil
     end
-    return Auctionator:Price(target.itemID, { name = target.name })
+    local cacheKey = target.__atorPriceKey
+    if not cacheKey then
+        cacheKey = Auctionator:PriceKey(target.itemID, nil, nil)
+        target.__atorPriceKey = cacheKey
+    end
+    return Auctionator:Price(target.itemID, { name = target.name, cacheKey = cacheKey })
 end
 
 function Targets:Status(target)

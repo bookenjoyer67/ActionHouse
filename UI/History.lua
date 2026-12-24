@@ -247,6 +247,7 @@ function HistoryPanel:Layout()
     local chartLabelWidth = math.max(S(24), labelGutter - chartGap)
     self.chartWidth = chartWidth
     self.chartHeight = chartHeight
+    -- Retained as stable geometry seams for layout regression tests.
     self.chartLabelWidth = chartLabelWidth
     self.chartLabelLeft = chartLeft + chartWidth + chartGap
 
@@ -290,6 +291,7 @@ function HistoryPanel:Layout()
         }
         cursor = cursor + columnWidth + W(column.gap, widthFactor)
     end
+    -- Retained for column alignment tests.
     self.columnLayout = columnLayout
 
     local rowHeight = S(18)

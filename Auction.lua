@@ -524,9 +524,7 @@ function Auction:PrepareForReload()
     self:CancelCommodityPurchase(true)
     self:CancelItemBuyout(true)
     self:ResetThrottleTracking()
-    if ns.Compat and ns.Compat.CloseAuctionHouse then
-        ns.Compat:CloseAuctionHouse()
-    end
+    ns.Compat:CloseAuctionHouse()
 end
 
 function Auction:CanQuery()
@@ -2624,7 +2622,7 @@ function Auction:IsOwnCancelPromptReady(job)
     if ns.CancelService.PendingCount(job) > 0 then
         return false
     end
-    if ns.Compat and ns.Compat:IsThrottled() == false then
+    if ns.Compat:IsThrottled() == false then
         return false
     end
     if ns.Throttle then

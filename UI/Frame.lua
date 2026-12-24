@@ -1556,7 +1556,7 @@ function UI:HideTutorialAll()
 end
 
 function UI:CaptureTutorialOrigin()
-    local ahOpen = ns.Compat and ns.Compat:IsAuctionHouseOpen() and true or false
+    local ahOpen = ns.Compat:IsAuctionHouseOpen() and true or false
     return {
         shown = self:IsShown(),
         demo = self.state.demo == true,
@@ -1620,7 +1620,7 @@ function UI:RestoreTutorialOrigin(origin)
         return
     end
     if origin.live then
-        if origin.ahOpen and ns.Compat and ns.Compat:IsAuctionHouseOpen() then
+        if origin.ahOpen and ns.Compat:IsAuctionHouseOpen() then
             self:ShowReal()
             if origin.tab and origin.tab ~= "buy" and self:TabAvailable(origin.tab) then
                 self:SetTab(origin.tab)
@@ -2614,7 +2614,7 @@ function UI:GetRowsVisible()
 end
 
 function UI:ShowDefaultView()
-    if ns.Compat and ns.Compat:IsAuctionHouseOpen() then
+    if ns.Compat:IsAuctionHouseOpen() then
         self:ShowReal()
     else
         self:ShowDemo(self.state.tab)
@@ -2990,7 +2990,7 @@ function UI:Toggle()
     if not self:CanUse() then
         return
     end
-    if ns.Compat and ns.Compat:IsAuctionHouseOpen() then
+    if ns.Compat:IsAuctionHouseOpen() then
         self:ShowDefaultView()
         self:MaybeShowTutorialWelcome()
     else
@@ -3076,7 +3076,7 @@ function UI:OpenBoard(kind, opts)
         if not self:CanUse() then
             return false
         end
-        if ns.Compat and ns.Compat:IsAuctionHouseOpen() then
+        if ns.Compat:IsAuctionHouseOpen() then
             self:ShowDefaultView()
         else
             self:ShowDemo("buy")
@@ -3869,7 +3869,7 @@ function UI:SearchUpgrade(row)
         self:SetMessage("No upgrade selected.", true)
         return
     end
-    if not ns.Compat or not ns.Compat:IsAuctionHouseOpen() then
+    if not ns.Compat:IsAuctionHouseOpen() then
         self:SetMessage("Open the auction house first.", true)
         return
     end
@@ -4208,7 +4208,7 @@ end
 function UI:CloseAH()
     local wasReal = not self.state.demo
     self:Hide()
-    if wasReal and ns.Compat then
+    if wasReal then
         ns.Compat:CloseAuctionHouse()
     end
 end
@@ -4282,9 +4282,7 @@ end
 
 function UI:ShowBlizzard()
     self:Hide()
-    if ns.Compat then
-        ns.Compat:RevealBlizzard()
-    end
+    ns.Compat:RevealBlizzard()
     ns:Print("Returned to the normal auction house UI. Use /ahv or :live to bring ActionHouse back.")
 end
 
@@ -4298,9 +4296,7 @@ function UI:ShowAuctionator()
         return false
     end
     self:Hide()
-    if ns.Compat then
-        ns.Compat:RevealBlizzard()
-    end
+    ns.Compat:RevealBlizzard()
     ns:Print("Switched to Auctionator's auction house UI. Use /ahv or :live to return.")
     return true
 end
@@ -4314,7 +4310,7 @@ function UI:ShowAuctionatorSearch(terms, exact)
         self:SetMessage("Auctionator is unavailable in demo mode.", true)
         return false
     end
-    if not ns.Compat or not ns.Compat:IsAuctionHouseOpen() then
+    if not ns.Compat:IsAuctionHouseOpen() then
         self:SetMessage("Open the auction house first.", true)
         return false
     end
@@ -4334,9 +4330,7 @@ function UI:ShowAuctionatorSearch(terms, exact)
     end
     local label = table.concat(cleaned, ", ")
     self:Hide()
-    if ns.Compat then
-        ns.Compat:RevealBlizzard()
-    end
+    ns.Compat:RevealBlizzard()
     local ok, err = ns.Auctionator:MultiSearch(cleaned, exact)
     if ok then
         ns:Print("Opened in Auctionator: " .. label .. ". Use /ahv or :live to return.")

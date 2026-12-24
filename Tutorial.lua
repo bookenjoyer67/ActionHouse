@@ -481,7 +481,7 @@ function Tutorial:HubView(mode, lessonId)
         closeLabel = "Back to lesson"
     elseif self.session and origin and origin.shown then
         if origin.live then
-            closeLabel = (ns.Compat and ns.Compat:IsAuctionHouseOpen()) and "Return to live" or "Close"
+            closeLabel = (ns.Compat:IsAuctionHouseOpen()) and "Return to live" or "Close"
         elseif origin.demo then
             closeLabel = "Return to demo"
         end

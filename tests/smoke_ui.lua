@@ -1156,12 +1156,143 @@ end
     ns.UI.list:Refresh()
     check("list retries unresolved icons", firstHidden and retried, tostring(calls))
 end)()
+;(function()
+    local savedPrice = ns.Auctionator.Price
+    local savedLabel = ns.Auctionator.Label
+    local savedRows = ns.UI.state.rows
+    local savedCursor = ns.UI.state.cursor
+    local savedDemo = ns.UI.state.demo
+    local calls = 0
+    ns.Auctionator.Price = function()
+        calls = calls + 1
+        if calls >= 2 then
+            return { price = 123, age = 0, source = "Auctionator" }
+        end
+        return nil
+    end
+    ns.Auctionator.Label = function()
+        return "labelled"
+    end
+    local probeRow = {
+        view = "browse",
+        itemID = 424242,
+        itemKey = { itemID = 424242 },
+        name = "Detail Cache Probe",
+    }
+    ns.UI.state.rows = { probeRow }
+    ns.UI.state.cursor = 1
+    ns.UI.state.top = 1
+    ns.UI.state.demo = false
+    ns.UI.detailText = nil
+    ns.UI.detailMemo = nil
+    ns.UI:RefreshDetails()
+    local firstDetail = ns.UI.detailText or ""
+    probeRow.itemLink = "item:424242"
+    ns.UI:RefreshDetails()
+    local retriedDetail = ns.UI.detailText or ""
+    ns.Auctionator.Price = savedPrice
+    ns.Auctionator.Label = savedLabel
+    ns.UI.state.rows = savedRows
+    ns.UI.state.cursor = savedCursor
+    ns.UI.state.demo = savedDemo
+    ns.UI.detailText = nil
+    ns.UI.detailMemo = nil
+    ns.UI:RefreshDetails()
+    check(
+        "detail auctionator label invalidates when row link resolves",
+        calls >= 2 and firstDetail:find("labelled", 1, true) == nil and retriedDetail:find("labelled", 1, true) ~= nil,
+        tostring(calls) .. "/" .. retriedDetail
+    )
+end)()
 
 check(
     "demo detail shows history summary",
     type(ns.UI.detail:GetText()) == "string" and ns.UI.detail:GetText():find("hist ", 1, true) ~= nil,
     ns.UI.detail:GetText()
 )
+;(function()
+    local auction = ns.Auction
+    local saved = {
+        favoritesQuery = auction.favoritesQuery,
+        category = auction.category,
+        exactSearch = auction.exactSearch,
+        queryText = auction.queryText,
+        queryRaw = auction.queryRaw,
+        mode = auction.mode,
+        detail = auction.detail,
+        rows = auction.rows,
+        pending = auction.pending,
+        maxQuantity = auction.maxQuantity,
+        sortField = auction.sortField,
+        sortAsc = auction.sortAsc,
+        filters = auction.filters,
+    }
+    auction.favoritesQuery = false
+    auction.category = nil
+    auction.exactSearch = false
+    auction.queryText = "alpha"
+    auction.queryRaw = "alpha"
+    auction.mode = "browse"
+    auction.detail = nil
+    local queryLabel = auction:GetQueryLabel()
+    local queryCached = auction:GetQueryLabel()
+    auction.queryText = "beta"
+    auction.queryRaw = "beta"
+    local queryChanged = auction:GetQueryLabel()
+
+    auction.sortField = "price"
+    auction.sortAsc = true
+    local sortLabel = auction:GetSortLabel()
+    auction.sortAsc = false
+    local sortChanged = auction:GetSortLabel()
+
+    auction.rows = {}
+    auction.pending = nil
+    auction.maxQuantity = nil
+    local resultLabel = auction:GetResultLabel()
+    auction.rows = { {}, {} }
+    local resultChanged = auction:GetResultLabel()
+    auction.pending = "browse"
+    local pendingChanged = auction:GetResultLabel()
+
+    auction.filters = { minLevel = 5 }
+    local filterLabel = auction:GetFilterSummary()
+    auction.filters = { minLevel = 10 }
+    local filterChanged = auction:GetFilterSummary()
+
+    auction.favoritesQuery = saved.favoritesQuery
+    auction.category = saved.category
+    auction.exactSearch = saved.exactSearch
+    auction.queryText = saved.queryText
+    auction.queryRaw = saved.queryRaw
+    auction.mode = saved.mode
+    auction.detail = saved.detail
+    auction.rows = saved.rows
+    auction.pending = saved.pending
+    auction.maxQuantity = saved.maxQuantity
+    auction.sortField = saved.sortField
+    auction.sortAsc = saved.sortAsc
+    auction.filters = saved.filters
+    check(
+        "auction label caches invalidate on input changes",
+        queryLabel == "/alpha"
+            and queryCached == queryLabel
+            and queryChanged == "/beta"
+            and sortLabel == "price asc"
+            and sortChanged == "price desc"
+            and resultLabel == "0 rows"
+            and resultChanged == "2 rows"
+            and pendingChanged == "2 rows  loading"
+            and filterLabel ~= filterChanged,
+        tostring(queryLabel)
+            .. "/"
+            .. tostring(queryChanged)
+            .. "/"
+            .. tostring(sortChanged)
+            .. "/"
+            .. tostring(pendingChanged)
+    )
+end)()
 
 local catcher = ns.UI.catcher
 local keyDown = catcher.__scripts.OnKeyDown
@@ -6319,7 +6450,7 @@ check("memory report has browse line", type(memLines[3]) == "string" and memLine
 check("memory report has cache line", type(memLines[5]) == "string" and memLines[5]:find("caches:", 1, true) ~= nil)
 check("memory snapshot has row counts", heapBeforeMark.auctionRows == 3 and heapBeforeMark.uiRows == 3)
 ns.Commands:Run("mem")
-ns.Memory:ResetBaseline()
+ns.Memory:Mark()
 ;(function()
     local scheduled = 0
     local originalAfter = C_Timer.After
