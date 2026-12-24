@@ -5,6 +5,90 @@ local Memory = {}
 ns.Memory = Memory
 
 local baseline
+local closeToken = 0
+local lastGCAt = 0
+local lastGCReason = nil
+local gcBaseline = nil
+local IDLE_GC_STEP_KIB = 8192
+
+local function nowSeconds()
+    local fn = rawget(_G, "GetTime")
+    if type(fn) == "function" then
+        local ok, value = pcall(fn)
+        if ok and tonumber(value) then
+            return tonumber(value)
+        end
+    end
+    local wall = rawget(_G, "time")
+    if type(wall) == "function" then
+        local ok, value = pcall(wall)
+        if ok and tonumber(value) then
+            return tonumber(value)
+        end
+    end
+    return 0
+end
+
+local function collect(reason)
+    local heapBefore = collectgarbage("count")
+    collectgarbage("collect")
+    local heapAfter = collectgarbage("count")
+    lastGCAt = nowSeconds()
+    lastGCReason = reason
+    gcBaseline = heapAfter
+    return heapBefore, heapAfter
+end
+
+function Memory:CancelScheduledGC()
+    closeToken = closeToken + 1
+end
+
+function Memory:OnAuctionHouseClosed()
+    closeToken = closeToken + 1
+    local token = closeToken
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) ~= "table" or type(timer.After) ~= "function" then
+        return
+    end
+    timer.After(30, function()
+        if closeToken ~= token then
+            return
+        end
+        if ns.Compat and ns.Compat:IsAuctionHouseOpen() then
+            return
+        end
+        collect("close")
+    end)
+end
+
+function Memory:MaybeIdleGC()
+    local heap = collectgarbage("count")
+    if not gcBaseline then
+        gcBaseline = heap
+        return false
+    end
+    if heap - gcBaseline < IDLE_GC_STEP_KIB then
+        return false
+    end
+    local UI = ns.UI
+    if not UI or not UI.state then
+        return false
+    end
+    if UI.state.mode == "CONFIRM" or UI.state.mode == "SELLFORM" or UI.state.mode == "INSERT" then
+        return false
+    end
+    if UI.confirm and UI.confirm:IsShown() then
+        return false
+    end
+    if type(UI.IsPromptOpen) == "function" and UI:IsPromptOpen() then
+        return false
+    end
+    if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
+        return false
+    end
+    collect("idle")
+    return true
+end
 
 local function historyStats()
     local store = ns.db and ns.db.priceHistory
@@ -78,6 +162,8 @@ function Memory:Snapshot()
         bidRows = ns.Manage and type(ns.Manage.bidRows) == "table" and #ns.Manage.bidRows or 0,
         sellRows = sellRows,
         auctionatorCache = tonumber(atorCache) or 0,
+        lastGCReason = lastGCReason,
+        lastGCAt = lastGCAt,
         itemIndex = ns.db and type(ns.db.itemIndex) == "table" and type(ns.db.itemIndex.items) == "table"
                 and (function()
                     local count = 0
@@ -170,6 +256,11 @@ function Memory:Format(snapshot)
             snapshot.sellRows,
             snapshot.auctionatorCache,
             snapshot.itemIndex
+        ),
+        string.format(
+            "forced GC: %s%s",
+            snapshot.lastGCReason or "none",
+            snapshot.lastGCAt and snapshot.lastGCAt > 0 and string.format(" at %.0f", snapshot.lastGCAt) or ""
         ),
     }
 end

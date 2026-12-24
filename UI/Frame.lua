@@ -4121,6 +4121,9 @@ end
 
 function UI:OnAuctionHouseShow()
     self:Init()
+    if ns.Memory and type(ns.Memory.CancelScheduledGC) == "function" then
+        ns.Memory:CancelScheduledGC()
+    end
     if ns.Auctionator then
         ns.Auctionator:Init()
     end
@@ -4176,6 +4179,9 @@ function UI:OnAuctionHouseClosed()
     end
     if self.frame:IsShown() and not self.state.demo then
         self:Hide()
+    end
+    if ns.Memory and type(ns.Memory.OnAuctionHouseClosed) == "function" then
+        ns.Memory:OnAuctionHouseClosed()
     end
 end
 

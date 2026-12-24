@@ -1060,6 +1060,9 @@ function Manage:FinishMarketProbe()
     if UI and type(UI.Refresh) == "function" then
         pcall(UI.Refresh, UI)
     end
+    if ns.Memory and type(ns.Memory.MaybeIdleGC) == "function" then
+        pcall(ns.Memory.MaybeIdleGC, ns.Memory)
+    end
     self:ScheduleMarketCheck(1)
 end
 
@@ -1568,6 +1571,17 @@ function Manage:BuildOwnedRows()
             if not seenActiveIDs[auctionKey] then
                 optimistic[auctionKey] = nil
             end
+        end
+    end
+    local activeMarketKeys = {}
+    for _, row in ipairs(rows) do
+        if not isTerminalOwnedStatus(row.status) and ownedMarketPrice(row) then
+            activeMarketKeys[ownedMarketKey(row)] = true
+        end
+    end
+    for key in pairs(self.marketResults or {}) do
+        if not activeMarketKeys[key] then
+            self.marketResults[key] = nil
         end
     end
     self:ApplyOwnedMarket(rows)

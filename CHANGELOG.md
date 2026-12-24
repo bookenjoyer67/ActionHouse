@@ -20,6 +20,7 @@
 
 ## 1.0.0
 
+- Run one forced Lua GC 30 seconds after leaving the auction house (cancel if reopened), add an idle high-water GC guard during market scans, prune market results for items no longer owned, and report the last forced GC in `:mem`.
 - Label auto-priced competitive own listings as `competitive own listing - 1c` instead of claiming they matched the own listing.
 - Reduce persistent memory: price history is stored as packed numeric arrays with no sample-table unpacking on reads, capped at 500 items × 30 samples and 45 days; the item index is capped at 5,000 entries at insertion time, and item-index session caches are released when the auction house closes.
 - Drop auction-house session caches when the auction house closes, compact Owned market results to per-price summaries, and report market/session cache sizes in `:mem`.
