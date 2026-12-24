@@ -991,6 +991,17 @@ function Manage:GetMarketScanProgress()
     }
 end
 
+function Manage:ResetOwnedMarket()
+    self.marketResults = {}
+    self.marketScan = nil
+    self.marketCheckScheduled = false
+    self.marketStopped = false
+    if self.marketProbe then
+        self.marketProbe.ignore = true
+    end
+    self:ApplyOwnedMarket(self.ownedRows or {})
+end
+
 function Manage:StopMarketScan()
     self.marketScan = nil
     self.marketStopped = true
@@ -1066,6 +1077,7 @@ function Manage:OnMarketResults(event, ...)
     end
     if probe.ignore then
         self.marketProbe = nil
+        self:ScheduleMarketCheck(0)
         return
     end
     local kindArg = ...
@@ -1168,6 +1180,8 @@ function Manage:StartMarketProbe(row)
             if not ignore then
                 self:AdvanceMarketScan()
                 self:ScheduleMarketCheck(1)
+            else
+                self:ScheduleMarketCheck(0)
             end
         end
     end)

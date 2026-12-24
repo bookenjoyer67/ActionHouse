@@ -20,6 +20,7 @@
 
 ## 1.0.0
 
+- Leaving Owned discards its market scan results and in-flight checks; returning starts fresh instead of showing or updating cached values.
 - Replace the automatic Owned Auctionator scan with an interruptible market scan that shows progress and pause state in the status bar and yields to user auction-house operations.
 - Never undercut from stale owned data when auto-pricing: refresh owned listings before applying the competitive self-undercut rule, and fall back to not undercutting if freshness cannot be confirmed.
 - Refresh Owned market checks after listing changes, shorten result freshness to 30 seconds, and show **checking** instead of leaving stale competitive/undercut labels on screen.
