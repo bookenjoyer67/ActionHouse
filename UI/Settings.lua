@@ -28,6 +28,9 @@ function SettingsPage:New(tools, parent, provider)
     self.frame:EnableMouse(true)
     self.frame:EnableMouseWheel(true)
     self.frame:SetScript("OnMouseWheel", function(_, delta)
+        if self:ConsumeValueWheel() then
+            return
+        end
         self:Scroll(delta > 0 and -2 or 2)
     end)
     self.frame:Hide()
@@ -104,17 +107,39 @@ function SettingsPage:New(tools, parent, provider)
             end
         end)
 
-        row:SetScript("OnMouseDown", function(_, button)
-            if not row.itemIndex or not row.definition then
+        row.valueHit = CreateFrame("Frame", nil, row)
+        row.valueHit:SetSize(S(90), S(21))
+        row.valueHit:EnableMouse(true)
+        row.valueHit:EnableMouseWheel(true)
+        row.valueHit:SetFrameLevel(row:GetFrameLevel() + 5)
+        row.valueHit.border = row.valueHit:CreateTexture(nil, "BORDER")
+        row.valueHit.border:SetPoint("TOPLEFT")
+        row.valueHit.border:SetPoint("TOPRIGHT")
+        row.valueHit.border:SetPoint("BOTTOMLEFT")
+        row.valueHit.border:SetPoint("BOTTOMRIGHT")
+        row.valueHit.border:SetColorTexture(1, 1, 1, 0)
+        row.valueHit:SetScript("OnMouseWheel", function(_, delta)
+            if not row.definition then
+                return
+            end
+            local definition = row.definition
+            if definition.kind == "number" or definition.kind == "switch" or definition.kind == "choice" then
+                self._valueWheelAt = ns.Compat.Now()
+                self.cursor = row.itemIndex
+                self:Change(definition.id, nil, delta > 0 and 1 or -1)
+                if ns.UI then
+                    ns.UI:FocusKeys()
+                end
+            end
+        end)
+        row.valueHit:SetScript("OnMouseDown", function(_, button)
+            if not row.definition or not row.itemIndex then
                 return
             end
             if self:IsEditingText() then
                 self:CommitLevelEdit()
             end
             local definition = row.definition
-            if not definition then
-                return
-            end
             self.cursor = row.itemIndex
             if button == 2 and (definition.kind == "switch" or definition.kind == "choice") then
                 self:Change(definition.id, nil, 1)
@@ -128,21 +153,46 @@ function SettingsPage:New(tools, parent, provider)
                 ns.UI:FocusKeys()
             end
         end)
-        row:SetScript("OnMouseWheel", function(_, delta)
-            if not row.definition then
-                self:Scroll(delta > 0 and -2 or 2)
+        row.valueHit:SetScript("OnEnter", function()
+            row.valueHovered = true
+            if self:IsShown() then
+                self:Render()
+            end
+        end)
+        row.valueHit:SetScript("OnLeave", function()
+            row.valueHovered = false
+            if self:IsShown() then
+                self:Render()
+            end
+        end)
+
+        row:SetScript("OnMouseDown", function(_, button)
+            if not row.itemIndex or not row.definition then
                 return
             end
             if self:IsEditingText() then
                 self:CommitLevelEdit()
             end
             local definition = row.definition
-            self.cursor = row.itemIndex
-            if definition.kind == "number" or definition.kind == "switch" or definition.kind == "choice" then
-                self:Change(definition.id, nil, delta > 0 and 1 or -1)
-            else
-                self:Scroll(delta > 0 and -2 or 2)
+            if not definition then
+                return
             end
+            self.cursor = row.itemIndex
+            if button == 1 and definition.kind == "action" then
+                self:Render()
+                self:Activate()
+            else
+                self:Render()
+            end
+            if ns.UI then
+                ns.UI:FocusKeys()
+            end
+        end)
+        row:SetScript("OnMouseWheel", function(_, delta)
+            if self:ConsumeValueWheel() then
+                return
+            end
+            self:Scroll(delta > 0 and -2 or 2)
         end)
         row:SetScript("OnEnter", function()
             row.hovered = true
@@ -312,6 +362,15 @@ function SettingsPage:EnsureCursorVisible()
     elseif self.cursor >= self.top + visible then
         self.top = self.cursor - visible + 1
     end
+end
+
+function SettingsPage:ConsumeValueWheel()
+    if not self._valueWheelAt then
+        return false
+    end
+    local elapsed = ns.Compat.Now() - self._valueWheelAt
+    self._valueWheelAt = nil
+    return elapsed >= 0 and elapsed < 0.05
 end
 
 function SettingsPage:Scroll(delta)
@@ -540,6 +599,7 @@ function SettingsPage:Render()
                 row.note:SetText("")
                 row.minus:Hide()
                 row.plus:Hide()
+                row.valueHit:Hide()
                 row.bar:Hide()
                 row.bg:SetColorTexture(0, 0, 0, 0)
             else
@@ -577,6 +637,21 @@ function SettingsPage:Render()
                     row.value:SetWidth(S(140))
                 end
 
+                row.valueHit:ClearAllPoints()
+                if numeric then
+                    row.valueHit:SetPoint("RIGHT", -S(28), 0)
+                    row.valueHit:SetSize(S(94), rowHeight - S(5))
+                else
+                    row.valueHit:SetPoint("RIGHT", -S(8), 0)
+                    row.valueHit:SetSize(S(140), rowHeight - S(5))
+                end
+                row.valueHit:Show()
+                if row.valueHovered then
+                    row.valueHit.border:SetColorTexture(theme.gold[1], theme.gold[2], theme.gold[3], 0.85)
+                else
+                    row.valueHit.border:SetColorTexture(0, 0, 0, 0)
+                end
+
                 if selected then
                     row.bg:SetColorTexture(
                         theme.cursorFill[1],
@@ -603,6 +678,7 @@ function SettingsPage:Render()
             row.itemIndex = nil
             row.definition = nil
             row.heading = nil
+            row.valueHit:Hide()
             row:Hide()
         end
     end
@@ -694,9 +770,9 @@ function SettingsPage:Key(token, isRepeat)
                 end
             end, nil, true)
         end
-    elseif token == "j" or token == "Down" then
+    elseif token == "j" or token == "s" or token == "Down" then
         self:Move(1)
-    elseif token == "k" or token == "Up" then
+    elseif token == "k" or token == "w" or token == "Up" then
         self:Move(-1)
     elseif token == "C-d" or token == "PageDown" then
         self:Move(self.visibleRows or 5)

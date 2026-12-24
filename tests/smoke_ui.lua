@@ -2420,7 +2420,7 @@ check(
     "filter toggle stages uncollected without query",
     filtersPanel.draft.uncollected == true and calls.browse == nil
 )
-ns.Keymap:OnKey("a", "a")
+ns.Keymap:OnKey("A", "A")
 check(
     "filter apply sends one browse query",
     not filtersPanel:IsShown()
@@ -2537,7 +2537,7 @@ filtersPanel.cursor = 5
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
 check("filter rarity toggle staged", filtersPanel.draft.rarities.poor == false)
-ns.Keymap:OnKey("a", "a")
+ns.Keymap:OnKey("A", "A")
 check(
     "filter apply includes levels, flags, and selected rarities",
     calls.browse ~= nil
@@ -2592,7 +2592,7 @@ ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 ns.UI:SetSearch("@clear copper")
 calls.browse = nil
 ns.UI:OpenFilters()
-ns.Keymap:OnKey("c", "c")
+ns.Keymap:OnKey("C", "C")
 check(
     "filter clear restores defaults and query",
     not filtersPanel:IsShown()
@@ -10454,14 +10454,23 @@ local function RunSettingsAndPluginsTests()
     scrollRow.minus.__scripts.OnClick(scrollRow.minus)
     check("settings numeric minus click decrements", ns.db.scrolloff == 3, tostring(ns.db.scrolloff))
     local scaleBeforeSettingsWheel = ns.db.textScale
+    local topBeforeWheel = corePage.top
     scrollRow.__scripts.OnMouseWheel(scrollRow, 1)
     check(
-        "settings wheel adjusts numeric row without zooming",
+        "settings wheel over numeric row scrolls instead of adjusting",
+        ns.db.scrolloff == 3
+            and ns.db.textScale == scaleBeforeSettingsWheel
+            and corePage.top == topBeforeWheel,
+        tostring(ns.db.scrolloff) .. " / " .. tostring(corePage.top)
+    )
+    scrollRow.valueHit.__scripts.OnMouseWheel(scrollRow.valueHit, 1)
+    check(
+        "settings wheel over value box adjusts numeric row",
         ns.db.scrolloff == 4 and ns.db.textScale == scaleBeforeSettingsWheel,
         tostring(ns.db.scrolloff) .. " / " .. tostring(ns.db.textScale)
     )
-    scrollRow.__scripts.OnMouseWheel(scrollRow, -1)
-    check("settings wheel reverses numeric row", ns.db.scrolloff == 3)
+    scrollRow.valueHit.__scripts.OnMouseWheel(scrollRow.valueHit, -1)
+    check("settings wheel over value box reverses numeric row", ns.db.scrolloff == 3)
 
     corePage.cursor = itemIndexFor(corePage, "auto")
     corePage:Render()
@@ -10479,9 +10488,11 @@ local function RunSettingsAndPluginsTests()
         ns.db.autoShow == autoBeforeLeft and corePage.cursor == itemIndexFor(corePage, "auto")
     )
     autoRow.__scripts.OnMouseDown(autoRow, 2)
-    check("settings right click toggles switch", ns.db.autoShow == not autoBeforeLeft)
-    autoRow.__scripts.OnMouseDown(autoRow, 2)
-    check("settings right click toggles switch back", ns.db.autoShow == autoBeforeLeft)
+    check("settings right click outside value box does not toggle", ns.db.autoShow == autoBeforeLeft)
+    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, 2)
+    check("settings right click on value box toggles switch", ns.db.autoShow == not autoBeforeLeft)
+    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, 2)
+    check("settings right click on value box toggles switch back", ns.db.autoShow == autoBeforeLeft)
 
     check(
         "settings uses sidebar navigation",

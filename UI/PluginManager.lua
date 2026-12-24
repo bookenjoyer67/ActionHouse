@@ -317,9 +317,9 @@ function PluginManager:Render()
 end
 
 function PluginManager:Key(token, isRepeat)
-    if token == "j" or token == "Down" then
+    if token == "j" or token == "s" or token == "Down" then
         self:Move(1)
-    elseif token == "k" or token == "Up" then
+    elseif token == "k" or token == "w" or token == "Up" then
         self:Move(-1)
     elseif token == "C-d" or token == "PageDown" then
         self:Move(self.visibleRows or 5)
