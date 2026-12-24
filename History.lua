@@ -112,23 +112,6 @@ local function sampleCount(record)
     return math.floor(#record.packed / SAMPLE_STRIDE)
 end
 
-local function eachSample(record, callback)
-    normalizeRecord(record)
-    local packed = record.packed
-    local count = sampleCount(record)
-    for index = 1, count do
-        local offset = (index - 1) * SAMPLE_STRIDE + 1
-        callback({
-            t = packed[offset],
-            min = packed[offset + 1],
-            market = packed[offset + 2],
-            qty = packed[offset + 3],
-            count = packed[offset + 4],
-            src = packed[offset + 5],
-        }, index)
-    end
-end
-
 local cachedRealmName
 
 local function realmName()

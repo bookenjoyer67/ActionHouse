@@ -21,14 +21,12 @@ local MODE_COLORS = {
     VISUAL = COLORS.purple,
     INSERT = COLORS.green,
     SELLFORM = COLORS.green,
-    COMMAND = COLORS.green,
     CONFIRM = COLORS.gold,
     HELP = COLORS.green,
     THEME = COLORS.gold,
     HISTORY = COLORS.gold,
     BOARD = COLORS.gold,
     FILTERS = COLORS.gold,
-    KEYTEST = COLORS.green,
     TUTORIAL = COLORS.gold,
 }
 

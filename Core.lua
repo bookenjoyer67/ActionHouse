@@ -83,14 +83,16 @@ local function initDatabase()
     if previousVersion < 2 then
         account.autoShow = true
     end
+    if previousVersion < 4 then
+        account.loadedAt = nil
+        account.loadedBuild = nil
+        account.loadedVersion = nil
+        account.lastAuctionHouseShow = nil
+        account.lastShowBuild = nil
+        account.lastAuctionHouseClose = nil
+        account.lastBuySearch = nil
+    end
     account.version = 4
-    account.loadedAt = nil
-    account.loadedBuild = nil
-    account.loadedVersion = nil
-    account.lastAuctionHouseShow = nil
-    account.lastShowBuild = nil
-    account.lastAuctionHouseClose = nil
-    account.lastBuySearch = nil
 
     local character = _G.ActionHouseCharDB
     if type(character) ~= "table" then

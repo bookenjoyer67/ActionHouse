@@ -303,7 +303,6 @@ end
 local classBySlug = {}
 local subclassesByClass = {}
 local legacyClassById = {}
-local legacySubByKey = {}
 
 for _, def in ipairs(CLASS_DEFS) do
     def.id = enumClass(def.name, def.id)
@@ -312,7 +311,6 @@ for _, def in ipairs(CLASS_DEFS) do
     local subMap = {}
     for _, sub in ipairs(def.subclasses) do
         addAliases(subMap, sub, sub.aliases)
-        legacySubByKey[def.id .. ":" .. tostring(sub.id)] = sub
     end
     subclassesByClass[def] = subMap
 end

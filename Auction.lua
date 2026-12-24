@@ -2118,7 +2118,7 @@ function Auction:PlanItemQuantityPurchase(anchorRow, quantity, visualRows)
     if quantity < 1 then
         return nil, "Quantity must be at least 1."
     end
-    local pool, maxQuantity, price = self:GetItemBuyoutPool(anchorRow, visualRows)
+    local pool, maxQuantity = self:GetItemBuyoutPool(anchorRow, visualRows)
     if not pool then
         return nil, maxQuantity
     end
@@ -2531,7 +2531,6 @@ function Auction:ApplyItemBuyoutRefresh()
         return false
     end
     job.currentAuctionID = found.auctionID
-    job.currentPrice = price
     self:RefreshNextItemBuyoutPromptIfWaiting(job)
     self:Notify(string.format("Ready to buy item %d of %d.", job.index, job.total))
     self:Touch()
@@ -2616,7 +2615,6 @@ function Auction:StartItemBuyoutPlan(plan)
         pendingOrder = {},
         sentCount = 0,
         currentAuctionID = plan.firstAuctionID,
-        currentPrice = plan.firstPrice,
         lastAuctionID = nil,
         awaitingConfirm = false,
         promptToken = 0,

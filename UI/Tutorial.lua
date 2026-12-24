@@ -436,8 +436,8 @@ function TutorialPanel:CreateCoach(parent)
     frame.feedback:SetJustifyH("LEFT")
     frame.feedback:SetWordWrap(true)
 
-    local function coachButton(label, onClick)
-        local button = makeButton(frame, label, onClick, false)
+    local function coachButton(label, onClick, primary)
+        local button = makeButton(frame, label, onClick, primary == true)
         button:SetHeight(26)
         return button
     end

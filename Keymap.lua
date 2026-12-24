@@ -270,10 +270,7 @@ function Keymap:OnKey(token, raw, isRepeat)
     elseif token == "m" then
         ui:RequestMore()
         return true
-    elseif token == "r" then
-        ui:RefreshAll()
-        return true
-    elseif token == "R" then
+    elseif token == "r" or token == "R" then
         ui:RefreshAll()
         return true
     elseif token == "Backspace" then

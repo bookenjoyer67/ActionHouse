@@ -241,14 +241,11 @@ function Upgrades:BuildComparison(cu, result, infos)
     end
 
     local primary
-    if currentEntry and currentEntry.info and currentEntry.info.state == "upgrade" then
-        primary = currentEntry
-    elseif bestUpgrade then
-        primary = bestUpgrade
-    elseif currentEntry then
+    local currentIsUpgrade = currentEntry and currentEntry.info and currentEntry.info.state == "upgrade"
+    if currentIsUpgrade or (currentEntry and not bestUpgrade) then
         primary = currentEntry
     else
-        primary = (infos or {})[1]
+        primary = bestUpgrade or (infos or {})[1]
     end
     local primaryInfo = primary and primary.info or nil
 

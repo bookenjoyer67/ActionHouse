@@ -1291,8 +1291,6 @@ for _, palette in pairs(PALETTES) do
     end
 end
 
-Theme.names = THEME_ORDER
-
 local EDITABLE_SLOTS = {
     "bg",
     "panelBg",

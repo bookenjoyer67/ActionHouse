@@ -9,8 +9,6 @@ local closeToken = 0
 local searchGCToken = 0
 local lastGCAt = 0
 local lastGCReason = nil
-local gcBaseline = nil
-local IDLE_GC_STEP_KIB = 8192
 
 local function nowSeconds()
     local fn = rawget(_G, "GetTime")
@@ -31,13 +29,9 @@ local function nowSeconds()
 end
 
 local function collect(reason)
-    local heapBefore = collectgarbage("count")
     collectgarbage("collect")
-    local heapAfter = collectgarbage("count")
     lastGCAt = nowSeconds()
     lastGCReason = reason
-    gcBaseline = heapAfter
-    return heapBefore, heapAfter
 end
 
 function Memory:CancelScheduledGC()
@@ -84,35 +78,6 @@ function Memory:OnAuctionHouseClosed()
         end
         collect("close")
     end)
-end
-
-function Memory:MaybeIdleGC()
-    local heap = collectgarbage("count")
-    if not gcBaseline then
-        gcBaseline = heap
-        return false
-    end
-    if heap - gcBaseline < IDLE_GC_STEP_KIB then
-        return false
-    end
-    local UI = ns.UI
-    if not UI or not UI.state then
-        return false
-    end
-    if UI.state.mode == "CONFIRM" or UI.state.mode == "SELLFORM" or UI.state.mode == "INSERT" then
-        return false
-    end
-    if UI.confirm and UI.confirm:IsShown() then
-        return false
-    end
-    if type(UI.IsPromptOpen) == "function" and UI:IsPromptOpen() then
-        return false
-    end
-    if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
-        return false
-    end
-    collect("idle")
-    return true
 end
 
 local function historyStats()

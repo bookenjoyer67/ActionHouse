@@ -319,8 +319,6 @@ function CategorySheet:RenderSearchHint(hint)
         line:SetPoint("TOPLEFT", self.searchFrame, "TOPLEFT", pad, -(pad + (index - 1) * lineHeight))
         if item.kind == "title" then
             setColor(line, COLORS.gold)
-        elseif item.kind == "syntax" then
-            setColor(line, COLORS.text)
         elseif item.kind == "error" then
             setColor(line, COLORS.red)
         elseif item.kind == "dim" then

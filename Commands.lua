@@ -868,7 +868,7 @@ local COMMANDS = {
                     local numericID = tonumber(tail)
                     if numericID then
                         itemID = numericID
-                        local key, record = ns.History:FindRecord(numericID)
+                        local _, record = ns.History:FindRecord(numericID)
                         if record then
                             itemKey = record.itemKey
                             name = record.name

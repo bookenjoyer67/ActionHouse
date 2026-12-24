@@ -1621,16 +1621,10 @@ function Actions:RunKit(name, opts)
         message("Another market action is still in progress.", true)
         return false
     end
-    if self.kitRun then
-        if self.kitRun.paused and self.kitRun.id == kit.id then
-            -- Resume below; spent credit is retained.
-        elseif self.kitRun.paused or self.kitRun.id ~= kit.id then
-            message("Kit " .. tostring(self.kitRun.name) .. " is already paused. Stop it first.", true)
-            return false
-        else
-            message("Kit " .. kit.name .. " is already running.", true)
-            return false
-        end
+    if self.kitRun and not (self.kitRun.paused and self.kitRun.id == kit.id) then
+        local reason = self.kitRun.paused and " is already paused. Stop it first." or " is already running."
+        message("Kit " .. tostring(self.kitRun.name) .. reason, true)
+        return false
     end
     local ok, err = self:CheckLive(true)
     if not ok then
@@ -1675,9 +1669,7 @@ function Actions:RunKit(name, opts)
                 ns.UI.board:SetBusy(false)
             end
             local run = self.kitRun
-            if run and run.id == kit.id and run.paused then
-                -- Keep the paused run so it can be resumed.
-            elseif run and run.id == kit.id then
+            if run and run.id == kit.id and not run.paused then
                 self.kitRun = nil
             end
             return
