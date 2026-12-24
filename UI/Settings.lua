@@ -576,6 +576,24 @@ function SettingsPage:EditingKey(token, raw, isRepeat)
         local text = (self.editorBox:GetText() or ""):sub(1, -2)
         self.editorBox:SetText(text)
         return true
+    elseif token == "-" or token == "=" or token == "+" then
+        local definition
+        for _, candidate in ipairs(self.provider:Definitions()) do
+            if candidate.id == self.editing then
+                definition = candidate
+                break
+            end
+        end
+        if definition and definition.kind == "number" then
+            local current = tonumber(self.editorBox:GetText() or "") or definition.min
+            local nextValue = current + (token == "-" and -1 or 1)
+            nextValue = math.max(definition.min, math.min(definition.max, nextValue))
+            self.editorBox:SetText(tostring(nextValue))
+            if self.editorBox.SetCursorPosition then
+                self.editorBox:SetCursorPosition(#tostring(nextValue))
+            end
+        end
+        return true
     end
     local char = token
     if type(raw) == "string" and #raw == 1 then
@@ -879,13 +897,13 @@ function SettingsPage:Key(token, isRepeat)
         if not isRepeat then
             self:Activate()
         end
-    elseif token == "Left" then
+    elseif token == "Left" or token == "-" then
         local item = self.items[self.cursor]
         local definition = item and item.definition
         if definition and definition.kind ~= "action" then
             self:Change(definition.id, nil, -1)
         end
-    elseif token == "Right" then
+    elseif token == "Right" or token == "=" or token == "+" then
         local item = self.items[self.cursor]
         local definition = item and item.definition
         if definition and definition.kind ~= "action" then

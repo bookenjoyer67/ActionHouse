@@ -2681,6 +2681,13 @@ check(
 )
 flushTimers()
 check("filter editor cancel restores key catcher focus", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
+filtersPanel.cursor = 1
+filtersPanel:Render()
+local filterLevelBefore = filtersPanel.draft.minLevel or 0
+ns.Keymap:OnKey("=", "=")
+check("filter = increases selected level", filtersPanel.draft.minLevel == filterLevelBefore + 1)
+ns.Keymap:OnKey("-", "-")
+check("filter - decreases selected level", (filtersPanel.draft.minLevel or 0) == filterLevelBefore)
 filtersPanel.top = 1
 filtersPanel.cursor = 1
 filtersPanel:Render()
@@ -10509,6 +10516,12 @@ local function RunSettingsAndPluginsTests()
     )
     scrollRow.valueHit.__scripts.OnMouseWheel(scrollRow.valueHit, -1)
     check("settings wheel over value box reverses numeric row", ns.db.scrolloff == 3)
+    corePage.cursor = itemIndexFor(corePage, "scrolloff")
+    corePage:Render()
+    press("=")
+    check("settings = increases numeric row", ns.db.scrolloff == 4)
+    press("-")
+    check("settings - decreases numeric row", ns.db.scrolloff == 3)
 
     corePage.cursor = itemIndexFor(corePage, "auto")
     corePage:Render()
