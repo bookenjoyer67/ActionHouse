@@ -1698,7 +1698,10 @@ function UI:RefreshDetails()
     end
     local row = self.state:GetSelected()
     if not row then
-        self.detail:SetText("No rows.")
+        if self.detailText ~= "No rows." then
+            self.detailText = "No rows."
+            self.detail:SetText("No rows.")
+        end
         setColor(self.detail, COLORS.dim)
         return
     end
@@ -1792,7 +1795,11 @@ function UI:RefreshDetails()
             bits[#bits + 1] = ns.Auctionator:Label(info)
         end
     end
-    self.detail:SetText(table.concat(bits, "  ·  "))
+    local detailText = table.concat(bits, "  ·  ")
+    if self.detailText ~= detailText then
+        self.detailText = detailText
+        self.detail:SetText(detailText)
+    end
     setColor(self.detail, COLORS.text)
 end
 
@@ -1885,7 +1892,10 @@ function UI:UpdateStatus()
         left = left .. string.format("  market scan %d/%d [%s] %s", completed, total, bar, state)
         leftColor = scanProgress.paused and COLORS.gold or COLORS.text
     end
-    self.statusBar.left:SetText(left)
+    if self.statusLeftText ~= left then
+        self.statusLeftText = left
+        self.statusBar.left:SetText(left)
+    end
     setColor(self.statusBar.left, leftColor)
 
     local live = self:IsLive()
@@ -1918,7 +1928,10 @@ function UI:UpdateStatus()
     if self.state.demo then
         right = "demo   " .. right
     end
-    self.statusBar.right:SetText(right)
+    if self.statusRightText ~= right then
+        self.statusRightText = right
+        self.statusBar.right:SetText(right)
+    end
     setColor(self.statusBar.right, throttle == "thr: STUCK" and COLORS.red or COLORS.text)
 
     local badge = ""
@@ -1950,12 +1963,23 @@ function UI:UpdateStatus()
             badgeColor = COLORS.gold
         end
     end
-    self.titleBar.badge:SetText(badge)
-    self.titleBar.badge:SetShown(badge ~= "")
+    if self.statusBadgeText ~= badge then
+        self.statusBadgeText = badge
+        self.titleBar.badge:SetText(badge)
+    end
+    local badgeShown = badge ~= ""
+    if self.statusBadgeShown ~= badgeShown then
+        self.statusBadgeShown = badgeShown
+        self.titleBar.badge:SetShown(badgeShown)
+    end
     setColor(self.titleBar.badge, badgeColor)
 
     if self.message then
-        self.message:SetText(self.messageText or "")
+        local messageText = self.messageText or ""
+        if self.statusMessageText ~= messageText then
+            self.statusMessageText = messageText
+            self.message:SetText(messageText)
+        end
         setColor(self.message, self.messageIsError and COLORS.red or COLORS.dim)
     end
 
@@ -1985,9 +2009,15 @@ function UI:UpdateStatus()
                 self.state.sort.asc and "asc" or "desc"
             )
         end
-        self.searchBar.query:SetText(query)
+        if self.statusQueryText ~= query then
+            self.statusQueryText = query
+            self.searchBar.query:SetText(query)
+        end
         setColor(self.searchBar.query, COLORS.text)
-        self.searchBar.stats:SetText(stats)
+        if self.statusStatsText ~= stats then
+            self.statusStatsText = stats
+            self.searchBar.stats:SetText(stats)
+        end
     end
 end
 
