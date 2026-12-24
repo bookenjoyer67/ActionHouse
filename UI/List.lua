@@ -546,7 +546,7 @@ function List:HandleRowMouseDown(row, button)
     end
 end
 
-function List:HandleRowMouseUp(row, button)
+function List:HandleRowMouseUp(_, button)
     if (button == "LeftButton" or button == 1) and self.mouseDrag then
         self:EndMouseDrag()
     end

@@ -629,12 +629,6 @@ C_AuctionHouse = {
         calls.placeBids = calls.placeBids or {}
         calls.placeBids[#calls.placeBids + 1] = { auctionID = auctionID, amount = amount }
     end,
-    GetNumOwnedAuctions = function()
-        return 0
-    end,
-    GetNumBids = function()
-        return 0
-    end,
     HasFullItemSearchResults = function()
         return true
     end,
@@ -6451,6 +6445,12 @@ do
         ns.Keymap:OnKey(token, token)
         flushTimers()
     end
+    check(
+        "tutorial continue button is styled primary",
+        panel.coachFrame.continueButton.primary == true
+            and panel.coachFrame.backButton.primary ~= true
+            and panel.coachFrame.skipButton.primary ~= true
+    )
 
     ns.Compat.ahOpen = true
     ns.UI:ShowDemo("buy")

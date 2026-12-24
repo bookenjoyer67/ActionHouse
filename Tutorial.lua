@@ -918,25 +918,7 @@ function Tutorial:OnExternalDemo()
 end
 
 function Tutorial:OnLeaveSandbox()
-    if not self.active and not self.session then
-        return
-    end
-    if self.active then
-        self:SavePosition()
-        self:RestoreTheme()
-    end
-    self.active = false
-    self.lessonId = nil
-    self.stepIndex = nil
-    self.attempts = 0
-    self.paused = false
-    self.feedbackText = nil
-    self.session = false
-    self.origin = nil
-    self.pendingOrigin = nil
-    if self.ui and self.ui.HideTutorialAll then
-        self.ui:HideTutorialAll()
-    end
+    return self:OnExternalDemo()
 end
 
 function Tutorial:SetPaused(paused)

@@ -955,7 +955,6 @@ function Manage:SetOwnedMarketRow(row, code, price, other, checkedAt)
     row.marketCode = code
     row.marketLabel = MARKET_LABEL[code] or code
     row.marketPrice = price
-    row.marketAge = checkedAt and math.max(0, nowSeconds() - checkedAt) or nil
     row.marketDetail = price and marketDetailText(code, price, other, marketAgeText(checkedAt)) or nil
 end
 
@@ -987,7 +986,6 @@ function Manage:ApplyOwnedMarket(rows)
         row.marketCode = nil
         row.marketLabel = ""
         row.marketPrice = nil
-        row.marketAge = nil
         row.marketDetail = nil
         if not isTerminalOwnedStatus(row.status) then
             local price = ownedMarketPrice(row)
@@ -1124,10 +1122,6 @@ function Manage:AdvanceMarketScan()
     end
 end
 
-function Manage:ClearMarketProbe()
-    self.marketProbe = nil
-end
-
 function Manage:FinishMarketProbe()
     local probe = self.marketProbe
     self.marketProbe = nil
@@ -1226,7 +1220,7 @@ function Manage:OnMarketResults(event, ...)
     end
     local summary = {}
     local isCommodity = probe.kind == "commodity"
-    for ownPrice, own in pairs(ownByPrice) do
+    for ownPrice in pairs(ownByPrice) do
         local lowerPrice
         local sameOther = 0
         for _, bucket in ipairs(buckets) do
@@ -1275,7 +1269,7 @@ function Manage:StartMarketProbe(row)
         row = row,
         kind = isCommodity and "commodity" or "item",
     }
-    local sent, err = call("SendSearchQuery", itemKey, sorts, not isCommodity)
+    local sent = call("SendSearchQuery", itemKey, sorts, not isCommodity)
     if not sent then
         self.marketProbe = nil
         self.marketResults = self.marketResults or {}
@@ -1364,13 +1358,17 @@ function Manage:ScheduleMarketCheck(delay)
             scan = { active = true, completed = 0, total = #targets, item = targets[1].name }
             self.marketScan = scan
         end
+        local ownedBusy = self.pendingKind ~= nil or self.cancelJob ~= nil
+        local actionsBusy = ns.Actions ~= nil and (ns.Actions.job ~= nil or ns.Actions.observe ~= nil or ns.Actions.activeBuy ~= nil)
+        local auctionBusy = not ownedBusy
+            and ns.Auction ~= nil
+            and type(ns.Auction.IsQueryPending) == "function"
+            and ns.Auction:IsQueryPending()
         local busyReason
-        if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
+        if actionsBusy or auctionBusy then
             busyReason = "auction house busy"
-        elseif self.pendingKind or self.cancelJob then
+        elseif ownedBusy then
             busyReason = "owned query running"
-        elseif ns.Auction and type(ns.Auction.IsQueryPending) == "function" and ns.Auction:IsQueryPending() then
-            busyReason = "auction house busy"
         elseif ns.Sell and type(ns.Sell.IsPriceQueryPending) == "function" and ns.Sell:IsPriceQueryPending() then
             busyReason = "sell price running"
         elseif ns.Scan and type(ns.Scan.IsScanning) == "function" and ns.Scan:IsScanning() then
@@ -1623,7 +1621,6 @@ function Manage:BuildOwnedRows()
             local row = snapshotOwnedRow(snapshot)
             row.ownedKey = rowKey
             row.status = terminal[rowKey].status
-            row.index = #rows + 1
             rows[#rows + 1] = row
             snapshots[rowKey] = snapshotOwnedRow(row)
             appended[rowKey] = true
@@ -1636,7 +1633,6 @@ function Manage:BuildOwnedRows()
                 local row = snapshotOwnedRow(snapshot)
                 row.ownedKey = rowKey
                 row.status = entry.status
-                row.index = #rows + 1
                 rows[#rows + 1] = row
                 snapshots[rowKey] = snapshotOwnedRow(row)
                 appended[rowKey] = true
@@ -1928,7 +1924,6 @@ function Manage:PromptNextCancelJob(job)
         return false
     end
     local token = ns.CancelService.BeginPrompt(job, row.auctionID)
-    local rowID = row.auctionID
     local function accepted(auctionID)
         if self.cancelJob ~= job or job.promptToken ~= token or not job.awaitingConfirm then
             return
@@ -2172,14 +2167,13 @@ function Manage:ConsumeOwnedNotice(status, name, auctionID)
             local sameName = nameKey ~= nil and entry.name ~= nil and entry.name == nameKey
             local idConflict = key ~= nil and entry.auctionID ~= nil and entry.auctionID ~= key
             local nameConflict = nameKey ~= nil and entry.name ~= nil and entry.name ~= nameKey
-            local duplicate = false
-            if not idConflict and not nameConflict then
-                if sameID or sameName then
-                    duplicate = true
-                elseif (key == nil or entry.auctionID == nil) and (nameKey == nil or entry.name == nil) then
-                    duplicate = true
-                end
-            end
+            local duplicate = not idConflict
+                and not nameConflict
+                and (
+                    sameID
+                    or sameName
+                    or (((key == nil or entry.auctionID == nil) and (nameKey == nil or entry.name == nil)))
+                )
             if duplicate then
                 if entry.auctionID == nil and key ~= nil then
                     entry.auctionID = key

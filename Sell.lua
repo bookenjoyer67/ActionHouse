@@ -1006,26 +1006,6 @@ function Sell:OnOwnedDataUpdated()
     return true
 end
 
-function Sell:OwnedFreshForPricing(form)
-    if form and form.prefetch then
-        return true
-    end
-    if not ns.Manage or type(ns.Manage.OwnedDataIsFresh) ~= "function" then
-        return true
-    end
-    if ns.Manage:OwnedDataIsFresh(15) then
-        return true
-    end
-    if (form.priceRetryCount or 0) >= PRICE_QUERY_RETRY then
-        return true
-    end
-    if ns.Manage.pendingKind ~= "owned" and type(ns.Manage.RefreshOwned) == "function" then
-        ns.Manage:RefreshOwned(true)
-    end
-    self:SchedulePriceRetry(form)
-    return false
-end
-
 function Sell:HandleCommodityPrice(itemID)
     local form = self.form or self.prefetch
     if not form or not form.commodity or not form.priceQueryToken then
