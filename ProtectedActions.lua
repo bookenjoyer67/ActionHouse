@@ -152,7 +152,7 @@ function ProtectedActions:IsBlockedAuctionAction(addonName, functionName)
 end
 
 function ProtectedActions:DispatchCancel(auctionID)
-    local api = rawget(_G, "C_AuctionHouse")
+    local api = ns.Compat.GetAuctionHouseAPI()
     if not api or type(api.CancelAuction) ~= "function" then
         return false, "missing CancelAuction"
     end

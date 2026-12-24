@@ -9,63 +9,11 @@ local ITEM_BUYOUT_FALLBACK = 1.5
 local SAME_QUERY_REFRESH_WINDOW = 2
 local CACHE_LIMIT = 500
 
-local function getAPI()
-    return rawget(_G, "C_AuctionHouse")
-end
-
-local function apiFunction(name)
-    local api = getAPI()
-    if api and type(api[name]) == "function" then
-        return api[name]
-    end
-    return nil
-end
-
-local function call(name, ...)
-    local fn = apiFunction(name)
-    if not fn then
-        return false, "missing " .. name
-    end
-    local ok, first, second, third = pcall(fn, ...)
-    if not ok then
-        return false, tostring(first)
-    end
-    return true, first, second, third
-end
-
-local function scanLocked()
-    return ns.UI and type(ns.UI.IsScanLocked) == "function" and ns.UI:IsScanLocked() or false
-end
-
-local function safeText(value)
-    local isSecret = rawget(_G, "issecretvalue")
-    if type(isSecret) == "function" then
-        local ok, secret = pcall(isSecret, value)
-        if ok and secret then
-            return nil
-        end
-    end
-    local ok, text = pcall(tostring, value)
-    if ok then
-        return text
-    end
-    return nil
-end
-
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
-local function nowSeconds()
-    local fn = rawget(_G, "GetTime")
-    if type(fn) == "function" then
-        local ok, value = pcall(fn)
-        if ok and tonumber(value) then
-            return tonumber(value)
-        end
-    end
-    return 0
-end
+local call = ns.Compat.CallAuction
+local scanLocked = ns.Compat.ScanLocked
+local safeText = ns.Compat.SafeText
+local nowSeconds = ns.Compat.Now
+local trim = ns.Compat.Trim
 
 local function sameValue(left, right)
     if type(left) ~= type(right) then
@@ -101,51 +49,15 @@ local function itemKeyString(itemKey)
 end
 
 local function enumSort(name, fallback)
-    local enum = rawget(_G, "Enum")
-    local orders = enum and enum.AuctionHouseSortOrder
-    if orders and orders[name] ~= nil then
-        return orders[name]
+    local value = ns.Compat.EnumValue("AuctionHouseSortOrder", name)
+    if value ~= nil then
+        return value
     end
     return fallback
 end
 
-local function formatSeconds(seconds)
-    seconds = tonumber(seconds)
-    if not seconds or seconds <= 0 then
-        return ""
-    end
-    local days = math.floor(seconds / 86400)
-    local hours = math.floor((seconds % 86400) / 3600)
-    local minutes = math.floor((seconds % 3600) / 60)
-    if days > 0 then
-        return days .. "d"
-    elseif hours > 0 then
-        return hours .. "h"
-    elseif minutes > 0 then
-        return minutes .. "m"
-    end
-    return "<1m"
-end
-
-local function formatTime(value)
-    local number = tonumber(value)
-    if not number then
-        return ""
-    end
-    if number > 3 then
-        return formatSeconds(number)
-    end
-    if number < 0 then
-        return ""
-    end
-    -- AuctionHouseTimeLeftBand is 0-based (Short=0 .. VeryLong=3) while the
-    -- global AUCTION_TIME_LEFT* strings are 1-based.
-    local text = rawget(_G, "AUCTION_TIME_LEFT" .. tostring(math.floor(number) + 1))
-    if text then
-        return text
-    end
-    return ""
-end
+local formatSeconds = ns.Compat.FormatSeconds
+local formatTime = ns.Compat.FormatAuctionTime
 
 function Auction:Init()
     if self.frame then
@@ -507,6 +419,23 @@ function Auction:GetItemMeta(itemID)
         ns.ItemIndex:Observe(itemID, meta.name)
     end
     return meta
+end
+
+function Auction:ItemDetails(itemID, itemLink)
+    local meta = self:GetItemMeta(itemID)
+    if meta then
+        return meta.name, meta.quality, meta.link or itemLink, meta.icon
+    end
+    local getInfo = _G.C_Item and _G.C_Item.GetItemInfo or _G.GetItemInfo
+    if type(getInfo) == "function" then
+        local ok, name, link, quality, _itemLevel, _minLevel, _itemType, _itemSubType, _maxStack, _equipLoc,
+            icon = pcall(getInfo, itemLink or itemID)
+        if ok and name then
+            return name, quality or 1, link or itemLink, icon
+        end
+    end
+    local name = type(itemLink) == "string" and itemLink:match("%[(.-)%]") or nil
+    return name or ("Item " .. tostring(itemID or "?")), 1, itemLink, nil
 end
 
 function Auction:ResolveKeyInfo(key, info)
@@ -2633,12 +2562,8 @@ function Auction:IsOwnCancelPromptReady(job)
     if ns.CancelService.PendingCount(job) > 0 then
         return false
     end
-    local api = rawget(_G, "C_AuctionHouse")
-    if api and type(api.IsThrottledMessageSystemReady) == "function" then
-        local ok, ready = pcall(api.IsThrottledMessageSystemReady)
-        if ok and ready == false then
-            return false
-        end
+    if ns.Compat and ns.Compat:IsThrottled() == false then
+        return false
     end
     if ns.Throttle then
         if ns.Throttle.IsQueued and ns.Throttle:IsQueued() then

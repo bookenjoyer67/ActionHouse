@@ -13,15 +13,9 @@ local function S(value)
     return ns.Fonts:Scale(value)
 end
 
-local function colors()
-    return ns.Theme and ns.Theme:Current() or {}
-end
+local colors = ns.Theme.Current
 
-local function setColor(text, color)
-    if color then
-        text:SetTextColor(color[1], color[2], color[3])
-    end
-end
+local setColor = ns.SetTextColor
 
 function Filters:New(parent)
     local self = setmetatable({}, Filters)
@@ -163,7 +157,7 @@ end
 
 function Filters:LevelDisplay(which, value)
     if self.editing == which and self.editPreview ~= nil then
-        local preview = tostring(self.editPreview):gsub("^%s+", ""):gsub("%s+$", "")
+        local preview = ns.Compat.Trim(self.editPreview)
         return preview ~= "" and preview or "any"
     end
     return value and tostring(value) or "any"

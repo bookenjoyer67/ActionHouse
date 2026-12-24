@@ -5,27 +5,7 @@ ns.Throttle = Throttle
 
 local THROTTLE_STUCK_AFTER = 10
 
-local function getAPI()
-    return rawget(_G, "C_AuctionHouse")
-end
-
-local function now()
-    local getTime = rawget(_G, "GetTime")
-    if type(getTime) == "function" then
-        local ok, value = pcall(getTime)
-        if ok and type(value) == "number" then
-            return value
-        end
-    end
-    local timeFn = rawget(_G, "time")
-    if type(timeFn) == "function" then
-        local ok, value = pcall(timeFn)
-        if ok and type(value) == "number" then
-            return value
-        end
-    end
-    return 0
-end
+local now = ns.Compat.Now
 
 function Throttle:Init()
     if self.frame then
@@ -113,13 +93,11 @@ function Throttle:NoteDown()
 end
 
 function Throttle:RefreshReady()
-    local api = getAPI()
-    if not api or type(api.IsThrottledMessageSystemReady) ~= "function" then
-        self.ready = nil
-        return nil
+    local ready
+    if ns.Compat then
+        ready = ns.Compat:IsThrottled()
     end
-    local ok, ready = pcall(api.IsThrottledMessageSystemReady)
-    if not ok or type(ready) ~= "boolean" then
+    if ready == nil then
         self.ready = nil
         return nil
     end

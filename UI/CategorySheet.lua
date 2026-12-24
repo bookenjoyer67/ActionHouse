@@ -11,9 +11,7 @@ local function S(value)
     return ns.Fonts:Scale(value)
 end
 
-local function setColor(fontString, color)
-    fontString:SetTextColor(color[1], color[2], color[3])
-end
+local setColor = ns.SetTextColor
 
 local function splitHintPath(body)
     local parts = {}
@@ -116,9 +114,9 @@ function CategorySheet:EnsureSearchLine(index)
 end
 
 function CategorySheet:BuildSearchHint(text)
-    local raw = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local raw = ns.Compat.Trim(text)
     if raw:sub(1, 1) == "/" then
-        raw = raw:sub(2):gsub("^%s+", "")
+        raw = ns.Compat.Trim(raw:sub(2))
     end
     local tree = ns.Categories and ns.Categories.Tree and ns.Categories.Tree() or {}
     local qualifier = raw:sub(1, 1) == "@"

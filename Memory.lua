@@ -10,23 +10,7 @@ local searchGCToken = 0
 local lastGCAt = 0
 local lastGCReason = nil
 
-local function nowSeconds()
-    local fn = rawget(_G, "GetTime")
-    if type(fn) == "function" then
-        local ok, value = pcall(fn)
-        if ok and tonumber(value) then
-            return tonumber(value)
-        end
-    end
-    local wall = rawget(_G, "time")
-    if type(wall) == "function" then
-        local ok, value = pcall(wall)
-        if ok and tonumber(value) then
-            return tonumber(value)
-        end
-    end
-    return 0
-end
+local nowSeconds = ns.Compat.Now
 
 local function collect(reason)
     collectgarbage("collect")

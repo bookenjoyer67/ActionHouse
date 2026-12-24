@@ -27,19 +27,10 @@ local function now()
             return tonumber(value)
         end
     end
-    local timeFn = rawget(_G, "time")
-    if type(timeFn) == "function" then
-        local ok, value = pcall(timeFn)
-        if ok and tonumber(value) then
-            return tonumber(value)
-        end
-    end
-    return 0
+    return ns.Compat.Now()
 end
 
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
+local trim = ns.Compat.Trim
 
 local function positiveNumber(value)
     local number = tonumber(value)
@@ -812,7 +803,7 @@ function Auctionator:MultiSearch(terms, exact)
     if #cleaned == 0 then
         return false, "No search terms."
     end
-    if ns.Compat and type(ns.Compat.IsAuctionHouseOpen) == "function" and not ns.Compat:IsAuctionHouseOpen() then
+    if ns.Compat and not ns.Compat:IsAuctionHouseOpen() then
         return false, "Open the auction house first."
     end
     local api = getAPI()

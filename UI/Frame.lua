@@ -80,16 +80,7 @@ local function styleToggleButton(button, active)
     end
 end
 
-local function scanNow()
-    local getTime = rawget(_G, "GetTime")
-    if type(getTime) == "function" then
-        local ok, value = pcall(getTime)
-        if ok and tonumber(value) then
-            return value
-        end
-    end
-    return 0
-end
+local scanNow = ns.Compat.Now
 
 local function formatElapsed(seconds)
     seconds = math.max(0, math.floor(seconds or 0))
@@ -1549,11 +1540,7 @@ function UI:HideTutorialAll()
 end
 
 function UI:CaptureTutorialOrigin()
-    local ahOpen = false
-    if ns.Compat and type(ns.Compat.IsAuctionHouseOpen) == "function" then
-        local ok, value = pcall(ns.Compat.IsAuctionHouseOpen, ns.Compat)
-        ahOpen = ok and value and true or false
-    end
+    local ahOpen = ns.Compat and ns.Compat:IsAuctionHouseOpen() and true or false
     return {
         shown = self:IsShown(),
         demo = self.state.demo == true,
@@ -2337,14 +2324,7 @@ function UI:UpdateThemeGag(elapsed)
     end
 end
 
-local function shiftDown()
-    local isShift = rawget(_G, "IsShiftKeyDown")
-    if type(isShift) ~= "function" then
-        return false
-    end
-    local ok, down = pcall(isShift)
-    return ok and down and true or false
-end
+local shiftDown = ns.Compat.IsShiftDown
 
 function UI:SetUpdateDriver(active)
     if not self.frame then
@@ -2486,12 +2466,12 @@ local SEARCH_HISTORY_LIMIT = 20
 function UI:CommandHistoryMatches(text)
     local prompt = ns.UI.Prompt
     local history = prompt and prompt.GetHistory and prompt.GetHistory("cmd") or {}
-    local current = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("^:", "")
+    local current = ns.Compat.Trim(text):gsub("^:", "")
     local needle = current:lower()
     local results = {}
     local seen = {}
     for index = #history, 1, -1 do
-        local entry = tostring(history[index] or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("^:", "")
+        local entry = ns.Compat.Trim(history[index]):gsub("^:", "")
         local key = entry:lower()
         if entry ~= "" and entry ~= current and not seen[key] then
             if needle == "" or key:sub(1, #needle) == needle then
@@ -2539,7 +2519,7 @@ function UI:SearchHistoryMatches(text)
     local prompt = ns.UI.Prompt
     local history = prompt and prompt.GetHistory and prompt.GetHistory("search") or {}
     local current = tostring(text or "")
-    local needle = current:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    local needle = ns.Compat.Trim(current):lower()
     local results = {}
     local seen = {}
     local function add(candidate)
@@ -4172,7 +4152,7 @@ function UI:ShowAuctionatorSearch(terms, exact)
     end
     local cleaned = {}
     for _, term in ipairs(terms or {}) do
-        term = tostring(term or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        term = ns.Compat.Trim(term)
         if term ~= "" then
             cleaned[#cleaned + 1] = term
         end

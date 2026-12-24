@@ -135,7 +135,7 @@ end
 ---@param key string
 ---@return string
 function Keys.FromEvent(key)
-    local shift = _G.IsShiftKeyDown and _G.IsShiftKeyDown() or false
+    local shift = ns.Compat.IsShiftDown()
     local ctrl = _G.IsControlKeyDown and _G.IsControlKeyDown() or false
     local alt = _G.IsAltKeyDown and _G.IsAltKeyDown() or false
     return Keys.Normalize(key, shift, ctrl, alt)

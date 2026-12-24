@@ -12,9 +12,7 @@ local entriesCache = nil
 local bucketCache = nil
 local dirty = true
 
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
+local trim = ns.Compat.Trim
 
 local function ensureStore()
     local db = ns.db

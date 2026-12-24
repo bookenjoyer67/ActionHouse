@@ -15,15 +15,12 @@ local QUALITY_DEFS = {
 
 local MAX_LEVEL = 1000
 
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
+local trim = ns.Compat.Trim
 
 local function enumFilter(name, fallback)
-    local enum = rawget(_G, "Enum")
-    local values = enum and enum.AuctionHouseFilter
-    if values and type(values[name]) == "number" then
-        return values[name]
+    local value = ns.Compat.EnumValue("AuctionHouseFilter", name)
+    if type(value) == "number" then
+        return value
     end
     return fallback
 end

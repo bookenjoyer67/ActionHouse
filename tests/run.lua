@@ -21,6 +21,8 @@ local function eq(name, actual, expected)
     check(name, actual == expected, string.format("expected %s, got %s", tostring(expected), tostring(actual)))
 end
 
+loadModule("Compat.lua")
+ns.Compat.ahOpen = true
 loadModule("Util/Money.lua")
 loadModule("Util/Keys.lua")
 loadModule("CancelService.lua")
@@ -754,11 +756,9 @@ ns.Notify = function(_, text, isError)
 end
 
 local ahOpen = true
-ns.Compat = {
-    IsAuctionHouseOpen = function()
-        return ahOpen
-    end,
-}
+ns.Compat.IsAuctionHouseOpen = function()
+    return ahOpen
+end
 
 _G.Auctionator = nil
 _G.AuctionatorIncrementalScanFrame = nil

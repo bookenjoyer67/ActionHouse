@@ -11,9 +11,7 @@ local UNIT_VALUE = {
     g = COPPER_PER_GOLD,
 }
 
-local function trim(text)
-    return (text:gsub("^%s+", ""):gsub("%s+$", ""))
-end
+local trim = ns.Compat.Trim
 
 ---Parse money text into copper.
 ---Accepts "1g 2s 3c", "1g2s3c", "1.5g", "2g50s", "15000c", or bare "15000" as copper.

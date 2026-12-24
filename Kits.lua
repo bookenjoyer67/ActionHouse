@@ -18,9 +18,7 @@ local RESERVED = {
     list = true,
 }
 
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
+local trim = ns.Compat.Trim
 
 local function normalizeName(name)
     return trim(name):lower()
@@ -30,14 +28,7 @@ function Kits:Now()
     if ns.History and type(ns.History.Now) == "function" then
         return ns.History:Now()
     end
-    local timeFn = rawget(_G, "time")
-    if type(timeFn) == "function" then
-        local ok, value = pcall(timeFn)
-        if ok and tonumber(value) then
-            return value
-        end
-    end
-    return 0
+    return ns.Compat.Now()
 end
 
 function Kits:EnsureDB()

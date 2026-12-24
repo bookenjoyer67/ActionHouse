@@ -9,9 +9,7 @@ local MAX_HISTORY = 100
 local GHOST_INSET = 2
 local COLORS = ns.Theme:Current()
 
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
+local trim = ns.Compat.Trim
 
 local function historyTable(key)
     if not ns.db then
@@ -22,14 +20,7 @@ local function historyTable(key)
     return ns.db.history[key]
 end
 
-local function shiftDown()
-    local isShift = rawget(_G, "IsShiftKeyDown")
-    if type(isShift) ~= "function" then
-        return false
-    end
-    local ok, down = pcall(isShift)
-    return ok and down and true or false
-end
+local shiftDown = ns.Compat.IsShiftDown
 
 function Prompt.GetHistory(key)
     return historyTable(key or "cmd")
