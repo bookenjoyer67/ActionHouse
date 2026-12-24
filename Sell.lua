@@ -222,6 +222,43 @@ local function undercutPrice(value, ownListing)
     return math.max(1, value - 1)
 end
 
+local function sameSellItemKey(left, right)
+    if type(left) ~= "table" or type(right) ~= "table" then
+        return false
+    end
+    return tonumber(left.itemID) == tonumber(right.itemID)
+        and (tonumber(left.itemLevel) or 0) == (tonumber(right.itemLevel) or 0)
+        and (tonumber(left.itemSuffix) or 0) == (tonumber(right.itemSuffix) or 0)
+        and (tonumber(left.battlePetSpeciesID) or 0) == (tonumber(right.battlePetSpeciesID) or 0)
+end
+
+local function bucketHasOtherSeller(form, bucket, price)
+    local quantity = tonumber(bucket and bucket.quantity) or 0
+    if quantity <= 0 or not ns.Manage or type(ns.Manage.GetOwnedRows) ~= "function" then
+        return false
+    end
+    local own = 0
+    for _, row in ipairs(ns.Manage:GetOwnedRows() or {}) do
+        if
+            row
+            and row.status ~= "sold"
+            and row.status ~= "expired"
+            and sameSellItemKey(row.itemKey, form.itemKey)
+            and tonumber(row.buyout) == price
+        then
+            if form.commodity then
+                own = own + (tonumber(row.qty) or 1)
+            else
+                own = own + 1
+            end
+        end
+    end
+    if (bucket.containsOwnerItem or bucket.containsAccountItem) and own == 0 then
+        return false
+    end
+    return quantity > own
+end
+
 function Sell:Init()
     if self.frame then
         return
@@ -820,7 +857,8 @@ function Sell:HandleCommodityPrice(itemID)
     end
 
     local ownListing = best.containsOwnerItem or best.containsAccountItem
-    local unitPrice = undercutPrice(best.unitPrice, ownListing)
+    local competitive = ownListing and bucketHasOtherSeller(form, best, tonumber(best.unitPrice) or 0)
+    local unitPrice = undercutPrice(best.unitPrice, ownListing and not competitive)
     if unitPrice < 1 then
         unitPrice = 1
     end
@@ -908,7 +946,8 @@ function Sell:HandleItemPrice(itemKey)
     local ownListing = best.containsOwnerItem or best.containsAccountItem
     local bid = tonumber(best.bidAmount) or 0
     local buyout = tonumber(best.buyoutAmount) or 0
-    if not ownListing then
+    local competitive = ownListing and buyout > 0 and bucketHasOtherSeller(form, best, buyout)
+    if not ownListing or competitive then
         if buyout > 0 then
             buyout = undercutPrice(buyout, false)
             if bid > 0 and bid >= buyout then
