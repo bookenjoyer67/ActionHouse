@@ -969,6 +969,38 @@ function Sell:RefreshPrice()
     return self:RequestPrice(form, false)
 end
 
+function Sell:OnOwnedDataUpdated()
+    local form = self.form
+    local pending = form and form.pendingOwnedQuote
+    if not pending or form.priceTouched then
+        return false
+    end
+    if type(ns.Manage.OwnedDataIsFresh) == "function" and not ns.Manage:OwnedDataIsFresh(15) then
+        return false
+    end
+    form.pendingOwnedQuote = nil
+    if pending.kind == "commodity" then
+        if bucketHasOtherSeller(form, pending.bucket, pending.price) then
+            local unitPrice = undercutPrice(pending.price, false)
+            self:ApplyMarketPrice(form, math.max(1, unitPrice), nil, nil, true, true)
+        end
+    else
+        local best = pending.bucket
+        local bid = tonumber(best.bidAmount) or 0
+        local buyout = tonumber(best.buyoutAmount) or 0
+        if buyout > 0 and bucketHasOtherSeller(form, best, buyout) then
+            buyout = undercutPrice(buyout, false)
+            if bid > 0 and bid >= buyout then
+                bid = math.max(0, buyout - 1)
+            end
+            self:ApplyMarketPrice(form, nil, bid, buyout, true, true)
+        elseif buyout <= 0 and bid > 0 and bucketHasOtherSeller(form, best, bid) then
+            self:ApplyMarketPrice(form, nil, undercutPrice(bid, false), 0, true, true)
+        end
+    end
+    return true
+end
+
 function Sell:OwnedFreshForPricing(form)
     if form and form.prefetch then
         return true
@@ -1076,10 +1108,22 @@ function Sell:HandleCommodityPrice(itemID)
     end
 
     local ownListing = best.containsOwnerItem or best.containsAccountItem
-    if ownListing and not self:OwnedFreshForPricing(form) then
-        return
+    local ownedFresh = not ns.Manage
+        or type(ns.Manage.OwnedDataIsFresh) ~= "function"
+        or ns.Manage:OwnedDataIsFresh(15)
+    if ownListing and not ownedFresh and not form.prefetch then
+        if ns.Manage.pendingKind ~= "owned" and type(ns.Manage.RefreshOwned) == "function" then
+            ns.Manage:RefreshOwned(true)
+        end
+        if not form.prefetch then
+            form.pendingOwnedQuote = {
+                kind = "commodity",
+                bucket = best,
+                price = tonumber(best.unitPrice) or 0,
+            }
+        end
     end
-    local competitive = ownListing and bucketHasOtherSeller(form, best, tonumber(best.unitPrice) or 0)
+    local competitive = ownListing and ownedFresh and bucketHasOtherSeller(form, best, tonumber(best.unitPrice) or 0)
     local unitPrice = undercutPrice(best.unitPrice, ownListing and not competitive)
     if unitPrice < 1 then
         unitPrice = 1
@@ -1175,12 +1219,22 @@ function Sell:HandleItemPrice(itemKey)
     end
 
     local ownListing = best.containsOwnerItem or best.containsAccountItem
-    if ownListing and not self:OwnedFreshForPricing(form) then
-        return
+    local ownedFresh = not ns.Manage
+        or type(ns.Manage.OwnedDataIsFresh) ~= "function"
+        or ns.Manage:OwnedDataIsFresh(15)
+    if ownListing and not ownedFresh and not form.prefetch then
+        if ns.Manage.pendingKind ~= "owned" and type(ns.Manage.RefreshOwned) == "function" then
+            ns.Manage:RefreshOwned(true)
+        end
+        form.pendingOwnedQuote = {
+            kind = "item",
+            bucket = best,
+            price = tonumber(best.buyoutAmount) or 0,
+        }
     end
     local bid = tonumber(best.bidAmount) or 0
     local buyout = tonumber(best.buyoutAmount) or 0
-    local competitive = ownListing and buyout > 0 and bucketHasOtherSeller(form, best, buyout)
+    local competitive = ownListing and ownedFresh and buyout > 0 and bucketHasOtherSeller(form, best, buyout)
     if not ownListing or competitive then
         if buyout > 0 then
             buyout = undercutPrice(buyout, false)
