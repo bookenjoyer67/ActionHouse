@@ -369,26 +369,26 @@ local COMMANDS = {
         desc = "Open the Cheap Upgrades plugin, when CheapUpgrades is installed.",
         run = function()
             local entry = ns.Plugins:Get("actionhouse.cheap-upgrades")
-            if not entry or not ns.Plugins:IsAvailable(entry) then
+            if not entry or not ns.Plugins:HasPage(entry) or not ns.Plugins:IsAvailable(entry) then
                 ns.UI:SetMessage("CheapUpgrades is not installed.", true)
                 return
             end
-            ns.UI:OpenTools(entry.id)
+            ns.UI:OpenPlugins(entry.id)
         end,
     },
     {
         name = "settings",
         aliases = { "prefs" },
         usage = "settings",
-        desc = "Open ActionHouse settings.",
+        desc = "Open ActionHouse and plugin settings.",
         run = function()
-            ns.UI:OpenTools("settings")
+            ns.UI:OpenSettings()
         end,
     },
     {
         name = "plugins",
         usage = "plugins [id|name]",
-        desc = "Open Settings & Plugins, optionally selecting a plugin tab.",
+        desc = "Open the Plugins panel, optionally selecting a plugin page.",
         complete = function()
             local result = {}
             for _, entry in ipairs(ns.Plugins:List()) do
@@ -400,18 +400,21 @@ local COMMANDS = {
             local query = ns.Compat.Trim(rest):lower()
             if query == "" then
                 for _, entry in ipairs(ns.Plugins:List()) do
-                    if ns.Plugins:IsAvailable(entry) then
-                        ns.UI:OpenTools(entry.id)
+                    if ns.Plugins:HasPage(entry) and ns.Plugins:IsAvailable(entry) then
+                        ns.UI:OpenPlugins(entry.id)
                         return
                     end
                 end
-                ns.UI:SetMessage("No plugins available. Showing Settings.")
-                ns.UI:OpenTools("settings")
+                ns.UI:OpenPlugins()
                 return
             end
             for _, entry in ipairs(ns.Plugins:List()) do
-                if ns.Plugins:IsAvailable(entry) and (entry.id:lower() == query or entry.name:lower() == query) then
-                    ns.UI:OpenTools(entry.id)
+                if
+                    ns.Plugins:HasPage(entry)
+                    and ns.Plugins:IsAvailable(entry)
+                    and (entry.id:lower() == query or entry.name:lower() == query)
+                then
+                    ns.UI:OpenPlugins(entry.id)
                     return
                 end
             end
@@ -552,8 +555,8 @@ local COMMANDS = {
             value = value:lower():gsub("%s+$", "")
             local ok, message = ns.Settings:SetByKey(key, value)
             ns.UI:SetMessage(message or "", not ok)
-            if ok and ns.UI.RefreshToolsTabs then
-                ns.UI:RefreshToolsTabs()
+            if ok and ns.UI.RefreshPluginPanels then
+                ns.UI:RefreshPluginPanels()
             end
         end,
     },

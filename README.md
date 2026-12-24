@@ -91,7 +91,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 ### Cheap Upgrades plugin
 
-- When the Cheap Upgrades addon is installed, **Settings & Plugins** includes a **Cheap Upgrades** tab. It is a plugin page, not one of the main Buy/Sell/Owned/Bids tabs.
+- When the Cheap Upgrades addon is installed, the **Plugins** panel includes a **Cheap Upgrades** tab. It is a plugin page, not one of the main Buy/Sell/Owned/Bids tabs.
 - Results are read from Cheap Upgrades; ActionHouse does not start scans or send extra auction house queries.
 - Each row shows the watched spec(s) it upgrades, the equipped item it replaces, and the upgrade strength. Use `j`/`k` to select, `Enter` to search for that item in Buy, `f` to toggle its favorite, `r` to re-read results, and `s`/`S` to cycle or reverse the sort. Scan from `/cu` first if the list is empty.
 - Plugin pages register through the public plugin interface described in [PLUGINS.md](PLUGINS.md). They never appear in the main tab cycle, `h`/`l`, `gt`/`gT`, or `:tab`.
@@ -154,7 +154,8 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 - Target and kit boards use the same relative-number gutter beside the row text.
 - Visual mode for selecting rows with a distinct cursor accent bar/outline and tinted visual-range fill.
 - Mouse controls for the main list: left click selects a row, left drag across rows enters visual mode, right click runs the contextual action on Buy (open detail or purchase on item/commodity rows), Sell (post), or Owned (cancel) using the clicked row or active visual range, and middle click goes back like `Backspace`. Confirmation dialogs have clickable Confirm/Cancel buttons, the Sell form has clickable Post Auction/Close/Cancel Remaining buttons, and clicking inside the addon keeps keyboard capture active.
-- **Settings & Plugins** opens a separate tabbed panel without leaving the current main tab. It always has a Settings tab and adds tabs for available plugins. Settings changes apply immediately and match `:set`; switches are clickable, choices step with `Left`/`Right`, numeric settings have `-`/`+` controls and exact values can be entered with `Enter`. `[`/`]` or `Tab`/`Shift-Tab` switch panel tabs. The panel is never part of the main tab strip or `h`/`l` navigation.
+- **Settings** opens a separate tabbed panel without leaving the current main tab. Its first tab is **ActionHouse**; each plugin that declares settings gets its own settings tab. Changes apply immediately and match `:set`; switches are clickable, choices step with `Left`/`Right`, numeric settings have `-`/`+` controls and exact values can be entered with `Enter`. `[`/`]` or `Tab`/`Shift-Tab` switch settings tabs.
+- **Plugins** opens a separate panel with plugin pages such as Cheap Upgrades. It never includes ActionHouse settings, and plugin pages never appear in Settings. Both panels are outside the main tab strip and `h`/`l` navigation; `Esc` closes the open panel and returns to the same main tab.
 - Thirty-seven built-in UI themes: `midnight` (default), `parchment`, `highcontrast`, `nord`, `espresso`, the four Catppuccin flavors (`catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`), `dracula`, `gruvbox-dark`, `tokyo-night`, and `rose-pine`.
 - WoW-inspired themes: `stormwind`, `orgrimmar`, `moonglade`, `icecrown`, `fel`, `molten-core`, `duskwood`, `ironforge`, `thunder-bluff`, `zandalar`, `elwynn`, `dalaran`, `blackrock-spire`, and `ungoro` (aliases `ungoro-crater`, `un'goro`, `un'goro-crater`, `crater`).
 - Joke themes: `flash-bang` (blinding light, still readable), `sap` (sleepy stealth green and sap yellow), `murloc` (tidepool teal with a bubble ripple gag), and `hearthstone-inn` (light tavern oak and Hearthstone blue; aliases `hearthstone`, `inn`, `hearth`). Flash Bang, Sap, and Murloc play a one-shot visual gag when selected deliberately with `:theme`, `:set theme=`, or the picker's Enter/click; hover and `j`/`k` previews stay quiet. Hearthstone Inn is static. Disable effects with `:set gags=off`.
@@ -253,9 +254,9 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:scan [incremental\|replicate\|status]` | start an Auctionator scan (when installed) |
 | `:auctionator [status\|lists\|import ...\|export ...\|history ...\|sync ...\|search ...]` | open Auctionator, share lists, import history, or search items (alias `:ator`) |
 | `:history [itemID\|name\|clear]` | show recorded price history and trend for the selected or named item |
-| `:settings` | open the Settings & Plugins panel on Settings |
-| `:plugins [id\|name]` | open Settings & Plugins, optionally selecting a plugin tab |
-| `:upgrades` | open the Cheap Upgrades plugin tab (when installed) |
+| `:settings` | open the Settings panel |
+| `:plugins [id\|name]` | open the Plugins panel, optionally selecting a plugin page |
+| `:upgrades` | open the Cheap Upgrades page in the Plugins panel (when installed) |
 | `:tab <name>` | switch among the main Buy, Sell, Owned, and Bids tabs |
 | `:b` / `:blizzard` | return to Blizzard's auction house |
 | `:q` | close ActionHouse and the auction house |
@@ -264,7 +265,9 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 
 ## Settings
 
-Open **Settings & Plugins** with the button beside the main tabs or with `:settings`. The Settings tab groups the preferences below; `j`/`k` moves, `Enter`/`Space` toggles or cycles, and `Left`/`Right` changes choices and numbers. Numeric rows also have clickable `-`/`+` controls, and `Enter` opens an exact-entry prompt. The Theme row opens the existing theme picker. Changes apply immediately and persist. `[`/`]` or `Tab`/`Shift-Tab` switch between Settings and plugin tabs; `Esc` closes the panel without changing the main tab. Commands remain available and use the same validation and effects.
+Open **Settings** with its button beside the main tabs or with `:settings`. The **ActionHouse** tab groups the preferences below; plugins that declare settings add their own tab to this Settings panel. Use `[`/`]` or `Tab`/`Shift-Tab` to switch settings tabs. In each tab, `j`/`k` moves, `Enter`/`Space` toggles or cycles, and `Left`/`Right` changes choices and numbers. Numeric rows also have clickable `-`/`+` controls, and `Enter` opens an exact-entry prompt. The Theme row opens the existing theme picker. Changes apply immediately and persist. `Esc` closes the panel without changing the main tab. Commands remain available for ActionHouse settings and use the same validation and effects.
+
+Plugin pages live behind the separate **Plugins** button or `:plugins`; `:upgrades` opens the Cheap Upgrades page there. A plugin with both pages and settings appears in each panel independently.
 
 ```
 :set auto=on|off          open ActionHouse when the auction house opens

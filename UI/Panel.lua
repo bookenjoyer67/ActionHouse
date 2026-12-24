@@ -1,10 +1,10 @@
 local ADDON_NAME, ns = ...
 
-local Tools = {}
-Tools.__index = Tools
+local Panel = {}
+Panel.__index = Panel
 
 ns.UI = ns.UI or {}
-ns.UI.Tools = Tools
+ns.UI.Panel = Panel
 
 local function S(value)
     return ns.Fonts:Scale(value)
@@ -24,8 +24,12 @@ local function callPage(page, method, ...)
     return pcall(page[method], page, unpack(args))
 end
 
-function Tools:New(parent)
-    local self = setmetatable({}, Tools)
+function Panel:New(parent, options)
+    options = options or {}
+    local self = setmetatable({}, Panel)
+    self.kind = options.kind or "settings"
+    self.mode = options.mode or "SETTINGS"
+    self.emptyText = options.emptyText or ""
     self.frame = CreateFrame("Frame", nil, parent)
     self.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 1, -29)
     self.frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -1, -29)
@@ -72,25 +76,24 @@ function Tools:New(parent)
 
     self.tabButtons = {}
     self.tabIds = {}
+    self.settingsPages = {}
     self.pluginPages = {}
     self.pluginErrors = {}
     self.tabSignature = nil
-    self.activeId = "settings"
+    self.activeId = nil
     self.previousMode = nil
     self.messageText = ""
     self.messageIsError = false
-
-    self.settingsPage = ns.UI.SettingsPage:New(self, self.content)
 
     self:ApplyTheme()
     return self
 end
 
-function Tools:IsShown()
+function Panel:IsShown()
     return self.frame and self.frame:IsShown()
 end
 
-function Tools:ApplyTheme()
+function Panel:ApplyTheme()
     local c = theme()
     if not c.panelBg then
         return
@@ -99,8 +102,10 @@ function Tools:ApplyTheme()
     self.borderTop:SetColorTexture(c.border[1], c.border[2], c.border[3], c.border[4])
     setColor(self.close.text, c.dim)
     setColor(self.footer, self.messageIsError and c.red or c.dim)
-    if self.settingsPage and self.settingsPage.ApplyTheme then
-        self.settingsPage:ApplyTheme()
+    for _, page in pairs(self.settingsPages) do
+        if page and page.ApplyTheme then
+            page:ApplyTheme()
+        end
     end
     for _, data in pairs(self.pluginPages) do
         if data.page then
@@ -110,7 +115,7 @@ function Tools:ApplyTheme()
     self:StyleTabs()
 end
 
-function Tools:StyleTabs()
+function Panel:StyleTabs()
     local c = theme()
     for id, button in pairs(self.tabButtons) do
         local active = id == self.activeId
@@ -124,24 +129,49 @@ function Tools:StyleTabs()
     end
 end
 
-function Tools:AvailableTabs()
-    local tabs = { { id = "settings", name = "Settings", core = true } }
-    for _, entry in ipairs(ns.Plugins:List()) do
-        if ns.Plugins:IsAvailable(entry) then
-            tabs[#tabs + 1] = { id = entry.id, name = entry.name, entry = entry }
+function Panel:AvailableTabs()
+    local tabs = {}
+    if self.kind == "settings" then
+        tabs[#tabs + 1] = {
+            id = "actionhouse",
+            name = "ActionHouse",
+            kind = "settings",
+            provider = ns.Settings,
+        }
+        for _, entry in ipairs(ns.Plugins:List()) do
+            if ns.Plugins:HasSettings(entry) then
+                tabs[#tabs + 1] = {
+                    id = "plugin-settings:" .. entry.id,
+                    name = ns.Plugins:SettingsTitle(entry),
+                    kind = "settings",
+                    provider = ns.Plugins:SettingsFor(entry),
+                    entry = entry,
+                }
+            end
+        end
+    else
+        for _, entry in ipairs(ns.Plugins:List()) do
+            if ns.Plugins:HasPage(entry) and ns.Plugins:IsAvailable(entry) then
+                tabs[#tabs + 1] = {
+                    id = entry.id,
+                    name = entry.name,
+                    kind = "plugin",
+                    entry = entry,
+                }
+            end
         end
     end
     return tabs
 end
 
-function Tools:RefreshTabs()
+function Panel:RefreshTabs()
     if not self.frame then
         return
     end
     local tabs = self:AvailableTabs()
     local signatureParts = {}
     for _, tab in ipairs(tabs) do
-        signatureParts[#signatureParts + 1] = tab.id
+        signatureParts[#signatureParts + 1] = tab.id .. ":" .. tab.name
     end
     local signature = table.concat(signatureParts, "|")
     if signature ~= self.tabSignature then
@@ -180,20 +210,13 @@ function Tools:RefreshTabs()
             previous = button
         end
     end
-    local found = false
-    for _, tab in ipairs(tabs) do
-        if tab.id == self.activeId then
-            found = true
-            break
-        end
-    end
-    if not found then
-        self.activeId = "settings"
+    if not self:FindTab(self.activeId) then
+        self.activeId = tabs[1] and tabs[1].id or nil
     end
     self:StyleTabs()
 end
 
-function Tools:FindTab(id)
+function Panel:FindTab(id)
     for _, tab in ipairs(self.tabIds or {}) do
         if tab.id == id then
             return tab
@@ -202,7 +225,7 @@ function Tools:FindTab(id)
     return nil
 end
 
-function Tools:MakeContext(frame, id)
+function Panel:MakeContext(frame, id)
     return {
         apiVersion = ns.Plugins.API_VERSION,
         pluginId = id,
@@ -249,7 +272,17 @@ function Tools:MakeContext(frame, id)
     }
 end
 
-function Tools:GetPluginPage(entry)
+function Panel:GetSettingsPage(tab)
+    local page = self.settingsPages[tab.id]
+    if not page then
+        page = ns.UI.SettingsPage:New(self, self.content, tab.provider)
+        page.frame:SetAllPoints(self.content)
+        self.settingsPages[tab.id] = page
+    end
+    return page
+end
+
+function Panel:GetPluginPage(entry)
     local data = self.pluginPages[entry.id]
     if data then
         return data.page
@@ -274,7 +307,7 @@ function Tools:GetPluginPage(entry)
     return page
 end
 
-function Tools:RemovePlugin(id)
+function Panel:RemovePlugin(id)
     local data = self.pluginPages[id]
     if data then
         if data.page then
@@ -286,17 +319,12 @@ function Tools:RemovePlugin(id)
     end
     self.pluginPages[id] = nil
     self.pluginErrors[id] = nil
-    self.tabSignature = nil
-    if self:IsShown() then
-        self:RefreshTabs()
-        self:ShowActive()
+    local settingsKey = "plugin-settings:" .. id
+    local settingsPage = self.settingsPages[settingsKey]
+    if settingsPage then
+        settingsPage:Hide()
     end
-end
-
-function Tools:RefreshToolsTabs()
-    if not self.frame then
-        return
-    end
+    self.settingsPages[settingsKey] = nil
     self.tabSignature = nil
     self:RefreshTabs()
     if self:IsShown() then
@@ -304,23 +332,25 @@ function Tools:RefreshToolsTabs()
     end
 end
 
-function Tools:SetPageMessage(text, isError)
+function Panel:SetPageMessage(text, isError)
     text = tostring(text or "")
     self.messageText = text
     self.messageIsError = not not isError
     if text ~= "" and ns.UI and ns.UI.SetMessage then
-        ns.UI._inToolsMessage = true
+        ns.UI._inPanelMessage = true
         ns.UI:SetMessage(text, isError)
-        ns.UI._inToolsMessage = nil
+        ns.UI._inPanelMessage = nil
     end
     local c = theme()
     setColor(self.footer, self.messageIsError and c.red or c.dim)
     self.footer:SetText(text)
 end
 
-function Tools:HidePages()
-    if self.settingsPage and self.settingsPage:IsShown() then
-        self.settingsPage:Hide()
+function Panel:HidePages()
+    for _, page in pairs(self.settingsPages) do
+        if page:IsShown() then
+            page:Hide()
+        end
     end
     for _, data in pairs(self.pluginPages) do
         if data.page then
@@ -335,16 +365,26 @@ function Tools:HidePages()
     end
 end
 
-function Tools:ShowActive()
+function Panel:ShowActive()
     local tab = self:FindTab(self.activeId)
     if not tab then
-        self.activeId = "settings"
-        tab = self:FindTab("settings")
+        self.activeId = self.tabIds[1] and self.tabIds[1].id or nil
+        tab = self:FindTab(self.activeId)
     end
     self:HidePages()
-    if tab and tab.core then
-        self.settingsPage:Show()
-    elseif tab and tab.entry then
+    if not tab then
+        local c = theme()
+        self.messageText = ""
+        self.messageIsError = false
+        setColor(self.footer, c.dim)
+        self.footer:SetText(self.emptyText)
+        self:StyleTabs()
+        return
+    end
+    if tab.kind == "settings" then
+        local page = self:GetSettingsPage(tab)
+        page:Show()
+    elseif tab.entry then
         local page = self:GetPluginPage(tab.entry)
         if page then
             local frame = self.pluginPages[tab.entry.id].frame
@@ -365,7 +405,7 @@ function Tools:ShowActive()
     self:Render()
 end
 
-function Tools:SwitchTab(id)
+function Panel:SwitchTab(id)
     if not self:FindTab(id) then
         return false
     end
@@ -378,7 +418,7 @@ function Tools:SwitchTab(id)
     return true
 end
 
-function Tools:Show(id)
+function Panel:Show(id)
     if not ns.UI then
         return
     end
@@ -387,10 +427,10 @@ function Tools:Show(id)
         self.activeId = id
     end
     if not self:FindTab(self.activeId) then
-        self.activeId = "settings"
+        self.activeId = self.tabIds[1] and self.tabIds[1].id or nil
     end
     self.previousMode = ns.UI.state.mode
-    ns.UI.state.mode = "TOOLS"
+    ns.UI.state.mode = self.mode
     self.messageText = ""
     self.messageIsError = false
     self.footer:SetText("")
@@ -402,16 +442,16 @@ function Tools:Show(id)
     ns.UI:FocusKeys()
 end
 
-function Tools:Hide()
+function Panel:Hide()
     if not self:IsShown() then
         return
     end
     self:HidePages()
     self.frame:Hide()
     if ns.UI and ns.UI.state then
-        if ns.UI.state.mode == "TOOLS" then
+        if ns.UI.state.mode == self.mode then
             local returnMode = self.previousMode
-            if returnMode == nil or returnMode == "TOOLS" then
+            if returnMode == nil or returnMode == self.mode then
                 returnMode = "NORMAL"
             end
             ns.UI.state.mode = returnMode
@@ -424,7 +464,7 @@ function Tools:Hide()
     end
 end
 
-function Tools:Layout()
+function Panel:Layout()
     self.tabBar:SetHeight(S(28))
     self.content:ClearAllPoints()
     self.content:SetPoint("TOPLEFT", 1, -S(31))
@@ -434,11 +474,13 @@ function Tools:Layout()
     self.footer:ClearAllPoints()
     self.footer:SetPoint("BOTTOMLEFT", S(12), S(4))
     self.footer:SetPoint("BOTTOMRIGHT", -S(12), S(4))
-    if self.settingsPage and self.settingsPage:IsShown() then
-        self.settingsPage:Layout()
+    for _, page in pairs(self.settingsPages) do
+        if page:IsShown() then
+            page:Layout()
+        end
     end
     local tab = self:FindTab(self.activeId)
-    if tab and tab.entry then
+    if tab and tab.kind == "plugin" then
         local data = self.pluginPages[tab.entry.id]
         if data and data.page then
             callPage(data.page, "Layout")
@@ -447,9 +489,15 @@ function Tools:Layout()
     self:StyleTabs()
 end
 
-function Tools:Render()
+function Panel:Render()
     local tab = self:FindTab(self.activeId)
-    if tab and tab.entry then
+    if not tab then
+        return
+    end
+    if tab.kind == "settings" then
+        local page = self:GetSettingsPage(tab)
+        page:Render()
+    elseif tab.kind == "plugin" then
         local data = self.pluginPages[tab.entry.id]
         if data and data.page then
             local ok, err = callPage(data.page, "Render")
@@ -461,45 +509,39 @@ function Tools:Render()
     end
 end
 
-function Tools:Key(token, isRepeat)
+function Panel:Cycle(delta)
+    local ids = {}
+    for _, tab in ipairs(self.tabIds or {}) do
+        ids[#ids + 1] = tab.id
+    end
+    if #ids == 0 then
+        return
+    end
+    local index = 1
+    for position, id in ipairs(ids) do
+        if id == self.activeId then
+            index = position
+            break
+        end
+    end
+    index = index + delta
+    if index > #ids then
+        index = 1
+    elseif index < 1 then
+        index = #ids
+    end
+    self:SwitchTab(ids[index])
+end
+
+function Panel:Key(token, isRepeat)
     if token == "Esc" then
         self:Hide()
         return true
     elseif token == "]" or token == "Tab" then
-        local ids = {}
-        for _, tab in ipairs(self.tabIds or {}) do
-            ids[#ids + 1] = tab.id
-        end
-        local index = 1
-        for position, id in ipairs(ids) do
-            if id == self.activeId then
-                index = position
-                break
-            end
-        end
-        index = index + 1
-        if index > #ids then
-            index = 1
-        end
-        self:SwitchTab(ids[index])
+        self:Cycle(1)
         return true
     elseif token == "[" or token == "S-Tab" then
-        local ids = {}
-        for _, tab in ipairs(self.tabIds or {}) do
-            ids[#ids + 1] = tab.id
-        end
-        local index = #ids
-        for position, id in ipairs(ids) do
-            if id == self.activeId then
-                index = position
-                break
-            end
-        end
-        index = index - 1
-        if index < 1 then
-            index = #ids
-        end
-        self:SwitchTab(ids[index])
+        self:Cycle(-1)
         return true
     elseif token == ":" then
         ns.UI:OpenCommand()
@@ -507,9 +549,9 @@ function Tools:Key(token, isRepeat)
     end
 
     local tab = self:FindTab(self.activeId)
-    if tab and tab.core then
-        return self.settingsPage:Key(token, isRepeat)
-    elseif tab and tab.entry then
+    if tab and tab.kind == "settings" then
+        return self:GetSettingsPage(tab):Key(token, isRepeat)
+    elseif tab and tab.kind == "plugin" then
         local data = self.pluginPages[tab.entry.id]
         if data and data.page then
             local ok, handled = callPage(data.page, "Key", token, isRepeat)

@@ -252,7 +252,7 @@ local LESSONS = {
             {
                 id = "more",
                 title = "More commands",
-                text = "The Settings & Plugins button opens a separate tabbed panel; :settings and :set change the same preferences. :want <item> <= <price> and :wants track targets; :kit plans a shopping list and :kit run guides checkout; :rules lists posting rules and . repeats the last buy or post. Cheap Upgrades is a plugin tab when that addon is installed. :scan controls Auctionator scans, and :auctionator opens Auctionator, shares shopping lists, and imports price history.",
+                text = "Settings and Plugins are separate buttons and panels; :settings opens ActionHouse and plugin settings, while :plugins opens plugin pages. :want <item> <= <price> and :wants track targets; :kit plans a shopping list and :kit run guides checkout; :rules lists posting rules and . repeats the last buy or post. Cheap Upgrades is a Plugins page when that addon is installed. :scan controls Auctionator scans, and :auctionator opens Auctionator, shares shopping lists, and imports price history.",
                 info = true,
                 target = "status",
             },

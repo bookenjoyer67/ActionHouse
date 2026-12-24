@@ -1,7 +1,6 @@
 local ADDON_NAME, ns = ...
 
 local Settings = {}
-ns.Settings = Settings
 
 local function parseSwitch(value)
     value = tostring(value or ""):lower()
@@ -258,27 +257,41 @@ local definitions = {
     },
 }
 
-local byId = {}
-local byKey = {}
-for _, definition in ipairs(definitions) do
-    byId[definition.id] = definition
-    byKey[definition.key] = definition
-    for _, alias in ipairs(definition.aliases or {}) do
-        byKey[alias] = definition
+function Settings.NewCollection(settingsDefinitions, metadata)
+    local self = setmetatable({}, { __index = Settings })
+    self._definitions = settingsDefinitions or {}
+    self._metadata = metadata or {}
+    self._errors = self._metadata.errors or {}
+    self._byId = {}
+    self._byKey = {}
+    for _, definition in ipairs(self._definitions) do
+        self._byId[definition.id] = definition
+        if definition.key then
+            self._byKey[definition.key] = definition
+        end
+        for _, alias in ipairs(definition.aliases or {}) do
+            self._byKey[alias] = definition
+        end
     end
+    return self
 end
 
 function Settings:Definitions()
-    return definitions
+    return self._definitions
+end
+
+function Settings:ErrorFor(id)
+    return self._errors[id]
 end
 
 function Settings:Get(id)
-    local definition = byId[id]
+    local definition = self._byId[id]
     if not definition then
         return nil
     end
     local ok, value = pcall(definition.get)
     if not ok then
+        self._errors[id] = tostring(value)
         return nil
     end
     return value
@@ -294,11 +307,14 @@ local function choiceLabel(definition, value)
 end
 
 function Settings:Display(id)
-    local definition = byId[id]
+    local definition = self._byId[id]
     if not definition then
         return ""
     end
     local value = self:Get(id)
+    if self:ErrorFor(id) then
+        return "Error"
+    end
     if definition.kind == "switch" then
         return value and "On" or "Off"
     elseif definition.kind == "choice" then
@@ -310,7 +326,7 @@ function Settings:Display(id)
 end
 
 function Settings:ChoiceLabel(id)
-    local definition = byId[id]
+    local definition = self._byId[id]
     if not definition or not definition.choices then
         return ""
     end
@@ -326,7 +342,7 @@ function Settings:Unavailable(definition)
 end
 
 function Settings:Set(id, rawValue)
-    local definition = byId[id]
+    local definition = self._byId[id]
     if not definition then
         return false, "Unknown setting: " .. tostring(id)
     end
@@ -342,7 +358,7 @@ function Settings:Set(id, rawValue)
             requested = "always"
         end
         for _, choice in ipairs(definition.choices) do
-            if choice.value == requested then
+            if tostring(choice.value):lower() == requested then
                 value = choice.value
                 break
             end
@@ -383,7 +399,7 @@ end
 
 function Settings:SetByKey(key, value)
     key = tostring(key or ""):lower()
-    local definition = byKey[key]
+    local definition = self._byKey[key]
     if not definition then
         return false, "Unknown setting: " .. key
     end
@@ -391,7 +407,7 @@ function Settings:SetByKey(key, value)
 end
 
 function Settings:Step(id, direction)
-    local definition = byId[id]
+    local definition = self._byId[id]
     if not definition then
         return false
     end
@@ -426,3 +442,5 @@ function Settings:Step(id, direction)
     end
     return false
 end
+
+ns.Settings = Settings.NewCollection(definitions, { kind = "core" })

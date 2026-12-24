@@ -54,7 +54,8 @@ local MODE_COLORS = {
     HISTORY = COLORS.gold,
     BOARD = COLORS.gold,
     FILTERS = COLORS.gold,
-    TOOLS = COLORS.gold,
+    SETTINGS = COLORS.gold,
+    PLUGINS = COLORS.gold,
     TUTORIAL = COLORS.gold,
 }
 
@@ -331,19 +332,35 @@ function UI:CreateFrame()
         previous = button
     end
 
-    local toolsButton = CreateFrame("Button", nil, tabBar)
-    self.toolsButton = toolsButton
-    toolsButton:SetSize(128, 22)
-    toolsButton:SetPoint("RIGHT", -8, 0)
-    toolsButton.bg = toolsButton:CreateTexture(nil, "BACKGROUND")
-    toolsButton.bg:SetAllPoints()
-    toolsButton.text = fs(toolsButton, "GameFontNormalSmall")
-    toolsButton.text:SetAllPoints()
-    toolsButton.text:SetJustifyH("CENTER")
-    toolsButton.text:SetText("Settings & Plugins")
-    setColor(toolsButton.text, COLORS.dim)
-    toolsButton:SetScript("OnClick", function()
-        self:OpenTools("settings")
+    local pluginsButton = CreateFrame("Button", nil, tabBar)
+    self.pluginsButton = pluginsButton
+    pluginsButton:SetSize(78, 22)
+    pluginsButton:SetPoint("RIGHT", -8, 0)
+    pluginsButton.bg = pluginsButton:CreateTexture(nil, "BACKGROUND")
+    pluginsButton.bg:SetAllPoints()
+    pluginsButton.text = fs(pluginsButton, "GameFontNormalSmall")
+    pluginsButton.text:SetAllPoints()
+    pluginsButton.text:SetJustifyH("CENTER")
+    pluginsButton.text:SetText("Plugins")
+    setColor(pluginsButton.text, COLORS.dim)
+    pluginsButton:SetScript("OnClick", function()
+        self:OpenPlugins()
+        self:FocusKeys()
+    end)
+
+    local settingsButton = CreateFrame("Button", nil, tabBar)
+    self.settingsButton = settingsButton
+    settingsButton:SetSize(78, 22)
+    settingsButton:SetPoint("RIGHT", pluginsButton, "LEFT", -4, 0)
+    settingsButton.bg = settingsButton:CreateTexture(nil, "BACKGROUND")
+    settingsButton.bg:SetAllPoints()
+    settingsButton.text = fs(settingsButton, "GameFontNormalSmall")
+    settingsButton.text:SetAllPoints()
+    settingsButton.text:SetJustifyH("CENTER")
+    settingsButton.text:SetText("Settings")
+    setColor(settingsButton.text, COLORS.dim)
+    settingsButton:SetScript("OnClick", function()
+        self:OpenSettings()
         self:FocusKeys()
     end)
 
@@ -456,7 +473,14 @@ function UI:CreateFrame()
     self.historyPanel = ns.UI.HistoryPanel and ns.UI.HistoryPanel:New(frame)
     self.board = ns.UI.Board and ns.UI.Board:New(frame)
     self.filtersPanel = ns.UI.Filters and ns.UI.Filters:New(self.content)
-    self.tools = ns.UI.Tools and ns.UI.Tools:New(frame)
+    if ns.UI.Panel then
+        self.settingsPanel = ns.UI.Panel:New(frame, { kind = "settings", mode = "SETTINGS" })
+        self.pluginsPanel = ns.UI.Panel:New(frame, {
+            kind = "plugins",
+            mode = "PLUGINS",
+            emptyText = "No plugin pages are installed.",
+        })
+    end
     self.tutorialPanel = ns.UI.TutorialPanel and ns.UI.TutorialPanel:New(frame)
     self:CreateThemeEffects(frame)
     self:CreateScanUI(frame)
@@ -741,9 +765,11 @@ function UI:LayoutTextScale()
     if self.board and self.board:IsShown() then
         self.board:Render()
     end
-    if self.tools and self.tools:IsShown() then
-        self.tools:Layout()
-        self.tools:Render()
+    for _, panel in ipairs({ self.settingsPanel, self.pluginsPanel }) do
+        if panel and panel:IsShown() then
+            panel:Layout()
+            panel:Render()
+        end
     end
 
     local overlay = self.scanOverlay
@@ -1098,9 +1124,11 @@ function UI:SetTextScale(percent)
     if self.themePicker and self.themePicker:IsShown() and self.themePicker.Render then
         self.themePicker:Render()
     end
-    if self.tools and self.tools:IsShown() then
-        self.tools:Layout()
-        self.tools:Render()
+    for _, panel in ipairs({ self.settingsPanel, self.pluginsPanel }) do
+        if panel and panel:IsShown() then
+            panel:Layout()
+            panel:Render()
+        end
     end
     if self.historyPanel and self.historyPanel:IsShown() and self.historyPanel.Render then
         self.historyPanel:Render()
@@ -1247,9 +1275,13 @@ function UI:ReleaseKeys()
 end
 
 function UI:SetMessage(text, isError)
-    if self.tools and self.tools:IsShown() and not self._inToolsMessage then
-        self.tools:SetPageMessage(text, isError)
-        return
+    if not self._inPanelMessage then
+        for _, panel in ipairs({ self.settingsPanel, self.pluginsPanel }) do
+            if panel and panel:IsShown() then
+                panel:SetPageMessage(text, isError)
+                return
+            end
+        end
     end
     text = tostring(text or "")
     self.messageText = text
@@ -1285,8 +1317,9 @@ function UI:GetTabs()
 end
 
 function UI:RefreshTabs()
-    if self.tabButtons and self.toolsButton then
-        styleToggleButton(self.toolsButton, self.tools and self.tools:IsShown())
+    if self.tabButtons and self.settingsButton and self.pluginsButton then
+        styleToggleButton(self.settingsButton, self.settingsPanel and self.settingsPanel:IsShown())
+        styleToggleButton(self.pluginsButton, self.pluginsPanel and self.pluginsPanel:IsShown())
     end
 end
 
@@ -1666,7 +1699,8 @@ function UI:MaybeShowTutorialWelcome()
         or (self.themePicker and self.themePicker:IsShown())
         or (self.historyPanel and self.historyPanel:IsShown())
         or (self.board and self.board:IsShown())
-        or (self.tools and self.tools:IsShown())
+        or (self.settingsPanel and self.settingsPanel:IsShown())
+        or (self.pluginsPanel and self.pluginsPanel:IsShown())
     then
         return false
     end
@@ -1684,8 +1718,9 @@ function UI:Refresh()
     for tab, button in pairs(self.tabButtons) do
         styleToggleButton(button, tab == self.state.tab)
     end
-    if self.toolsButton then
-        styleToggleButton(self.toolsButton, self.tools and self.tools:IsShown())
+    if self.settingsButton and self.pluginsButton then
+        styleToggleButton(self.settingsButton, self.settingsPanel and self.settingsPanel:IsShown())
+        styleToggleButton(self.pluginsButton, self.pluginsPanel and self.pluginsPanel:IsShown())
     end
 
     local spec = self:ColumnsForTab()
@@ -1738,8 +1773,10 @@ function UI:Refresh()
         ns.Sell:OnSelectionChanged(self.state:GetSelected())
     end
     self:SyncTutorialView()
-    if self.tools and self.tools:IsShown() then
-        self.tools:Render()
+    for _, panel in ipairs({ self.settingsPanel, self.pluginsPanel }) do
+        if panel and panel:IsShown() then
+            panel:Render()
+        end
     end
 end
 
@@ -2046,8 +2083,10 @@ function UI:UpdateStatus()
         ns.Auction.throttleStuck = ns.Throttle:IsStuck()
     end
     local throttle
-    if self.tools and self.tools:IsShown() then
-        throttle = "tools"
+    if self.settingsPanel and self.settingsPanel:IsShown() then
+        throttle = "settings"
+    elseif self.pluginsPanel and self.pluginsPanel:IsShown() then
+        throttle = "plugins"
     elseif not self.state.demo and tab == "buy" then
         throttle = ns.Auction:GetThrottleLabel()
     elseif not self.state.demo and (tab == "owned" or tab == "bids") then
@@ -2269,11 +2308,14 @@ function UI:ApplyTheme()
     if self.closeButton and self.closeButton.text then
         setColor(self.closeButton.text, COLORS.dim)
     end
-    if self.tools then
-        self.tools:ApplyTheme()
+    for _, panel in ipairs({ self.settingsPanel, self.pluginsPanel }) do
+        if panel then
+            panel:ApplyTheme()
+        end
     end
-    if self.toolsButton then
-        styleToggleButton(self.toolsButton, self.tools and self.tools:IsShown())
+    if self.settingsButton and self.pluginsButton then
+        styleToggleButton(self.settingsButton, self.settingsPanel and self.settingsPanel:IsShown())
+        styleToggleButton(self.pluginsButton, self.pluginsPanel and self.pluginsPanel:IsShown())
     end
     if self.searchBar then
         setColor(self.searchBar.label, COLORS.dim)
@@ -2902,9 +2944,7 @@ function UI:ShowDemo(tab)
     if self.filtersPanel and self.filtersPanel:IsShown() then
         self.filtersPanel:Hide(true)
     end
-    if self.tools and self.tools:IsShown() then
-        self.tools:Hide()
-    end
+    self:HidePanels()
     self.state.demo = true
     self.state.live = false
     self.state.keytest = false
@@ -2939,9 +2979,7 @@ function UI:ShowReal(options)
     if self.filtersPanel and self.filtersPanel:IsShown() then
         self.filtersPanel:Hide(true)
     end
-    if self.tools and self.tools:IsShown() then
-        self.tools:Hide()
-    end
+    self:HidePanels()
     self.state.demo = false
     self.state.live = true
     self.state.keytest = false
@@ -3010,9 +3048,7 @@ function UI:StartKeytest()
     if self.filtersPanel and self.filtersPanel:IsShown() then
         self.filtersPanel:Hide(true)
     end
-    if self.tools and self.tools:IsShown() then
-        self.tools:Hide()
-    end
+    self:HidePanels()
     self.state.demo = true
     self.state.live = false
     self.state.keytest = true
@@ -3120,7 +3156,26 @@ function UI:OpenThemePicker()
     end
 end
 
-function UI:OpenTools(id)
+function UI:ShownPanel()
+    if self.settingsPanel and self.settingsPanel:IsShown() then
+        return self.settingsPanel
+    end
+    if self.pluginsPanel and self.pluginsPanel:IsShown() then
+        return self.pluginsPanel
+    end
+    return nil
+end
+
+function UI:HidePanels()
+    if self.settingsPanel and self.settingsPanel:IsShown() then
+        self.settingsPanel:Hide()
+    end
+    if self.pluginsPanel and self.pluginsPanel:IsShown() then
+        self.pluginsPanel:Hide()
+    end
+end
+
+function UI:OpenPanel(panel, id)
     self:Init()
     if self:BlockScanAction() then
         return
@@ -3131,35 +3186,55 @@ function UI:OpenTools(id)
     if not self:IsShown() then
         self:ShowDefaultView()
     end
-    if not self.tools then
+    if not panel then
         return
     end
     if self.state.mode == "CONFIRM" or self.state.mode == "SELLFORM" then
-        self:SetMessage("Close the open form before opening Settings & Plugins.", true)
+        self:SetMessage("Close the open form before opening this panel.", true)
         return
     end
     if self.filtersPanel and self.filtersPanel:IsShown() then
         self.filtersPanel:Hide(true)
     end
-    self.tools:Show(id or "settings")
+    local other = panel == self.settingsPanel and self.pluginsPanel or self.settingsPanel
+    if other and other:IsShown() then
+        other:Hide()
+    end
+    panel:Show(id)
     self:RefreshTabs()
 end
 
-function UI:RefreshToolsTabs()
-    if self.tools and self.tools:IsShown() then
-        self.tools:RefreshTabs()
+function UI:OpenSettings(id)
+    self:OpenPanel(self.settingsPanel, id or "actionhouse")
+end
+
+function UI:OpenPlugins(id)
+    self:OpenPanel(self.pluginsPanel, id)
+end
+
+function UI:RefreshPluginPanels()
+    for _, panel in ipairs({ self.settingsPanel, self.pluginsPanel }) do
+        if panel then
+            panel:RefreshTabs()
+            if panel:IsShown() then
+                panel:ShowActive()
+            end
+        end
     end
 end
 
-function UI:RemoveToolsPlugin(id)
-    if self.tools then
-        self.tools:RemovePlugin(id)
+function UI:RemovePluginPanels(id)
+    for _, panel in ipairs({ self.settingsPanel, self.pluginsPanel }) do
+        if panel then
+            panel:RemovePlugin(id)
+        end
     end
 end
 
 function UI:PluginMessage(text, isError)
-    if self.tools and self.tools:IsShown() then
-        self.tools:SetPageMessage(text, isError)
+    local panel = self:ShownPanel()
+    if panel then
+        panel:SetPageMessage(text, isError)
     else
         self:SetMessage(text, isError)
     end
@@ -3182,9 +3257,7 @@ function UI:PluginSearchBuy(query)
         self:PluginMessage("Open the auction house first.", true)
         return false
     end
-    if self.tools and self.tools:IsShown() then
-        self.tools:Hide()
-    end
+    self:HidePanels()
     self:RememberSearch(query)
     self:SetTab("buy")
     ns.Auction:Search(query, true)
@@ -3211,8 +3284,9 @@ function UI:PluginToggleFavorite(item)
     }
     local ok = ns.Auction and ns.Auction:ToggleFavorite(row) or false
     if ok then
-        if self.tools and self.tools:IsShown() then
-            self.tools:SetPageMessage(row.name ~= "" and ("Toggled favorite: " .. row.name) or "Toggled favorite.")
+        local panel = self:ShownPanel()
+        if panel then
+            panel:SetPageMessage(row.name ~= "" and ("Toggled favorite: " .. row.name) or "Toggled favorite.")
         end
     else
         self:PluginMessage("Could not toggle favorite.", true)
@@ -4249,8 +4323,8 @@ function UI:RequestClose()
     if self:BlockScanAction() then
         return
     end
-    if self.tools and self.tools:IsShown() then
-        self.tools:Hide()
+    if self:ShownPanel() then
+        self:HidePanels()
         return
     end
     if self.filtersPanel and self.filtersPanel:IsShown() then
@@ -4331,9 +4405,7 @@ function UI:Hide()
     if self.themePicker then
         self.themePicker:Hide()
     end
-    if self.tools then
-        self.tools:Hide()
-    end
+    self:HidePanels()
     if self.filtersPanel then
         self.filtersPanel:Hide(true)
     end
