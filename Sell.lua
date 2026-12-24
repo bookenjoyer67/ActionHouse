@@ -130,11 +130,11 @@ local function call(name, ...)
     if not fn then
         return false, "missing " .. name
     end
-    local values = { pcall(fn, ...) }
-    if not values[1] then
-        return false, tostring(values[2])
+    local ok, first, second, third = pcall(fn, ...)
+    if not ok then
+        return false, tostring(first)
     end
-    return true, values[2], values[3], values[4]
+    return true, first, second, third
 end
 
 local function scanLocked()
@@ -172,9 +172,9 @@ local function itemDetails(itemID, itemLink)
 
     local getInfo = _G.C_Item and _G.C_Item.GetItemInfo or _G.GetItemInfo
     if type(getInfo) == "function" then
-        local values = { pcall(getInfo, itemLink or itemID) }
-        if values[1] and values[2] then
-            return values[2], values[4] or 1, values[3] or itemLink
+        local ok, name, link, quality = pcall(getInfo, itemLink or itemID)
+        if ok and name then
+            return name, quality or 1, link or itemLink
         end
     end
 
@@ -219,11 +219,12 @@ local function getVendorPrice(itemLink)
     if type(getInfo) ~= "function" or itemLink == nil then
         return nil
     end
-    local values = { pcall(getInfo, itemLink) }
-    if not values[1] then
+    local ok, _name, _link, _quality, _minLevel, _itemType, _itemSubType, _maxStack, _equipLoc, _texture, _price,
+        sellPrice = pcall(getInfo, itemLink)
+    if not ok then
         return nil
     end
-    return tonumber(values[12])
+    return tonumber(sellPrice)
 end
 
 local function getDefaultPriceMultiplier()
@@ -300,6 +301,7 @@ function Sell:Init()
     self.postJob = nil
     self.lastError = nil
     self.bagRefreshToken = 0
+    self.priceCacheCount = 0
 
     if ns.Throttle then
         ns.Throttle:Init()
@@ -563,14 +565,17 @@ end
 function Sell:ApplyMarketPrice(form, unitPrice, bid, buyout, ownListing, competitive)
     if form.prefetch then
         self.priceCache = self.priceCache or {}
-        local count = 0
-        for _ in pairs(self.priceCache) do
+        local cacheKey = priceCacheKey(form)
+        local count = tonumber(self.priceCacheCount) or 0
+        if self.priceCache[cacheKey] == nil then
+            if count >= PREFETCH_CACHE_LIMIT then
+                self.priceCache = {}
+                count = 0
+            end
             count = count + 1
         end
-        if count >= PREFETCH_CACHE_LIMIT then
-            self.priceCache = {}
-        end
-        self.priceCache[priceCacheKey(form)] = {
+        self.priceCacheCount = count
+        self.priceCache[cacheKey] = {
             unitPrice = unitPrice,
             bid = bid,
             buyout = buyout,
@@ -1261,6 +1266,7 @@ function Sell:OnClose()
     self.prefetchRowKey = nil
     self.prefetchToken = (self.prefetchToken or 0) + 1
     self.priceCache = {}
+    self.priceCacheCount = 0
     self:CloseForm()
     self.rows = {}
     self.lastError = nil

@@ -72,7 +72,7 @@ end
 
 function Throttle:Notify(kind)
     for _, callback in pairs(self.listeners or {}) do
-        pcall(callback, kind, self:GetState())
+        pcall(callback, kind)
     end
 end
 
