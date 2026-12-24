@@ -75,9 +75,9 @@ local function tryImportAuctionator(row, key)
 end
 
 local function summarize(key, record)
-    local samples = record.samples or {}
-    local last = samples[#samples]
-    local revision = tostring(record.updated or 0) .. ":" .. tostring(#samples) .. ":" .. tostring(last and last.t or 0)
+    local count = type(ns.History.SampleCount) == "function" and ns.History:SampleCount(record) or 0
+    local lastTime = type(ns.History.LastSampleTime) == "function" and ns.History:LastSampleTime(record) or 0
+    local revision = tostring(record.updated or 0) .. ":" .. tostring(count) .. ":" .. tostring(lastTime)
     local cached = cache[key]
     if cached and cached.revision == revision then
         return cached

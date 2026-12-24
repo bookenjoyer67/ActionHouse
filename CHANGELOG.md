@@ -20,7 +20,7 @@
 
 ## 1.0.0
 
-- Reduce persistent memory: price history is capped at 500 items × 30 samples and 45 days, the item index is capped at 5,000 entries at insertion time (not only startup), and item-index session caches are released when the auction house closes.
+- Reduce persistent memory: price history is stored as packed numeric arrays with no sample-table unpacking on reads, capped at 500 items × 30 samples and 45 days; the item index is capped at 5,000 entries at insertion time, and item-index session caches are released when the auction house closes.
 - Drop auction-house session caches when the auction house closes, compact Owned market results to per-price summaries, and report market/session cache sizes in `:mem`.
 - Switching away from and back to Owned keeps the existing market labels and resumes the background queue without restarting completed checks; manual Owned refresh (`r`) forces a fresh scan.
 - Replace the automatic Owned Auctionator scan with an interruptible market scan that shows progress and pause state in the status bar and yields to user auction-house operations.
