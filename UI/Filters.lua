@@ -114,7 +114,7 @@ function Filters:New(parent)
             local itemIndex = (self.top or 1) + index - 1
             local item = self.items[itemIndex]
             self.cursor = itemIndex
-            if item and item.kind ~= "level" and button == 2 then
+            if item and item.kind ~= "level" and (button == "RightButton" or button == 2) then
                 self:ToggleSelected()
             else
                 self:Render()

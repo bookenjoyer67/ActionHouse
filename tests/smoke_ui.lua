@@ -2637,13 +2637,13 @@ check("filter plus click adjusts minimum level", filtersPanel.draft.minLevel == 
 filtersPanel.rows[1].minus.__scripts.OnClick(filtersPanel.rows[1].minus)
 check("filter minus click adjusts minimum level", filtersPanel.draft.minLevel == minAfterWheel)
 local uncollectedBefore = filtersPanel.draft.uncollected
-filtersPanel.rows[3].__scripts.OnMouseDown(filtersPanel.rows[3], 2)
+filtersPanel.rows[3].__scripts.OnMouseDown(filtersPanel.rows[3], "RightButton")
 check(
     "filter right click toggles boolean row",
     filtersPanel.draft.uncollected == not uncollectedBefore and filtersPanel.cursor == 3,
     tostring(filtersPanel.draft.uncollected)
 )
-filtersPanel.rows[3].__scripts.OnMouseDown(filtersPanel.rows[3], 2)
+filtersPanel.rows[3].__scripts.OnMouseDown(filtersPanel.rows[3], "RightButton")
 check("filter second right click toggles boolean back", filtersPanel.draft.uncollected == uncollectedBefore)
 
 filtersPanel.cursor = 1
@@ -10487,11 +10487,11 @@ local function RunSettingsAndPluginsTests()
         "settings left click selects without toggling",
         ns.db.autoShow == autoBeforeLeft and corePage.cursor == itemIndexFor(corePage, "auto")
     )
-    autoRow.__scripts.OnMouseDown(autoRow, 2)
+    autoRow.__scripts.OnMouseDown(autoRow, "RightButton")
     check("settings right click outside value box does not toggle", ns.db.autoShow == autoBeforeLeft)
-    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, 2)
+    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, "RightButton")
     check("settings right click on value box toggles switch", ns.db.autoShow == not autoBeforeLeft)
-    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, 2)
+    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, "RightButton")
     check("settings right click on value box toggles switch back", ns.db.autoShow == autoBeforeLeft)
 
     check(
