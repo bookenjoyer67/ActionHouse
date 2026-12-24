@@ -2864,13 +2864,11 @@ local function RunDealFinderUnitTests()
             and registered.settings.items[1].step == 5
     )
     check(
-        "deal finder registers Flip and Vendor main tabs after Buy",
+        "deal finder registers Flip and Vendor main tabs",
         tabs.flip
             and tabs.vendor
             and tabs.flip.name == "Flip"
             and tabs.vendor.name == "Vendor"
-            and tabs.flip.after == "buy"
-            and tabs.vendor.after == "buy"
             and tabs.flip.defaultSort.field == "profit"
             and tabs.flip.defaultSort.asc == false
     )

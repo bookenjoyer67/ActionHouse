@@ -438,14 +438,6 @@ function Plugins:AddMainTab(pluginId, descriptor)
         recordError(entry, "main tab", columnErr)
         return false, columnErr
     end
-    local after = trim(descriptor.after)
-    if after == "" then
-        after = "buy"
-    end
-    if not coreLabels[after] then
-        recordError(entry, "main tab", "unknown core tab " .. after)
-        return false, "main tab after must name a core ActionHouse tab"
-    end
     local defaultSort = descriptor.defaultSort
     local sortField = "price"
     local sortAsc = true
@@ -464,7 +456,6 @@ function Plugins:AddMainTab(pluginId, descriptor)
         entry = entry,
         columns = columns,
         getRows = descriptor.getRows,
-        after = after,
         defaultSort = { field = sortField, asc = sortAsc },
         emptyText = trim(descriptor.emptyText),
         hint = trim(descriptor.hint),
