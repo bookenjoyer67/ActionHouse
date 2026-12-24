@@ -98,7 +98,7 @@ local function newObject(kind, name)
         UnregisterEvent = function(self, event)
             self.__events[event] = nil
         end,
-        CreateFontString = function(_, _, layer, template)
+        CreateFontString = function(_, _, _layer, template)
             local child = newObject("FontString")
             local sizes = {
                 ChatFontNormal = 12,
@@ -1123,6 +1123,39 @@ do
     renderProbe.detailText.SetText = nil
     ns.UI:UpdateStatus()
 end
+;(function()
+    local targetRow = ns.UI.list.rowFrames[1]
+    local savedItemIcon = ns.ItemIcon
+    local calls = 0
+    local function resetIcons()
+        for _, row in ipairs(ns.UI.list.rowFrames) do
+            local render = rawget(row, "render")
+            if render then
+                render.icon = nil
+                render.iconID = nil
+                render.iconLink = nil
+                render.iconProvided = nil
+            end
+            row.icon:Hide()
+        end
+    end
+    resetIcons()
+    ns.ItemIcon = function()
+        calls = calls + 1
+        if calls == 1 then
+            return nil
+        end
+        return "icon-retry"
+    end
+    ns.UI.list:Refresh()
+    local firstHidden = not targetRow.icon:IsShown()
+    ns.UI.list:Refresh()
+    local retried = targetRow.icon:IsShown() and targetRow.render.icon == "icon-retry" and calls >= 2
+    ns.ItemIcon = savedItemIcon
+    resetIcons()
+    ns.UI.list:Refresh()
+    check("list retries unresolved icons", firstHidden and retried, tostring(calls))
+end)()
 
 check(
     "demo detail shows history summary",
@@ -2881,6 +2914,27 @@ ns.Auction:ClearPending()
 ns.Auction:ResetBrowseRequests()
 ns.UI:SetTab("sell")
 check("sell restored after fallback search", ns.UI.state.tab == "sell" and ns.UI.state:GetRowCount() == 2)
+;(function()
+    local refreshCount = 0
+    local originalRefreshBags = ns.Sell.RefreshBags
+    ns.Sell.RefreshBags = function(sell, ...)
+        refreshCount = refreshCount + 1
+        return originalRefreshBags(sell, ...)
+    end
+    ns.Sell:ScheduleBagRefresh()
+    flushTimers(0.2)
+    local onSell = refreshCount
+    ns.UI:SetTab("buy")
+    ns.Sell:ScheduleBagRefresh()
+    ns.Sell:OnEvent("BAG_UPDATE_DELAYED")
+    ns.Sell:OnEvent("ITEM_LOCK_CHANGED")
+    flushTimers(0.2)
+    local onBuy = refreshCount
+    ns.Sell.RefreshBags = originalRefreshBags
+    ns.UI:SetTab("sell")
+    check("bag refresh runs on sell tab", onSell == 1, onSell)
+    check("bag refresh is suppressed outside sell tab", onBuy == onSell, onBuy)
+end)()
 check(
     "Sell tab hints advertise right click",
     ns.UI.titleBar.hint:GetText():find("right click posts", 1, true) ~= nil
@@ -4386,7 +4440,6 @@ do
         row and tostring(row.marketDetail):find("another seller has 10", 1, true) ~= nil,
         row and row.marketDetail
     )
-    local marketKey = ns.Manage:GetOwnedRows()[1] and row and row.ownedKey
     local cacheKey
     for key, cached in pairs(ns.Manage.marketResults or {}) do
         if cached.buckets then
@@ -9386,6 +9439,12 @@ do
     check("duplicate notice sends one owned query", calls.queryOwnedCalls == 1, calls.queryOwnedCalls)
     ns.Manage:OnEvent("OWNED_AUCTIONS_UPDATED")
     flushTimers()
+    calls.queryOwnedCalls = 0
+    ns.Manage.active = false
+    ns.Manage:OnChatLine("A buyer has been found for your auction of " .. linkText .. ".")
+    flushTimers()
+    ns.Manage.active = true
+    check("inactive chat notice is ignored", calls.queryOwnedCalls == 0, calls.queryOwnedCalls)
 
     -- ChatFrame hook invokes the fallback parser for visible notices.
     advanceTime(3)
@@ -9501,11 +9560,11 @@ do
             return nil
         end
         local list = { name = name, isTemporary = false }
-        function list:GetName()
-            return self.name
+        list.GetName = function()
+            return list.name
         end
-        function list:IsTemporary()
-            return self.isTemporary
+        list.IsTemporary = function()
+            return list.isTemporary
         end
         return list
     end
@@ -9514,8 +9573,8 @@ do
             ["2770"] = { l = { ["1"] = 2000 }, h = { ["1"] = 2200 }, a = { ["1"] = 10 }, m = 2000 },
         },
     }
-    function database:GetPriceHistory(key)
-        if key == "2770" then
+    function database:GetPriceHistory(historyKey)
+        if historyKey == "2770" then
             return mock.days
         end
         return {}

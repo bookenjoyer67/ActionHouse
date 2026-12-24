@@ -119,13 +119,7 @@ local function formatMoney(value)
     return ns.Money.Format(value)
 end
 
-local function enumSort(name, fallback)
-    local value = ns.Compat.EnumValue("AuctionHouseSortOrder", name)
-    if value ~= nil then
-        return value
-    end
-    return fallback
-end
+local enumSort = ns.Compat.AuctionSort
 
 local function getVendorPrice(itemLink)
     local cItem = rawget(_G, "C_Item")
