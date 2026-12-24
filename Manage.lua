@@ -80,11 +80,14 @@ local function itemDetails(itemID, itemLink)
 end
 
 local kindCache = {}
+local kindCacheCount = 0
+local KIND_CACHE_LIMIT = 2000
 
 local function clearKindCache()
     for key in pairs(kindCache) do
         kindCache[key] = nil
     end
+    kindCacheCount = 0
 end
 
 local function itemKind(itemKey)
@@ -104,6 +107,12 @@ local function itemKind(itemKey)
     local ok, info = call("GetItemKeyInfo", itemKey)
     if ok and type(info) == "table" then
         local kind = info.isCommodity and "commodity" or "item"
+        if kindCacheCount >= KIND_CACHE_LIMIT then
+            clearKindCache()
+        end
+        if kindCache[key] == nil then
+            kindCacheCount = kindCacheCount + 1
+        end
         kindCache[key] = kind
         return kind
     end

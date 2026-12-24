@@ -136,6 +136,10 @@ function Memory:Snapshot()
     local atorCache = ns.Auctionator and type(ns.Auctionator.priceCache) == "table"
             and ns.Auctionator.cacheCount
         or 0
+    local valueCache, valueAttempted = 0, 0
+    if ns.Value and type(ns.Value.CacheCounts) == "function" then
+        valueCache, valueAttempted = ns.Value:CacheCounts()
+    end
     return {
         heapKiB = heapKiB,
         historyItems = historyItems,
@@ -162,6 +166,8 @@ function Memory:Snapshot()
         bidRows = ns.Manage and type(ns.Manage.bidRows) == "table" and #ns.Manage.bidRows or 0,
         sellRows = sellRows,
         auctionatorCache = tonumber(atorCache) or 0,
+        valueCache = valueCache,
+        valueAttempted = valueAttempted,
         lastGCReason = lastGCReason,
         lastGCAt = lastGCAt,
         itemIndex = ns.db and type(ns.db.itemIndex) == "table" and type(ns.db.itemIndex.items) == "table"
@@ -248,14 +254,16 @@ function Memory:Format(snapshot)
             delta("logEntries")
         ),
         string.format(
-            "session data: market=%d probe=%d owned=%d bids=%d sell=%d auctionator=%d itemIndex=%d",
+            "session data: market=%d probe=%d owned=%d bids=%d sell=%d auctionator=%d itemIndex=%d value=%d/%d",
             snapshot.marketCache,
             snapshot.marketProbe,
             snapshot.ownedRows,
             snapshot.bidRows,
             snapshot.sellRows,
             snapshot.auctionatorCache,
-            snapshot.itemIndex
+            snapshot.itemIndex,
+            snapshot.valueCache,
+            snapshot.valueAttempted
         ),
         string.format(
             "forced GC: %s%s",
