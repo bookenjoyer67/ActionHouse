@@ -675,7 +675,7 @@ function SettingsPage:Render()
                 local unavailable = self.provider:Unavailable(definition)
                 local display = self.provider:Display(definition.id)
                 if self.editing == definition.id then
-                    display = self.editPreview or ""
+                    display = ""
                 end
                 local readError = self.provider.ErrorFor and self.provider:ErrorFor(definition.id) or nil
                 row.label:SetText(definition.label)

@@ -103,6 +103,50 @@ function Filters:New(parent)
             end
         end)
 
+        row.valueHit = CreateFrame("Frame", nil, row)
+        row.valueHit:SetSize(S(VALUE_WIDTH), S(21))
+        row.valueHit:EnableMouse(true)
+        row.valueHit:EnableMouseWheel(true)
+        row.valueHit:SetFrameLevel(row:GetFrameLevel() + 5)
+        row.valueHit:Hide()
+        row.valueHit:SetScript("OnEnter", function()
+            row.valueHovered = true
+            if row.itemIndex and self.items[row.itemIndex] and self.items[row.itemIndex].kind == "level" then
+                self.hoveredLevelIndex = row.itemIndex
+            end
+        end)
+        row.valueHit:SetScript("OnLeave", function()
+            row.valueHovered = false
+            if self.hoveredLevelIndex == row.itemIndex then
+                self.hoveredLevelIndex = nil
+            end
+        end)
+        row.valueHit:SetScript("OnMouseWheel", function(_, delta)
+            local item = row.itemIndex and self.items[row.itemIndex]
+            if not item or item.kind ~= "level" then
+                return
+            end
+            self._valueWheelAt = ns.Compat.Now()
+            self.cursor = row.itemIndex
+            self:AdjustLevel(item.which, (delta > 0 and 1 or -1) * self:AdjustStep())
+        end)
+        row.valueHit:SetScript("OnMouseDown", function(_, button)
+            if not row.itemIndex then
+                return
+            end
+            self.cursor = row.itemIndex
+            self:Render()
+            if button == "RightButton" or button == 2 then
+                local item = self.items[row.itemIndex]
+                if item and item.kind ~= "level" then
+                    self:ToggleSelected()
+                end
+            end
+            if ns.UI then
+                ns.UI:FocusKeys()
+            end
+        end)
+
         row.label:SetPoint("LEFT", S(12), 0)
         row.label:SetPoint("RIGHT", row.value, "LEFT", -S(8), 0)
         row.value:SetJustifyV("MIDDLE")
@@ -124,6 +168,9 @@ function Filters:New(parent)
             end
         end)
         row:SetScript("OnMouseWheel", function(_, delta)
+            if self:ConsumeValueWheel() then
+                return
+            end
             local itemIndex = (self.top or 1) + index - 1
             local item = self.items[itemIndex]
             if self.editing then
@@ -238,6 +285,7 @@ function Filters:New(parent)
     self.previousMode = nil
     self.pendingG = false
     self.hoveredIndex = nil
+    self.hoveredLevelIndex = nil
 
     self:ApplyTheme()
     return self
@@ -388,6 +436,15 @@ function Filters:Render()
         self.items = self:BuildItems()
         self.itemsDirty = false
     end
+    if self.lastRenderEditing ~= self.editing then
+        self.lastRenderEditing = self.editing
+        for _, frame in ipairs(self.rows) do
+            local render = rawget(frame, "render")
+            if render then
+                render.label = nil
+            end
+        end
+    end
     self:Clamp()
     local visible = self.visibleRows or ROW_COUNT
     local noteText = "Changes are staged until applied.  Active: "
@@ -403,6 +460,9 @@ function Filters:Render()
         frame.itemIndex = itemIndex
         if frame.hovered then
             self.hoveredIndex = item and itemIndex or nil
+        end
+        if frame.valueHovered then
+            self.hoveredLevelIndex = item and item.kind == "level" and itemIndex or nil
         end
         local render = rawget(frame, "render")
         if not render then
@@ -435,6 +495,9 @@ function Filters:Render()
                     label = (item.checked and "[x] " or "[ ] ") .. label
                 end
                 local value = tostring(item.value or "")
+                if item.kind == "level" and self.editing == item.which then
+                    value = ""
+                end
                 render.item = item
                 if render.label ~= label then
                     render.label = label
@@ -447,7 +510,25 @@ function Filters:Render()
             end
             setColor(frame.label, highlighted and (theme.selectedText or theme.text) or theme.text)
             setColor(frame.value, item.kind == "level" and theme.gold or theme.dim)
+            if item.kind == "level" then
+                frame.valueHit:ClearAllPoints()
+                frame.valueHit:SetPoint("LEFT", S(VALUE_LEFT + 18), 0)
+                frame.valueHit:SetSize(S(VALUE_WIDTH), frame:GetHeight())
+                frame.valueHit:Show()
+            else
+                frame.valueHit:Hide()
+                if self.hoveredLevelIndex == itemIndex then
+                    self.hoveredLevelIndex = nil
+                end
+            end
         elseif render.shown ~= false then
+            frame.valueHit:Hide()
+            if frame.valueHovered then
+                frame.valueHovered = false
+                if self.hoveredLevelIndex == frame.itemIndex then
+                    self.hoveredLevelIndex = nil
+                end
+            end
             frame:Hide()
             render.shown = false
         end
@@ -467,6 +548,15 @@ function Filters:Move(delta)
     self.cursor = math.max(1, math.min(total, self.cursor + (delta or 1)))
     self.pendingG = false
     self:Render()
+end
+
+function Filters:ConsumeValueWheel()
+    if not self._valueWheelAt then
+        return false
+    end
+    local elapsed = ns.Compat.Now() - self._valueWheelAt
+    self._valueWheelAt = nil
+    return elapsed >= 0 and elapsed < 0.05
 end
 
 function Filters:AdjustStep()
@@ -538,7 +628,7 @@ function Filters:PositionEditor()
     local firstTop = S(54)
     local rowHeight = S(23)
     self.editorFrame:ClearAllPoints()
-    self.editorFrame:SetPoint("TOPLEFT", S(VALUE_LEFT + 6), -(firstTop + (rowIndex - 1) * rowHeight + S(1)))
+    self.editorFrame:SetPoint("TOPLEFT", S(VALUE_LEFT + 18), -(firstTop + (rowIndex - 1) * rowHeight + S(1)))
     self.editorFrame:SetSize(S(VALUE_WIDTH), S(21))
     self.editorFrame:Show()
 end
@@ -805,14 +895,14 @@ function Filters:Key(token, isRepeat)
         return true
     end
     if not self:IsEditingText() then
-        local hovered = self.hoveredIndex and self.items[self.hoveredIndex]
+        local hovered = self.hoveredLevelIndex and self.items[self.hoveredLevelIndex]
         if hovered and hovered.kind == "level" then
             if token == "i" or token == "e" then
-                self.cursor = self.hoveredIndex
+                self.cursor = self.hoveredLevelIndex
                 self:BeginLevelEdit(hovered.which)
                 return true
             elseif type(token) == "string" and token:match("^%d$") then
-                self.cursor = self.hoveredIndex
+                self.cursor = self.hoveredLevelIndex
                 self:BeginLevelEdit(hovered.which, token)
                 return true
             end

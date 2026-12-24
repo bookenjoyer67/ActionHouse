@@ -2467,13 +2467,16 @@ check(
     "filter level edit opens filter-owned editor",
     filtersPanel:IsEditingText() and not ns.UI.prompt:IsShown() and filtersPanel.editorFrame:IsShown()
 )
-check("filter level row starts with staged value", filtersPanel.rows[1].value:GetText() == "any")
+check(
+    "filter level row hides old value while editing",
+    filtersPanel.rows[1].value:GetText() == "" and filtersPanel.editorBox:GetText() == ""
+)
 typeLevel("1")
-check("filter level row mirrors typing", filtersPanel.rows[1].value:GetText() == "1")
+check("filter level editor mirrors typing", filtersPanel.editorBox:GetText() == "1")
 typeLevel("10")
-check("filter level row shows full input", filtersPanel.rows[1].value:GetText() == "10")
+check("filter level editor shows full input", filtersPanel.editorBox:GetText() == "10")
 typeLevel("")
-check("filter level row shows any when input cleared", filtersPanel.rows[1].value:GetText() == "any")
+check("filter level editor clears input", filtersPanel.editorBox:GetText() == "")
 typeLevel("10")
 ns.Keymap:OnKey("Enter", "ENTER")
 check(
@@ -2488,7 +2491,10 @@ filtersPanel.cursor = 1
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
 typeLevel("99")
-check("filter level preview updates before cancel", filtersPanel.rows[1].value:GetText() == "99")
+check(
+    "filter level preview updates before cancel",
+    filtersPanel.editorBox:GetText() == "99" and filtersPanel.rows[1].value:GetText() == ""
+)
 ns.Keymap:OnKey("Esc", "ESCAPE")
 check(
     "filter level cancel restores staged display",
@@ -2501,7 +2507,10 @@ filtersPanel.cursor = 2
 filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
 typeLevel("20")
-check("filter maximum row mirrors typing", filtersPanel.rows[2].value:GetText() == "20")
+check(
+    "filter maximum editor mirrors typing",
+    filtersPanel.editorBox:GetText() == "20" and filtersPanel.rows[2].value:GetText() == ""
+)
 ns.Keymap:OnKey("Enter", "ENTER")
 check(
     "filter maximum level staged and displayed",
@@ -2512,8 +2521,8 @@ filtersPanel:Render()
 ns.Keymap:OnKey("Enter", "ENTER")
 typeLevel("abc")
 check(
-    "filter level editor strips non-digits",
-    filtersPanel.editorBox:GetText() == "" and filtersPanel.rows[1].value:GetText() == "any"
+    "filter level editor strips non-digits and keeps value hidden",
+    filtersPanel.editorBox:GetText() == "" and filtersPanel.rows[1].value:GetText() == ""
 )
 ns.Keymap:OnKey("Esc", "ESCAPE")
 check(
@@ -2675,11 +2684,14 @@ check("filter editor cancel restores key catcher focus", keyboardFocus == ns.UI.
 filtersPanel.top = 1
 filtersPanel.cursor = 1
 filtersPanel:Render()
-filtersPanel.rows[1].__scripts.OnEnter(filtersPanel.rows[1])
+filtersPanel.rows[1].valueHit.__scripts.OnEnter(filtersPanel.rows[1].valueHit)
 ns.Keymap:OnKey("i", "i")
-check("i over hovered filter level opens editor", filtersPanel:IsEditingText())
+check(
+    "i over hovered filter level opens editor and hides old value",
+    filtersPanel:IsEditingText() and filtersPanel.rows[1].value:GetText() == ""
+)
 ns.Keymap:OnKey("Esc", "ESCAPE")
-filtersPanel.hoveredIndex = 1
+filtersPanel.hoveredLevelIndex = 1
 ns.Keymap:OnKey("4", "4")
 flushTimers()
 check(
