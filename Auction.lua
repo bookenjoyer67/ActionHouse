@@ -6,7 +6,7 @@ ns.Auction = Auction
 local QUERY_TIMEOUT = 10
 local DETAIL_REFRESH_DELAY = 0.5
 local ITEM_BUYOUT_FALLBACK = 1.5
-local CACHE_LIMIT = 2000
+local CACHE_LIMIT = 500
 
 local function getAPI()
     return rawget(_G, "C_AuctionHouse")
@@ -1477,6 +1477,9 @@ function Auction:SetBrowseResults(results, append)
     end
     if ns.Scan and type(ns.Scan.IsRunning) == "function" and ns.Scan:IsRunning() then
         self.diagnostics.browseBuildsDuringScan = (self.diagnostics.browseBuildsDuringScan or 0) + 1
+    end
+    if ns.Memory and type(ns.Memory.MaybeIdleGC) == "function" then
+        pcall(ns.Memory.MaybeIdleGC, ns.Memory)
     end
 end
 

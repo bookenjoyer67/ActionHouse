@@ -296,7 +296,7 @@ Run `/ahv status` first. It prints the addon version, client build, auction stat
 - `thr: STUCK` means Forever's auction house throttle has frozen (`IsThrottledMessageSystemReady` stuck `false`). `/reload` now closes the AH first and clears it; `:throttle reset` does the same on demand.
 - `:throttle` prints the throttle state and how long it has been unavailable. `:throttle reset` closes the AH and reloads the UI.
 
-- `:mem` — print Lua heap, price-history counts, browse-row counts, cache sizes, market/session cache sizes, and scan snapshot counters. Use `:mem mark` for a baseline and `:mem gc` to collect garbage first. Closing the auction house drops session caches while preserving saved history, targets, kits, and preferences; one forced Lua collection runs 30 seconds later if the auction house remains closed, is cancelled on reopening, and a high-water collection can also run between idle market-scan items.
+- `:mem` — print Lua heap, price-history counts, browse-row counts, cache sizes, market/session/value cache sizes, and scan snapshot counters. Use `:mem mark` for a baseline and `:mem gc` to collect garbage first. Closing the auction house drops session caches while preserving saved history, targets, kits, and preferences; one forced Lua collection runs 30 seconds later if the auction house remains closed, is cancelled on reopening, and a high-water collection can also run between idle market-scan items.
 - `:probe` — dump client and API details to chat and `ActionHouseDB`.
 - `:probedump` — print the last saved probe.
 - `:keytest` — show normalized key tokens; `Esc` exits.

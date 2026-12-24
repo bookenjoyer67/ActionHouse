@@ -9,6 +9,9 @@ local MIN_SPAN_SECONDS = 3600
 local BASIS_FIELD = "min"
 local cache = {}
 local attempted = {}
+local cacheCount = 0
+local attemptedCount = 0
+local MAX_CACHE_ENTRIES = 500
 
 local function settings()
     return ns.db or {}
@@ -64,7 +67,12 @@ local function tryImportAuctionator(row, key)
     if attempted[key] or not canImportAuctionator() then
         return false
     end
+    if attemptedCount >= MAX_CACHE_ENTRIES then
+        attempted = {}
+        attemptedCount = 0
+    end
     attempted[key] = true
+    attemptedCount = attemptedCount + 1
     if type(ns.Auctionator.Available) == "function" and not ns.Auctionator:Available() then
         return false
     end
@@ -112,6 +120,13 @@ local function summarize(key, record)
                 auctionatorCount = auctionatorCount,
             }
         end
+    end
+    if not cache[key] then
+        if cacheCount >= MAX_CACHE_ENTRIES then
+            cache = {}
+            cacheCount = 0
+        end
+        cacheCount = cacheCount + 1
     end
     cache[key] = cached
     return cached
@@ -209,4 +224,10 @@ end
 function Value:ClearCache()
     cache = {}
     attempted = {}
+    cacheCount = 0
+    attemptedCount = 0
+end
+
+function Value:CacheCounts()
+    return cacheCount, attemptedCount
 end
