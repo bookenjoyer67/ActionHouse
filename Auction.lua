@@ -48,13 +48,7 @@ local function itemKeyString(itemKey)
         .. tostring(itemKey.battlePetSpeciesID or 0)
 end
 
-local function enumSort(name, fallback)
-    local value = ns.Compat.EnumValue("AuctionHouseSortOrder", name)
-    if value ~= nil then
-        return value
-    end
-    return fallback
-end
+local enumSort = ns.Compat.AuctionSort
 
 local formatSeconds = ns.Compat.FormatSeconds
 local formatTime = ns.Compat.FormatAuctionTime

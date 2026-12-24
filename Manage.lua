@@ -12,7 +12,6 @@ local safeText = ns.Compat.SafeText
 local trim = ns.Compat.Trim
 local formatSeconds = ns.Compat.FormatSeconds
 local formatTime = ns.Compat.FormatAuctionTime
-local currentClock = ns.Compat.Now
 local nowSeconds = ns.Compat.Now
 
 local kindCache = {}
@@ -206,7 +205,7 @@ local function pruneOwnedPendingByName(manage)
     if not pending then
         return
     end
-    local now = currentClock()
+    local now = nowSeconds()
     for nameKey, entry in pairs(pending) do
         local at = type(entry) == "table" and tonumber(entry.at) or nil
         if at and now - at > PENDING_NOTICE_TTL then
@@ -2008,7 +2007,7 @@ function Manage:ConsumeOwnedNotice(status, name, auctionID)
     local nameKey = normalized and normalized:lower() or nil
     local key = idKey(auctionID)
     self.ownedNotices = self.ownedNotices or {}
-    local now = currentClock()
+    local now = nowSeconds()
     local index = 1
     while index <= #self.ownedNotices do
         local entry = self.ownedNotices[index]
@@ -2139,7 +2138,7 @@ function Manage:MarkOwnedStatus(auctionID, status, text)
             self.ownedPendingByName[normalized:lower()] = {
                 status = status,
                 name = normalized,
-                at = currentClock(),
+                at = nowSeconds(),
             }
         end
         return false

@@ -354,7 +354,7 @@ History:Record(2770, {
 record = History:GetRecord(2770, commodityKey)
 eq("history adds sample after coalesce window", #record.samples, 2)
 
-summary = History:Summarize(2770, commodityKey)
+local summary = History:Summarize(2770, commodityKey)
 check("history summary exists", summary ~= nil and summary.count == 2, summary and summary.count)
 eq("history summary current", summary.current, 1350)
 eq("history summary first", summary.first, 1080)
@@ -458,6 +458,14 @@ do
     check("history limit removal bumps revision", History:Revision() > revisionBeforeLimit)
     check("history limit removes oldest record", History:FindRecord(10001) == nil and History:Count() == 500)
     History:ClearAll()
+    History:Record(10001, { t = 1, min = 100, market = 100, src = "view" })
+    local indexedKey = History:FindRecord(10001)
+    check("history item id index finds record", indexedKey ~= nil)
+    History:ClearKey(indexedKey)
+    check("history item id index invalidates on clear", History:FindRecord(10001) == nil)
+    History:Record(10001, { t = 2, min = 100, market = 100, src = "view" })
+    check("history item id index updates after write", History:FindRecord(10001) ~= nil)
+    History:ClearAll()
 end
 History.clock = nil
 
@@ -482,6 +490,7 @@ do
     }
     local v1 = {}
     v1.GetAuctionPriceByItemID = function(callerID, itemID)
+        mock.priceCalls = (mock.priceCalls or 0) + 1
         mock.calls.priceID = { callerID, itemID }
         if callerID ~= "ActionHouse" then
             return nil
@@ -553,11 +562,11 @@ do
             return nil
         end
         local list = { name = "Ore", isTemporary = false }
-        function list:GetName()
-            return self.name
+        list.GetName = function()
+            return list.name
         end
-        function list:IsTemporary()
-            return self.isTemporary
+        list.IsTemporary = function()
+            return list.isTemporary
         end
         return list
     end
@@ -566,10 +575,10 @@ do
             ["2771"] = { l = { ["3"] = 700 }, h = { ["3"] = 800 }, a = { ["3"] = 2 }, m = 700 },
         },
     }
-    function database:GetPriceHistory(key)
-        if key == "2770" then
+    function database:GetPriceHistory(historyKey)
+        if historyKey == "2770" then
             return mock.days
-        elseif key == "2771" then
+        elseif historyKey == "2771" then
             return { { rawDay = 3, minSeen = 700, maxSeen = 800, available = 2 } }
         end
         return {}
@@ -592,6 +601,14 @@ do
     info = A:Price(2770)
     check("auctionator price by id", info ~= nil and info.price == 1200, info and info.price)
     eq("auctionator id age", info and info.age, 2)
+    local priceCallsBeforeHit = mock.priceCalls
+    local cacheCountBeforeHit = A.cacheCount
+    local cachedInfo = A:Price(2770)
+    check(
+        "auctionator price cache hit avoids lookup and count bump",
+        cachedInfo == info and mock.priceCalls == priceCallsBeforeHit and A.cacheCount == cacheCountBeforeHit,
+        tostring(mock.priceCalls) .. "/" .. tostring(A.cacheCount)
+    )
     check("auctionator label", A:Label(info):find("Auctionator low", 1, true) ~= nil and A:Label(info):find("2d ago", 1, true) ~= nil)
     check("auctionator format age", A:FormatAge(0) == "today" and A:FormatAge(2) == "2d ago")
 
@@ -1675,8 +1692,8 @@ do
     check("filter min greater than max rejected", not rangeOk and type(rangeErr) == "string", rangeErr)
 
     local noRarity = F.Copy(defaults)
-    for key in pairs(noRarity.rarities) do
-        noRarity.rarities[key] = false
+    for rarityKey in pairs(noRarity.rarities) do
+        noRarity.rarities[rarityKey] = false
     end
     local rarityOk, rarityErr = F.Validate(noRarity)
     check("filter all rarities off rejected", not rarityOk and type(rarityErr) == "string", rarityErr)

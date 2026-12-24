@@ -186,6 +186,14 @@ function Compat.EnumValue(category, key)
     return nil
 end
 
+function Compat.AuctionSort(name, fallback)
+    local value = Compat.EnumValue("AuctionHouseSortOrder", name)
+    if value ~= nil then
+        return value
+    end
+    return fallback
+end
+
 function Compat.FormatSeconds(seconds)
     seconds = tonumber(seconds)
     if not seconds or seconds <= 0 then
