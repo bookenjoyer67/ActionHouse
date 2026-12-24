@@ -71,6 +71,15 @@ function Memory:Snapshot()
         bidRows = ns.Manage and type(ns.Manage.bidRows) == "table" and #ns.Manage.bidRows or 0,
         sellRows = sellRows,
         auctionatorCache = tonumber(atorCache) or 0,
+        itemIndex = ns.db and type(ns.db.itemIndex) == "table" and type(ns.db.itemIndex.items) == "table"
+                and (function()
+                    local count = 0
+                    for _ in pairs(ns.db.itemIndex.items) do
+                        count = count + 1
+                    end
+                    return count
+                end)()
+            or 0,
     }
 end
 
@@ -146,13 +155,14 @@ function Memory:Format(snapshot)
             delta("logEntries")
         ),
         string.format(
-            "session data: market=%d probe=%d owned=%d bids=%d sell=%d auctionator=%d",
+            "session data: market=%d probe=%d owned=%d bids=%d sell=%d auctionator=%d itemIndex=%d",
             snapshot.marketCache,
             snapshot.marketProbe,
             snapshot.ownedRows,
             snapshot.bidRows,
             snapshot.sellRows,
-            snapshot.auctionatorCache
+            snapshot.auctionatorCache,
+            snapshot.itemIndex
         ),
     }
 end

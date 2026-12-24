@@ -4165,6 +4165,9 @@ function UI:OnAuctionHouseClosed()
     if ns.Auctionator and type(ns.Auctionator.Invalidate) == "function" then
         ns.Auctionator:Invalidate(false)
     end
+    if ns.ItemIndex and type(ns.ItemIndex.ClearSessionCache) == "function" then
+        ns.ItemIndex:ClearSessionCache()
+    end
     if self.log then
         self.log = {}
     end
