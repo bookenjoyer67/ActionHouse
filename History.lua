@@ -16,6 +16,7 @@ local TREND_THRESHOLD_PCT = 0.5
 
 local storeCounts = setmetatable({}, { __mode = "k" })
 local storeRevisions = setmetatable({}, { __mode = "k" })
+local itemIDIndexes = setmetatable({}, { __mode = "k" })
 
 local function bumpRevision(store)
     storeRevisions[store] = (storeRevisions[store] or 0) + 1
@@ -507,18 +508,32 @@ function History:FindRecord(itemID, itemKey)
     if not itemID or not store then
         return nil
     end
-    local bestKey, bestRecord, bestUpdated
-    for candidateKey, candidate in pairs(store.items) do
-        if candidate.itemID == itemID then
-            local updated = tonumber(candidate.updated) or 0
-            if not bestUpdated or updated > bestUpdated then
-                bestKey = candidateKey
-                bestRecord = candidate
-                bestUpdated = updated
+    local revision = storeRevisions[store] or 0
+    local index = itemIDIndexes[store]
+    if not index or index.revision ~= revision then
+        local map = {}
+        for candidateKey, candidate in pairs(store.items) do
+            local candidateID = tonumber(candidate.itemID)
+            if candidateID then
+                local updated = tonumber(candidate.updated) or 0
+                local previous = map[candidateID]
+                if not previous or updated > previous.updated then
+                    map[candidateID] = {
+                        key = candidateKey,
+                        record = candidate,
+                        updated = updated,
+                    }
+                end
             end
         end
+        index = { revision = revision, map = map }
+        itemIDIndexes[store] = index
     end
-    return bestKey, bestRecord
+    local entry = index.map[itemID]
+    if entry then
+        return entry.key, entry.record
+    end
+    return nil
 end
 
 function History:ClearKey(key)
@@ -589,18 +604,48 @@ function History:FindByName(text)
     if text == "" then
         return nil
     end
-    local tracks = self:GetTracks()
-    for _, track in ipairs(tracks) do
-        if tostring(track.name or ""):lower() == text then
-            return track
+    local store = self:EnsureDB()
+    if not store then
+        return nil
+    end
+    local exactKey, exactRecord, exactUpdated
+    local partialKey, partialRecord, partialUpdated
+    for key, record in pairs(store.items) do
+        local name = tostring(record.name or "")
+        local lower = name:lower()
+        local updated = tonumber(record.updated) or 0
+        if lower == text then
+            if
+                not exactKey
+                or updated > (exactUpdated or 0)
+                or (updated == (exactUpdated or 0) and name < tostring(exactRecord.name or ""))
+            then
+                exactKey, exactRecord, exactUpdated = key, record, updated
+            end
+        elseif lower:find(text, 1, true) then
+            if
+                not partialKey
+                or updated > (partialUpdated or 0)
+                or (updated == (partialUpdated or 0) and name < tostring(partialRecord.name or ""))
+            then
+                partialKey, partialRecord, partialUpdated = key, record, updated
+            end
         end
     end
-    for _, track in ipairs(tracks) do
-        if tostring(track.name or ""):lower():find(text, 1, true) then
-            return track
-        end
+    local key, record, updated = exactKey, exactRecord, exactUpdated
+    if not key then
+        key, record, updated = partialKey, partialRecord, partialUpdated
     end
-    return nil
+    if not key then
+        return nil
+    end
+    return {
+        key = key,
+        itemID = record.itemID,
+        name = record.name,
+        updated = updated,
+        sampleCount = sampleCount(record),
+    }
 end
 
 local function samplePrice(sample, field)
