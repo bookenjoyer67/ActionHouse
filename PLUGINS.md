@@ -249,9 +249,10 @@ handle:AddMainTab({
 })
 ```
 
-- Core renders rows with the normal list, including navigation aliases, local filters, sorting, mouse selection, wheel scrolling, and details. Supported column keys include `index`, `name`, `qty`, `buy`, `vendor`, `typical`, `pct`, `profit`, `status`, `time`, and `value`; row fields with those names are rendered by core.
+- Core renders rows with the normal list, including navigation aliases, local filters, sorting, mouse selection, wheel scrolling, and details. Supported column keys include `index`, `name`, `qty`, `buy`, `vendor`, `typical`, `pct`, `net`, `profit`, `source`, `status`, `time`, and `value`; row fields with those names are rendered by core.
 - `defaultSort.field` can name any row field, including custom numeric fields such as `profit`.
 - `context.getBuyRows()` returns copies of the current Buy rows with item identity, unit price, quantity, vendor price, and a `value` summary (`typical`, `pct`, `count`, `span`, `auctionatorCount`) when confident history exists. Plugins cannot mutate live rows.
+- `context.getDealUniverse()` returns a bounded, cached snapshot merging live Buy rows, Auctionator scan data, and ActionHouse history. Each entry includes item identity, vendor price, `quote` (`price`, `qty`, `source` = `buy`/`auctionator`/`history`, `age` in seconds), and `history.recent`/`history.thirty` summaries (`current`, `median`, `count`, `trend`, `slopePct`, last quote time/qty). Snapshots are copies; plugins cannot mutate live data.
 - `context` also provides `tabId`, `pluginId`, `apiVersion`, `formatMoney`, `notify`, `setMessage`, `getTab`, `getMode`, `getAuctionHouseState`, and `isPluginEnabled`.
 - `Enter`/`Space` and right-click on a plugin tab row open the selected item in the normal Buy flow through ActionHouse’s existing search/confirmation handling. Plugin tabs do not receive direct protected auction calls.
 - Plugin main tabs are always placed to the right of the core Buy, Sell, Owned, and Bids tabs, in plugin registration order. The placement is standard for every plugin addon; descriptors do not choose a core-tab insertion point.

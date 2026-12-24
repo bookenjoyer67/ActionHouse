@@ -2733,87 +2733,213 @@ local function RunDealFinderUnitTests()
     local Deals = pluginNs.Deals
     local db = Deals:Init()
     check(
-        "deal finder initializes discount default",
-        db.version == 1 and Deals:GetFlipDiscount() == 30
+        "deal finder initializes settings defaults",
+        db.version == 1
+            and Deals:GetFlipDiscount() == 30
+            and Deals:GetFlipMaxAge() == 7
+            and Deals:GetFlipQty() == 20
+            and Deals:GetFlipFalling() == false
     )
     check("deal finder rejects discount below minimum", Deals:SetFlipDiscount(4) == false)
     check("deal finder rejects discount above maximum", Deals:SetFlipDiscount(91) == false)
     check("deal finder rejects fractional discount", Deals:SetFlipDiscount(30.5) == false)
     check("deal finder accepts valid discount", Deals:SetFlipDiscount(30) == true and Deals:GetFlipDiscount() == 30)
+    check("deal finder rejects bad max age", Deals:SetFlipMaxAge(0) == false and Deals:SetFlipMaxAge(31) == false)
+    check("deal finder accepts valid max age", Deals:SetFlipMaxAge(7) == true)
+    check("deal finder rejects bad quantity cap", Deals:SetFlipQty(0) == false and Deals:SetFlipQty(1001) == false)
+    check("deal finder accepts valid quantity cap", Deals:SetFlipQty(20) == true)
+    check("deal finder stores falling setting", Deals:SetFlipFalling(true) == true and Deals:GetFlipFalling() == true)
+    Deals:SetFlipFalling(false)
 
-    local sourceRows = {
+    local function stableSummary(median, current, count, trend)
+        return {
+            count = count or 5,
+            median = median,
+            current = current or median,
+            trend = trend or "stable",
+            slopePct = 0,
+            lastQty = 100,
+        }
+    end
+    local universe = {
         {
             name = "Deep Discount",
             itemID = 2770,
             qty = 10,
-            unitPrice = 500,
-            value = { typical = 1000 },
+            quote = { price = 500, qty = 10, source = "buy", age = 0 },
+            history = { recent = stableSummary(1000, 1000, 5) },
         },
         {
             name = "Small Discount",
             itemID = 2771,
-            qty = 3,
-            unitPrice = 750,
-            value = { typical = 1000 },
+            quote = { price = 750, qty = 3, source = "history", age = 3600 },
+            history = { recent = stableSummary(1000, 1000, 5) },
         },
         {
             name = "Cut Eats Margin",
             itemID = 2772,
-            qty = 1,
-            unitPrice = 960,
-            value = { typical = 1000 },
+            quote = { price = 960, qty = 1, source = "buy", age = 0 },
+            history = { recent = stableSummary(1000, 1000, 5) },
+        },
+        {
+            name = "Falling Market",
+            itemID = 2773,
+            quote = { price = 500, qty = 10, source = "auctionator", age = 60 },
+            history = { recent = stableSummary(1000, 900, 6, "falling") },
+        },
+        {
+            name = "Stale Quote",
+            itemID = 2774,
+            quote = { price = 500, qty = 10, source = "history", age = 8 * 86400 },
+            history = { recent = stableSummary(1000, 1000, 5) },
+        },
+        {
+            name = "Thin History",
+            itemID = 2775,
+            quote = { price = 500, qty = 10, source = "buy", age = 0 },
+            history = { recent = stableSummary(1000, 1000, 2) },
+        },
+        {
+            name = "Capped Quantity",
+            itemID = 2776,
+            quote = { price = 500, qty = 1002, source = "buy", age = 0 },
+            history = { recent = stableSummary(1000, 1000, 5) },
         },
         {
             name = "No History",
-            itemID = 2773,
-            qty = 5,
-            unitPrice = 100,
+            itemID = 2777,
+            quote = { price = 100, qty = 5, source = "buy", age = 0 },
         },
     }
-    local flip = Deals:FlipCandidates(sourceRows, 30, function(value)
+    local flip = Deals:FlipCandidates(universe, { discount = 30, maxAgeDays = 7, qtyCap = 20 }, function(value)
         return value .. "c"
     end)
     check(
-        "deal finder flip applies discount threshold and positive net profit",
-        #flip == 1 and flip[1].name == "Deep Discount"
+        "deal finder flip requires recent discount quality and positive net",
+        #flip == 2 and flip[1].name == "Capped Quantity" and flip[2].name == "Deep Discount"
     )
+    local deep
+    for _, row in ipairs(flip) do
+        if row.name == "Deep Discount" then
+            deep = row
+        end
+    end
     check(
-        "deal finder flip computes 5% cut net and total profit",
-        flip[1].buy == 500
-            and flip[1].typical == 1000
-            and flip[1].profitUnit == 450
-            and flip[1].profit == 4500
-            and flip[1].pct == -50
-            and flip[1].marketDetail:find("after 5% cut", 1, true) ~= nil
+        "deal finder flip uses conservative recent resale after undercut and cut",
+        deep
+            and deep.buy == 500
+            and deep.typical == 1000
+            and deep.net == 449
+            and deep.profit == 4490
+            and deep.qty == 10
+            and deep.estimateQty == 10
+            and deep.source == "Buy"
     )
-    local lowThreshold = Deals:FlipCandidates(sourceRows, 5, nil)
+    local capped = flip[1]
     check(
-        "deal finder flip excludes negative post-cut profit even below threshold",
-        #lowThreshold == 2 and lowThreshold[1].name == "Deep Discount" and lowThreshold[2].name == "Small Discount"
+        "deal finder flip caps quantity for total estimate",
+        capped
+            and capped.name == "Capped Quantity"
+            and capped.qty == 1002
+            and capped.estimateQty == 20
+            and capped.profit == 8980
     )
-    sourceRows[1].name = "Mutated"
-    check("deal finder flip copies source rows", flip[1].name == "Deep Discount")
+    local lowThreshold = Deals:FlipCandidates(universe, {
+        discount = 3,
+        maxAgeDays = 7,
+        qtyCap = 20,
+        allowFalling = true,
+    }, nil)
+    local small
+    for _, row in ipairs(lowThreshold) do
+        if row.name == "Small Discount" then
+            small = row
+        end
+    end
+    check(
+        "deal finder flip rejects falling by default and can allow it",
+        #lowThreshold == 4 and small ~= nil
+    )
+    local excluded = {}
+    for _, row in ipairs(lowThreshold) do
+        excluded[row.name] = true
+    end
+    check(
+        "deal finder flip excludes stale, thin, no-history, and negative-margin rows",
+        not excluded["Cut Eats Margin"]
+            and not excluded["Stale Quote"]
+            and not excluded["Thin History"]
+            and not excluded["No History"]
+            and excluded["Falling Market"]
+    )
+    universe[1].name = "Mutated"
+    check("deal finder flip copies source rows", deep.name == "Deep Discount")
 
-    local vendorRows = {
-        { name = "Vendor A", itemID = 1, qty = 3, unitPrice = 500, vendorPrice = 700 },
-        { name = "Vendor B", itemID = 2, qty = 10, unitPrice = 100, vendorPrice = 150 },
-        { name = "No Profit", itemID = 3, qty = 10, unitPrice = 200, vendorPrice = 200 },
-        { name = "No Vendor", itemID = 4, qty = 10, unitPrice = 100, vendorPrice = 0 },
+    local vendorUniverse = {
+        {
+            name = "Vendor A",
+            itemID = 1,
+            vendorPrice = 700,
+            quote = { price = 500, qty = 3, source = "buy", age = 0 },
+        },
+        {
+            name = "Vendor B",
+            itemID = 2,
+            vendorPrice = 150,
+            quote = { price = 100, qty = 10, source = "buy", age = 0 },
+        },
+        {
+            name = "Vendor History",
+            itemID = 3,
+            vendorPrice = 150,
+            quote = { price = 100, qty = 10, source = "history", age = 3600 },
+        },
+        {
+            name = "Vendor Stale",
+            itemID = 4,
+            vendorPrice = 700,
+            quote = { price = 100, qty = 10, source = "history", age = 8 * 86400 },
+        },
+        {
+            name = "No Profit",
+            itemID = 5,
+            vendorPrice = 200,
+            quote = { price = 200, qty = 10, source = "buy", age = 0 },
+        },
+        {
+            name = "No Vendor",
+            itemID = 6,
+            vendorPrice = 0,
+            quote = { price = 100, qty = 10, source = "buy", age = 0 },
+        },
     }
-    local vendor = Deals:VendorCandidates(vendorRows, function(value)
+    local vendor = Deals:VendorCandidates(vendorUniverse, { maxAgeDays = 7 }, function(value)
         return value .. "c"
     end)
     check(
         "deal finder vendor filters below-vendor rows and sorts by total profit",
-        #vendor == 2 and vendor[1].name == "Vendor A" and vendor[2].name == "Vendor B"
+        #vendor == 3 and vendor[1].name == "Vendor A" and vendor[2].name == "Vendor B"
     )
     check(
-        "deal finder vendor computes unit and total profit",
+        "deal finder vendor uses vendor price without auction cut",
         vendor[1].buy == 500
             and vendor[1].vendor == 700
             and vendor[1].profitUnit == 200
             and vendor[1].profit == 600
-            and vendor[1].marketDetail:find("est vendor profit", 1, true) ~= nil
+            and vendor[1].source == "Buy"
+    )
+    local vendorHistory
+    for _, row in ipairs(vendor) do
+        if row.name == "Vendor History" then
+            vendorHistory = row
+        end
+    end
+    check(
+        "deal finder vendor uses conservative non-live quantity and source age",
+        vendorHistory
+            and vendorHistory.qty == 1
+            and vendorHistory.profit == 50
+            and vendorHistory.source == "History 1h"
     )
 
     local registered
@@ -2862,6 +2988,14 @@ local function RunDealFinderUnitTests()
             and registered.settings.items[1].min == 5
             and registered.settings.items[1].max == 90
             and registered.settings.items[1].step == 5
+            and registered.settings.items[2].id == "flipmaxage"
+            and registered.settings.items[2].min == 1
+            and registered.settings.items[2].max == 30
+            and registered.settings.items[3].id == "flipqty"
+            and registered.settings.items[3].min == 1
+            and registered.settings.items[3].max == 1000
+            and registered.settings.items[4].id == "flipfalling"
+            and registered.settings.items[4].kind == "switch"
     )
     check(
         "deal finder registers Flip and Vendor main tabs",
@@ -2873,23 +3007,30 @@ local function RunDealFinderUnitTests()
             and tabs.flip.defaultSort.asc == false
     )
     local context = {
-        getBuyRows = function()
+        getDealUniverse = function()
             return {
                 {
                     name = "Copper Ore",
                     itemID = 2770,
-                    qty = 10,
-                    unitPrice = 500,
-                    value = { typical = 1000 },
+                    quote = { price = 500, qty = 10, source = "buy", age = 0 },
+                    history = { recent = stableSummary(1000, 1000, 5) },
                 },
                 {
                     name = "Vendor Item",
                     itemID = 2771,
-                    qty = 5,
-                    unitPrice = 1000,
                     vendorPrice = 1500,
+                    quote = { price = 1000, qty = 5, source = "buy", age = 0 },
+                },
+                {
+                    name = "History Vendor",
+                    itemID = 2772,
+                    vendorPrice = 1200,
+                    quote = { price = 1000, qty = 50, source = "auctionator", age = 120 },
                 },
             }
+        end,
+        getBuyRows = function()
+            return {}
         end,
         formatMoney = function(value)
             return value .. "c"
@@ -2898,13 +3039,26 @@ local function RunDealFinderUnitTests()
     local flipRows = tabs.flip.getRows(context)
     local vendorRowsFromTab = tabs.vendor.getRows(context)
     check("deal finder Flip tab produces candidates", #flipRows == 1 and flipRows[1].name == "Copper Ore")
-    check("deal finder Vendor tab produces candidates", #vendorRowsFromTab == 1 and vendorRowsFromTab[1].name == "Vendor Item")
+    check(
+        "deal finder Vendor tab produces candidates from broad universe",
+        #vendorRowsFromTab == 2 and vendorRowsFromTab[1].name == "Vendor Item"
+    )
     registered.settings.items[1].set(60)
     check(
         "deal finder setting updates threshold and active tab rows",
         Deals:GetFlipDiscount() == 60 and #tabs.flip.getRows(context) == 0
     )
     registered.settings.items[1].set(30)
+    registered.settings.items[2].set(1)
+    registered.settings.items[3].set(5)
+    registered.settings.items[4].set(true)
+    check(
+        "deal finder freshness, quantity, and falling settings apply",
+        Deals:GetFlipMaxAge() == 1 and Deals:GetFlipQty() == 5 and Deals:GetFlipFalling() == true
+    )
+    registered.settings.items[2].set(7)
+    registered.settings.items[3].set(20)
+    registered.settings.items[4].set(false)
     tabs.flip.getRows(context)
     check(
         "deal finder registers flip/vendor commands and status",
@@ -2921,7 +3075,7 @@ local function RunDealFinderUnitTests()
         "deal finder status reports threshold and candidate counts",
         status:find("flip threshold: 30%", 1, true) ~= nil
             and status:find("flip rows: 1", 1, true) ~= nil
-            and status:find("vendor rows: 1", 1, true) ~= nil,
+            and status:find("vendor rows: 2", 1, true) ~= nil,
         tostring(status)
     )
 
