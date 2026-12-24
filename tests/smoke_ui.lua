@@ -7547,6 +7547,13 @@ do
             updatedSummary ~= firstSummary and updatedSummary:find("(5)", 1, true) ~= nil,
             updatedSummary
         )
+        local savedClock = ns.History.clock
+        ns.History.clock = function()
+            return now + 31 * 86400
+        end
+        local expiredSummary = ns.UI.HistoryPanel.SummaryForRow(summaryRow)
+        ns.History.clock = savedClock
+        check("history row summary cache expires with rolling window", expiredSummary == "", expiredSummary)
     end)()
     ns.Value:ClearCache()
     ns.Auction:ClearPending()

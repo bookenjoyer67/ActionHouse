@@ -835,6 +835,7 @@ function List:Refresh()
                 render.iconID ~= data.itemID
                 or render.iconLink ~= data.itemLink
                 or render.iconProvided ~= data.icon
+                or not render.icon
             then
                 render.iconID = data.itemID
                 render.iconLink = data.itemLink

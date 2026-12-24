@@ -440,6 +440,21 @@ History:Record(2771, { min = 2000, market = 2000, src = "view", name = "Test Ite
 eq("history find by name", History:FindByName("Copper") ~= nil, true)
 eq("history clear all", History:ClearAll(), 2)
 eq("history count after clear all", History:Count(), 0)
+do
+    for index = 1, 501 do
+        History:Record(10000 + index, {
+            t = index,
+            min = 100,
+            market = 100,
+            src = "view",
+        }, { deferLimit = true })
+    end
+    local revisionBeforeLimit = History:Revision()
+    History:EnforceItemLimit(nil)
+    check("history limit removal bumps revision", History:Revision() > revisionBeforeLimit)
+    check("history limit removes oldest record", History:FindRecord(10001) == nil and History:Count() == 500)
+    History:ClearAll()
+end
 History.clock = nil
 
 -- Auctionator bridge, history import, and fallback pricing -------------------
@@ -1720,6 +1735,9 @@ do
     eq("item index completion respects limit", #ItemIndex:Complete("co", 1), 1)
     check("item index allows same name under another id", ItemIndex:Observe(9999, "Copper Bar") == true)
     eq("item index deduped completion count", #ItemIndex:Complete("copper"), 2)
+    local observedRows = { { itemID = 4242, name = "Observed Row" } }
+    eq("item index observes rows", ItemIndex:ObserveRows(observedRows), 1)
+    eq("item index skips unchanged observed rows", ItemIndex:ObserveRows(observedRows), 0)
 
     ns.db.priceHistory = {
         items = {

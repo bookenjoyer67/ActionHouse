@@ -30,6 +30,7 @@ local summaryCache = {}
 local summaryCacheCount = 0
 local summaryCacheStore = nil
 local summaryCacheRevision = nil
+local summaryCacheBucket = nil
 
 local function S(value)
     return ns.Fonts:Scale(value)
@@ -653,11 +654,17 @@ function HistoryPanel.SummaryForRow(row)
     end
     local store = ns.db and ns.db.priceHistory
     local revision = ns.History:Revision()
-    if store ~= summaryCacheStore or revision ~= summaryCacheRevision then
+    local bucket = math.floor(ns.History:Now() / 60)
+    if
+        store ~= summaryCacheStore
+        or revision ~= summaryCacheRevision
+        or bucket ~= summaryCacheBucket
+    then
         summaryCache = {}
         summaryCacheCount = 0
         summaryCacheStore = store
         summaryCacheRevision = revision
+        summaryCacheBucket = bucket
     end
     local cacheKey = ns.History:KeyFor(row.itemID, row.itemKey) or ("item:" .. tostring(row.itemID))
     local cached = summaryCache[cacheKey]

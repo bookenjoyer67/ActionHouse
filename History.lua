@@ -316,6 +316,9 @@ function History:EnforceItemLimit(keepKey)
         removed = removed + 1
     end
     storeCounts[store] = count - removed
+    if removed > 0 then
+        bumpRevision(store)
+    end
 end
 
 function History:Record(itemID, sample, opts)

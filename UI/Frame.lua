@@ -1824,7 +1824,12 @@ function UI:RefreshDetails()
         and type(ns.Auctionator.Price) == "function"
     then
         local revision = ns.Auctionator.revision or 0
-        if row.__detailAuctionatorRevision ~= revision then
+        if
+            row.__detailAuctionatorRevision ~= revision
+            or row.__detailAuctionatorID ~= row.itemID
+            or row.__detailAuctionatorLink ~= row.itemLink
+            or row.__detailAuctionatorKey ~= row.itemKey
+        then
             local info = ns.Auctionator:Price(row.itemID, {
                 itemKey = row.itemKey,
                 itemLink = row.itemLink,
@@ -1832,6 +1837,9 @@ function UI:RefreshDetails()
             })
             row.__detailAuctionatorLabel = info and ns.Auctionator:Label(info) or false
             row.__detailAuctionatorRevision = revision
+            row.__detailAuctionatorID = row.itemID
+            row.__detailAuctionatorLink = row.itemLink
+            row.__detailAuctionatorKey = row.itemKey
         end
         local label = row.__detailAuctionatorLabel
         if label then

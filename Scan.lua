@@ -275,6 +275,7 @@ function Scan:Poll()
             end
         elseif not state.kind then
             state.kind = kind
+            state.revision = (state.revision or 0) + 1
         end
     elseif state.active and (incrementalBusy ~= nil or replicateBusy ~= nil) then
         finishSession(state.kind, "complete")
@@ -540,6 +541,7 @@ function Scan:Start(mode, opts)
             state.active = false
             state.progress = 0
             state.hasProgress = false
+            state.revision = (state.revision or 0) + 1
         end
         return false, "Auctionator scan failed to start: " .. tostring(err)
     end
@@ -547,7 +549,11 @@ function Scan:Start(mode, opts)
     if not state.active then
         beginSession(kind, opts.subtle)
     else
-        state.subtle = opts.subtle and true or false
+        local subtle = opts.subtle and true or false
+        if state.subtle ~= subtle then
+            state.subtle = subtle
+            state.revision = (state.revision or 0) + 1
+        end
     end
     state.progress = state.progress or 0
     return true, "Auctionator " .. labelFor(kind) .. " started."
