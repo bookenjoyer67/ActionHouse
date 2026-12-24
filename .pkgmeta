@@ -1,7 +1,7 @@
 # BigWigs packager manifest for ActionHouse.
 # Everything not listed here ships inside ActionHouse-<version>.zip, which
-# contains the top-level ActionHouse, ActionHouse_Auctionator,
-# ActionHouse_CheapUpgrades, and ActionHouse_DealJournal folders.
+# contains the top-level ActionHouse, ActionHouse_Auctionator, and
+# ActionHouse_CheapUpgrades folders.
 ignore:
   - .github
   - .pkgmeta
@@ -19,4 +19,3 @@ ignore:
 move-folders:
   ActionHouse/ActionHouse_Auctionator: ActionHouse_Auctionator
   ActionHouse/ActionHouse_CheapUpgrades: ActionHouse_CheapUpgrades
-  ActionHouse/ActionHouse_DealJournal: ActionHouse_DealJournal

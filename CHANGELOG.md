@@ -1,10 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Add the ActionHouse: Deal Journal companion addon with account-wide snapshots, notes, filtering, settings, commands, event tracking, and `:probe` status lines
-- Add `ActionHouseAPI.OpenPluginPage` so plugin commands can open their own plugin page
-
 ## 1.1.1
 
 - Expand plugin API with scoped handles and capabilities
