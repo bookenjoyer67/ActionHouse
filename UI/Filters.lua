@@ -17,6 +17,29 @@ local colors = ns.Theme.Current
 
 local setColor = ns.SetTextColor
 
+local function isNumericItem(item)
+    return item ~= nil and (item.kind == "level" or item.kind == "number")
+end
+
+local function copyFilterTable(source)
+    if type(source) ~= "table" then
+        return source
+    end
+    local copy = {}
+    for key, value in pairs(source) do
+        if type(value) == "table" then
+            local nested = {}
+            for nestedKey, nestedValue in pairs(value) do
+                nested[nestedKey] = nestedValue
+            end
+            copy[key] = nested
+        else
+            copy[key] = value
+        end
+    end
+    return copy
+end
+
 function Filters:New(parent)
     local self = setmetatable({}, Filters)
     self.frame = CreateFrame("Frame", nil, parent)
@@ -82,7 +105,7 @@ function Filters:New(parent)
             end
             local itemIndex = (self.top or 1) + index - 1
             local item = self.items[itemIndex]
-            if item and item.kind == "level" then
+            if item and isNumericItem(item) then
                 self:AdjustLevel(item.which, -self:AdjustStep())
             end
         end)
@@ -99,7 +122,7 @@ function Filters:New(parent)
             end
             local itemIndex = (self.top or 1) + index - 1
             local item = self.items[itemIndex]
-            if item and item.kind == "level" then
+            if item and isNumericItem(item) then
                 self:AdjustLevel(item.which, self:AdjustStep())
             end
         end)
@@ -112,7 +135,7 @@ function Filters:New(parent)
         row.valueHit:Hide()
         row.valueHit:SetScript("OnEnter", function()
             row.valueHovered = true
-            if row.itemIndex and self.items[row.itemIndex] and self.items[row.itemIndex].kind == "level" then
+            if row.itemIndex and self.items[row.itemIndex] and isNumericItem(self.items[row.itemIndex]) then
                 self.hoveredLevelIndex = row.itemIndex
             end
         end)
@@ -124,7 +147,7 @@ function Filters:New(parent)
         end)
         row.valueHit:SetScript("OnMouseWheel", function(_, delta)
             local item = row.itemIndex and self.items[row.itemIndex]
-            if not item or item.kind ~= "level" then
+            if not item or not isNumericItem(item) then
                 return
             end
             self.cursor = row.itemIndex
@@ -138,7 +161,7 @@ function Filters:New(parent)
             self:Render()
             if ns.Keys.IsRightClick(button) then
                 local item = self.items[row.itemIndex]
-                if item and item.kind == "level" then
+                if item and isNumericItem(item) then
                     self:BeginLevelEdit(item.which)
                 elseif item then
                     self:ToggleSelected()
@@ -164,7 +187,7 @@ function Filters:New(parent)
             local item = self.items[itemIndex]
             self.cursor = itemIndex
             if ns.Keys.IsRightClick(button) and item then
-                if item.kind == "level" then
+                if isNumericItem(item) then
                     self:BeginLevelEdit(item.which)
                 else
                     self:ToggleSelected()
@@ -187,7 +210,7 @@ function Filters:New(parent)
                 itemIndex = (self.top or 1) + index - 1
                 item = self.items[itemIndex]
             end
-            if not item or item.kind ~= "level" then
+            if not item or not isNumericItem(item) then
                 return
             end
             self.cursor = itemIndex
@@ -376,7 +399,81 @@ function Filters:LevelDisplay(which, value)
     return value and tostring(value) or "any"
 end
 
+function Filters:NumberDisplay(field, value)
+    value = tonumber(value)
+    if value == nil or (field.zeroIsAny and value == 0) then
+        return "any"
+    end
+    if field.money then
+        return ns.Money.FormatShort(value)
+    end
+    return tostring(value) .. tostring(field.suffix or "")
+end
+
+function Filters:ChoiceDisplay(field, value)
+    for _, option in ipairs(field.options or {}) do
+        if option.value == value then
+            return option.label
+        end
+    end
+    return tostring(value or "")
+end
+
+function Filters:BuildPluginItems()
+    local draft = self.draft or {}
+    local items = {}
+    for _, field in ipairs(self.provider and self.provider.fields or {}) do
+        if field.kind == "multi" then
+            local group = type(draft[field.id]) == "table" and draft[field.id] or {}
+            for _, option in ipairs(field.options or {}) do
+                items[#items + 1] = {
+                    kind = "multi",
+                    group = field.id,
+                    key = option.value,
+                    label = field.label .. "  ·  " .. option.label,
+                    checked = group[option.value] ~= false,
+                }
+            end
+        elseif field.kind == "choice" then
+            items[#items + 1] = {
+                kind = "choice",
+                field = field.id,
+                label = field.label,
+                options = field.options,
+                value = self:ChoiceDisplay(field, draft[field.id]),
+            }
+        elseif field.kind == "toggle" then
+            items[#items + 1] = {
+                kind = "toggle",
+                key = field.id,
+                label = field.label,
+                checked = draft[field.id] == true,
+            }
+        elseif field.kind == "number" then
+            local value = draft[field.id]
+            items[#items + 1] = {
+                kind = "number",
+                which = field.id,
+                field = field.id,
+                label = field.label,
+                value = self:NumberDisplay(field, value),
+                min = field.min,
+                max = field.max,
+                step = field.step,
+                money = field.money == true,
+                zeroIsAny = field.zeroIsAny == true,
+                suffix = field.suffix,
+                maxDigits = field.maxDigits or (field.money and 14 or 6),
+            }
+        end
+    end
+    return items
+end
+
 function Filters:BuildItems()
+    if self.providerKind == "plugin" and self.provider then
+        return self:BuildPluginItems()
+    end
     local draft = self.draft
     local items = {
         {
@@ -456,8 +553,15 @@ function Filters:Render()
     end
     self:Clamp()
     local visible = self.visibleRows or ROW_COUNT
+    local activeText
+    if self.providerKind == "plugin" and self.provider and type(self.provider.summary) == "function" then
+        local ok, value = pcall(self.provider.summary, self.provider.get and self.provider.get() or self.draft)
+        activeText = ok and value or "defaults"
+    else
+        activeText = ns.Auction:GetFilterSummary()
+    end
     local noteText = "Changes are staged until applied.  Press A to apply.  Active: "
-        .. tostring(ns.Auction:GetFilterSummary() or "defaults")
+        .. tostring(activeText or "defaults")
     if self.noteText ~= noteText then
         self.noteText = noteText
         self.note:SetText(noteText)
@@ -471,7 +575,7 @@ function Filters:Render()
             self.hoveredIndex = item and itemIndex or nil
         end
         if frame.valueHovered then
-            self.hoveredLevelIndex = item and item.kind == "level" and itemIndex or nil
+            self.hoveredLevelIndex = item and isNumericItem(item) and itemIndex or nil
         end
         local render = rawget(frame, "render")
         if not render then
@@ -500,11 +604,11 @@ function Filters:Render()
             end
             if render.item ~= item or render.label == nil then
                 local label = item.label
-                if item.kind == "toggle" or item.kind == "rarity" then
+                if item.kind == "toggle" or item.kind == "rarity" or item.kind == "multi" then
                     label = (item.checked and "[x] " or "[ ] ") .. label
                 end
                 local value = tostring(item.value or "")
-                if item.kind == "level" and self.editing == item.which then
+                if isNumericItem(item) and self.editing == item.which then
                     value = ""
                 end
                 render.item = item
@@ -518,8 +622,8 @@ function Filters:Render()
                 end
             end
             setColor(frame.label, highlighted and (theme.selectedText or theme.text) or theme.text)
-            setColor(frame.value, item.kind == "level" and theme.gold or theme.dim)
-            if item.kind == "level" then
+            setColor(frame.value, isNumericItem(item) and theme.gold or theme.dim)
+            if isNumericItem(item) then
                 frame.valueHit:ClearAllPoints()
                 frame.valueHit:SetPoint("LEFT", S(VALUE_LEFT + 18), 0)
                 frame.valueHit:SetSize(S(VALUE_WIDTH), frame:GetHeight())
@@ -563,37 +667,78 @@ function Filters:AdjustStep()
     return ns.Compat.IsShiftDown and ns.Compat.IsShiftDown() and 5 or 1
 end
 
+function Filters:ItemForEdit(which)
+    for _, item in ipairs(self.items or {}) do
+        if isNumericItem(item) and item.which == which then
+            return item
+        end
+    end
+    return nil
+end
+
+function Filters:FieldKey(item)
+    if item.kind == "level" then
+        return item.which == "min" and "minLevel" or "maxLevel"
+    end
+    return item.field or item.which
+end
+
+function Filters:ValidateDraft()
+    if self.providerKind == "plugin" and self.provider and type(self.provider.validate) == "function" then
+        local ok, valid, err = pcall(self.provider.validate, self.draft)
+        if not ok then
+            return false, tostring(valid)
+        end
+        if valid == false then
+            return false, err
+        end
+        return true
+    end
+    return ns.Filters.Validate(self.draft)
+end
+
 function Filters:AdjustLevel(which, delta)
-    local field = which == "min" and "minLevel" or "maxLevel"
-    local maxLevel = ns.Filters.MAX_LEVEL or 1000
-    local value = self.draft[field]
+    local item = self:ItemForEdit(which)
+    if not item then
+        return
+    end
+    local field = self:FieldKey(item)
+    local step = (tonumber(item.step) or 1) * (delta or 1)
+    local minValue = tonumber(item.min) or 1
+    local maxValue = tonumber(item.max) or (ns.Filters.MAX_LEVEL or 1000)
+    local previous = self.draft[field]
+    local value = previous
     if value == nil then
-        if which == "min" then
-            if delta > 0 then
-                value = 1
+        if item.kind == "level" then
+            if item.which == "min" then
+                if step > 0 then
+                    value = 1
+                else
+                    return
+                end
+            elseif step < 0 then
+                value = maxValue
             else
                 return
             end
-        elseif delta < 0 then
-            value = maxLevel
         else
-            return
+            value = 0
         end
     else
-        value = value + delta
+        value = value + step
     end
-    value = math.max(1, math.min(maxLevel, value))
-    local previous = self.draft[field]
+    value = math.max(minValue, math.min(maxValue, value))
     self.draft[field] = value
-    local ok, err = ns.Filters.Validate(self.draft)
+    local ok, err = self:ValidateDraft()
     if not ok then
         self.draft[field] = previous
-        ns.UI:SetMessage(err or "Invalid level range.", true)
+        ns.UI:SetMessage(err or "Invalid filters.", true)
         return
     end
     self.itemsDirty = true
-    local label = which == "min" and "Minimum level" or "Maximum level"
-    ns.UI:SetMessage(label .. ": " .. tostring(value))
+    local label = item.label or field
+    local display = item.money and ns.Money.FormatShort(value) or tostring(value) .. tostring(item.suffix or "")
+    ns.UI:SetMessage(label .. ": " .. display)
     self:Render()
     if ns.UI then
         ns.UI:FocusKeys()
@@ -611,7 +756,7 @@ function Filters:PositionEditor()
     end
     local itemIndex
     for index, item in ipairs(self.items) do
-        if item.kind == "level" and item.which == self.editing then
+        if isNumericItem(item) and item.which == self.editing then
             itemIndex = index
             break
         end
@@ -634,16 +779,26 @@ function Filters:PositionEditor()
 end
 
 function Filters:BeginLevelEdit(which, initialText)
-    local field = which == "min" and "minLevel" or "maxLevel"
+    local item = self:ItemForEdit(which)
+    if not item then
+        return
+    end
+    local field = self:FieldKey(item)
     local initial = initialText
     if initial == nil then
-        initial = self.draft[field] and tostring(self.draft[field]) or ""
+        local value = self.draft[field]
+        if item.money then
+            initial = value and tonumber(value) > 0 and ns.Money.Format(value) or ""
+        else
+            initial = value and tostring(value) or ""
+        end
     end
     self.editing = which
     self.editPreview = initial
     self.itemsDirty = true
     self:Render()
     self:PositionEditor()
+    self.editorBox:SetMaxLetters(item.money and 14 or item.maxDigits or (item.kind == "level" and 4 or 6))
     self.editorBox:SetText(initial)
     self.editorToken = (self.editorToken or 0) + 1
     ns.Keys.DeferEditorFocus(self, self.editorToken, self.editorBox, initialText == nil, initial)
@@ -672,23 +827,63 @@ function Filters:CommitLevelEdit()
         return
     end
     local which = self.editing
-    local field = which == "min" and "minLevel" or "maxLevel"
-    local text = self.editorBox:GetText() or ""
-    local value, err = ns.Filters.ParseLevel(text)
+    local item = self:ItemForEdit(which)
+    if not item then
+        self:CloseLevelEditor(true)
+        return
+    end
+    local field = self:FieldKey(item)
+    local text = ns.Compat.Trim(self.editorBox:GetText() or "")
+    local value, err
+    if item.money then
+        if text == "" then
+            value = 0
+        else
+            value, err = ns.Money.Parse(text)
+        end
+    elseif item.kind == "level" then
+        value, err = ns.Filters.ParseLevel(text)
+    elseif text == "" then
+        value = 0
+    else
+        value = tonumber(text)
+        if not value then
+            err = "Invalid number"
+        else
+            value = math.floor(value)
+        end
+    end
     if err then
         ns.UI:SetMessage(err, true)
         self:CloseLevelEditor(true)
         return
     end
+    local minValue = tonumber(item.min)
+    local maxValue = tonumber(item.max)
+    if value ~= nil then
+        if minValue and value < minValue then
+            value = minValue
+        elseif maxValue and value > maxValue then
+            value = maxValue
+        end
+    end
     local previous = self.draft[field]
     self.draft[field] = value
-    local ok, validateErr = ns.Filters.Validate(self.draft)
+    local ok, validateErr = self:ValidateDraft()
     if not ok then
         self.draft[field] = previous
-        ns.UI:SetMessage(validateErr or "Invalid level range.", true)
+        ns.UI:SetMessage(validateErr or "Invalid filters.", true)
     else
-        local label = which == "min" and "Minimum level" or "Maximum level"
-        ns.UI:SetMessage(label .. ": " .. (value and tostring(value) or "any"))
+        local label = item.label or field
+        local display
+        if value == nil then
+            display = "any"
+        elseif item.money then
+            display = ns.Money.FormatShort(value)
+        else
+            display = tostring(value) .. tostring(item.suffix or "")
+        end
+        ns.UI:SetMessage(label .. ": " .. display)
     end
     self:CloseLevelEditor(true)
 end
@@ -715,25 +910,47 @@ function Filters:EditingKey(token, raw, isRepeat)
         self.editorBox:SetText(text)
         return true
     elseif token == "-" or token == "=" or token == "+" then
-        local maxLevel = ns.Filters.MAX_LEVEL or 1000
-        local current = tonumber(self.editorBox:GetText() or "") or 0
-        local nextValue = current + (token == "-" and -1 or 1)
-        nextValue = math.max(1, math.min(maxLevel, nextValue))
+        local item = self:ItemForEdit(self.editing)
+        local text = self.editorBox:GetText() or ""
+        local current
+        if item and item.money then
+            current = ns.Money.Parse(text) or tonumber(text) or 0
+        else
+            current = tonumber(text) or 0
+        end
+        local step = item and tonumber(item.step) or 1
+        local minValue = item and tonumber(item.min)
+        local maxValue = item and tonumber(item.max) or (ns.Filters.MAX_LEVEL or 1000)
+        local nextValue = current + (token == "-" and -step or step)
+        if minValue then
+            nextValue = math.max(minValue, nextValue)
+        end
+        nextValue = math.min(maxValue, nextValue)
         self.editorBox:SetText(tostring(nextValue))
         if self.editorBox.SetCursorPosition then
             self.editorBox:SetCursorPosition(#tostring(nextValue))
         end
         return true
     end
+    local item = self:ItemForEdit(self.editing)
     local char = token
     if char == "Space" then
         char = " "
     elseif type(raw) == "string" and #raw == 1 then
         char = raw
     end
-    if type(char) == "string" and #char == 1 and char:match("%d") then
+    local allowed = false
+    if type(char) == "string" and #char == 1 then
+        if item and item.money then
+            allowed = char:match("^[%dGgSsCc%s]$") ~= nil
+        else
+            allowed = char:match("^%d$") ~= nil
+        end
+    end
+    if allowed then
+        local maxLength = item and (item.money and 14 or item.maxDigits or (item.kind == "level" and 4 or 6)) or 4
         local text = (self.editorBox:GetText() or "") .. char
-        if #text <= 4 then
+        if #text <= maxLength then
             self.editorBox:SetText(text)
             if self.editorBox.SetCursorPosition then
                 self.editorBox:SetCursorPosition(#text)
@@ -743,18 +960,65 @@ function Filters:EditingKey(token, raw, isRepeat)
     return true
 end
 
+function Filters:CycleChoice(item, delta)
+    local options = item.options or {}
+    if #options == 0 then
+        return
+    end
+    local index = 1
+    for position, option in ipairs(options) do
+        if option.value == self.draft[item.field] then
+            index = position
+            break
+        end
+    end
+    index = index + (delta or 1)
+    if index > #options then
+        index = 1
+    elseif index < 1 then
+        index = #options
+    end
+    self.draft[item.field] = options[index].value
+    self.itemsDirty = true
+    self:Render()
+end
+
 function Filters:ToggleSelected()
     local item = self:Selected()
     if not item then
         return
     end
-    if item.kind == "level" then
+    if isNumericItem(item) then
         self:BeginLevelEdit(item.which)
         return
     end
     if item.kind == "toggle" then
         self.draft[item.key] = not self.draft[item.key]
         self.itemsDirty = true
+        self:Render()
+        return
+    end
+    if item.kind == "choice" then
+        self:CycleChoice(item, 1)
+        return
+    end
+    if item.kind == "multi" then
+        local group = type(self.draft[item.group]) == "table" and self.draft[item.group] or {}
+        local selected = 0
+        for _, value in pairs(group) do
+            if value ~= false then
+                selected = selected + 1
+            end
+        end
+        local current = group[item.key] ~= false
+        if current and selected <= 1 then
+            ns.UI:SetMessage("Keep at least one option selected.", true)
+            return
+        end
+        group[item.key] = not current
+        self.draft[item.group] = group
+        self.itemsDirty = true
+        ns.UI:SetMessage("")
         self:Render()
         return
     end
@@ -778,9 +1042,25 @@ function Filters:ToggleSelected()
 end
 
 function Filters:Apply()
-    local ok, err = ns.Filters.Validate(self.draft)
+    local ok, err = self:ValidateDraft()
     if not ok then
         ns.UI:SetMessage(err or "Invalid filters.", true)
+        return
+    end
+    if self.providerKind == "plugin" and self.provider then
+        local pcallOk, applied, applyErr = pcall(self.provider.set, self.draft)
+        if not pcallOk then
+            ns.UI:SetMessage("Could not apply filters: " .. tostring(applied), true)
+            return
+        end
+        if applied == false then
+            ns.UI:SetMessage(applyErr or "Could not apply filters.", true)
+            return
+        end
+        ns.UI:RefreshPluginMainTabData()
+        self:Hide()
+        ns.UI:SetMessage((self.provider.title or "Deal Finder") .. " applied.")
+        ns.UI:UpdateStatus()
         return
     end
     local applied, applyErr = ns.Auction:SetFilters(self.draft)
@@ -794,6 +1074,22 @@ function Filters:Apply()
 end
 
 function Filters:Clear()
+    if self.providerKind == "plugin" and self.provider then
+        local pcallOk, applied, err = pcall(self.provider.clear or self.provider.set, {})
+        if not pcallOk then
+            ns.UI:SetMessage("Could not clear filters: " .. tostring(applied), true)
+            return
+        end
+        if applied == false then
+            ns.UI:SetMessage(err or "Could not clear filters.", true)
+            return
+        end
+        ns.UI:RefreshPluginMainTabData()
+        self:Hide()
+        ns.UI:SetMessage((self.provider.title or "Deal Finder") .. " cleared.")
+        ns.UI:UpdateStatus()
+        return
+    end
     local applied, err = ns.Auction:ClearFilters()
     if not applied then
         ns.UI:SetMessage(err or "Could not clear filters.", true)
@@ -804,30 +1100,25 @@ function Filters:Clear()
     ns.UI:UpdateStatus()
 end
 
-function Filters:Show()
-    if not self.frame then
-        return false
-    end
-    if not ns.Filters or not ns.Auction or not ns.Auction.GetFilters then
-        return false
-    end
-    local applied = ns.Auction:GetFilters()
-    if not applied then
-        return false
-    end
+function Filters:ShowWithProvider(kind, provider, draft, title)
     if not self:IsShown() then
         self.previousMode = ns.UI and ns.UI.state and ns.UI.state.mode or nil
         if self.previousMode == "FILTERS" then
             self.previousMode = nil
         end
     end
-    self.draft = ns.Filters.Copy(applied)
+    self.providerKind = kind
+    self.provider = provider
+    self.title:SetText(title or "Buy Filters")
+    self.draft = draft
     self.editing = nil
     self.editPreview = nil
     self.itemsDirty = true
     self.cursor = 1
     self.top = 1
     self.pendingG = false
+    self.hoveredIndex = nil
+    self.hoveredLevelIndex = nil
     if ns.UI and ns.UI.listHeader then
         ns.UI.listHeader:Hide()
     end
@@ -841,6 +1132,40 @@ function Filters:Show()
         ns.UI:FocusKeys()
     end
     return true
+end
+
+function Filters:Show()
+    if not self.frame then
+        return false
+    end
+    if not ns.Filters or not ns.Auction or not ns.Auction.GetFilters then
+        return false
+    end
+    local applied = ns.Auction:GetFilters()
+    if not applied then
+        return false
+    end
+    return self:ShowWithProvider("buy", nil, ns.Filters.Copy(applied), "Buy Filters")
+end
+
+function Filters:ShowDeal(pluginTab)
+    if not self.frame or not pluginTab or type(pluginTab.filters) ~= "table" then
+        return false
+    end
+    local provider = pluginTab.filters
+    if type(provider.get) ~= "function" or type(provider.set) ~= "function" then
+        return false
+    end
+    local ok, draft = pcall(provider.get)
+    if not ok or type(draft) ~= "table" then
+        return false
+    end
+    return self:ShowWithProvider(
+        "plugin",
+        provider,
+        copyFilterTable(draft),
+        provider.title or ((pluginTab.name or "Deal Finder") .. " Filters")
+    )
 end
 
 function Filters:Hide(skipRefresh)
@@ -887,11 +1212,11 @@ function Filters:Key(token, isRepeat)
     if not self:IsEditingText() then
         local targetIndex = self.hoveredLevelIndex
         local target = targetIndex and self.items[targetIndex]
-        if not (target and target.kind == "level") then
+        if not isNumericItem(target) then
             targetIndex = self.cursor
             target = self.items[targetIndex]
         end
-        if target and target.kind == "level" then
+        if isNumericItem(target) then
             if token == "i" or token == "e" then
                 self.cursor = targetIndex
                 self:BeginLevelEdit(target.which)
@@ -905,8 +1230,15 @@ function Filters:Key(token, isRepeat)
     end
     if token == "-" or token == "=" or token == "+" then
         local item = self:Selected()
-        if item and item.kind == "level" then
+        if item and isNumericItem(item) then
             self:AdjustLevel(item.which, (token == "-" and -1 or 1) * self:AdjustStep())
+        end
+        return true
+    end
+    if token == "Left" or token == "Right" then
+        local item = self:Selected()
+        if item and item.kind == "choice" then
+            self:CycleChoice(item, token == "Right" and 1 or -1)
         end
         return true
     end

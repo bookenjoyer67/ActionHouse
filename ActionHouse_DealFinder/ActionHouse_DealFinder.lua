@@ -38,6 +38,168 @@ local DISENCHANT_COLUMNS = {
     { key = "source", label = "SRC", width = 0.13, align = "RIGHT" },
 }
 
+local FILTER_FIELDS = {
+    {
+        id = "categories",
+        kind = "multi",
+        label = "Category",
+        options = {
+            { value = "materials", label = "Materials" },
+            { value = "consumables", label = "Consumables" },
+            { value = "recipes", label = "Recipes" },
+            { value = "gems", label = "Gems" },
+            { value = "armor", label = "Armor" },
+            { value = "weapons", label = "Weapons" },
+            { value = "containers", label = "Containers" },
+            { value = "pets", label = "Pets" },
+            { value = "other", label = "Other" },
+        },
+    },
+    {
+        id = "sources",
+        kind = "multi",
+        label = "Source",
+        options = {
+            { value = "buy", label = "Buy" },
+            { value = "auctionator", label = "Auctionator" },
+            { value = "history", label = "History" },
+        },
+    },
+    {
+        id = "trend",
+        kind = "choice",
+        label = "Trend",
+        options = {
+            { value = "any", label = "Any" },
+            { value = "nofalling", label = "Exclude falling" },
+            { value = "rising", label = "Rising only" },
+            { value = "stable", label = "Stable only" },
+        },
+    },
+    {
+        id = "quality",
+        kind = "choice",
+        label = "Quality",
+        options = {
+            { value = 0, label = "Any" },
+            { value = 2, label = "Uncommon+" },
+            { value = 3, label = "Rare+" },
+            { value = 4, label = "Epic" },
+        },
+    },
+    {
+        id = "minDiscount",
+        kind = "number",
+        label = "Minimum discount",
+        min = 0,
+        max = 100,
+        step = 1,
+        suffix = "%",
+        zeroIsAny = true,
+    },
+    {
+        id = "minNet",
+        kind = "number",
+        label = "Minimum net profit/unit",
+        min = 0,
+        max = 99999999,
+        step = 100,
+        money = true,
+        zeroIsAny = true,
+    },
+    {
+        id = "minProfit",
+        kind = "number",
+        label = "Minimum estimated profit",
+        min = 0,
+        max = 99999999,
+        step = 100,
+        money = true,
+        zeroIsAny = true,
+    },
+    {
+        id = "minPrice",
+        kind = "number",
+        label = "Minimum buy price",
+        min = 0,
+        max = 99999999,
+        step = 100,
+        money = true,
+        zeroIsAny = true,
+    },
+    {
+        id = "maxPrice",
+        kind = "number",
+        label = "Maximum buy price",
+        min = 0,
+        max = 99999999,
+        step = 100,
+        money = true,
+        zeroIsAny = true,
+    },
+    {
+        id = "minQty",
+        kind = "number",
+        label = "Minimum quantity",
+        min = 0,
+        max = 10000,
+        step = 1,
+        zeroIsAny = true,
+    },
+    {
+        id = "maxAge",
+        kind = "number",
+        label = "Maximum quote age",
+        min = 0,
+        max = 30,
+        step = 1,
+        suffix = "d",
+        zeroIsAny = true,
+    },
+}
+
+local function filterProvider(tabId, title)
+    return {
+        title = title,
+        fields = FILTER_FIELDS,
+        get = function()
+            return Deals:GetFilter(tabId)
+        end,
+        set = function(state)
+            Deals:SetFilter(tabId, state)
+            return true
+        end,
+        clear = function()
+            Deals:ClearFilter(tabId)
+            return true
+        end,
+        validate = function(state)
+            local categories = 0
+            for _, value in pairs(state.categories or {}) do
+                if value ~= false then
+                    categories = categories + 1
+                end
+            end
+            local sources = 0
+            for _, value in pairs(state.sources or {}) do
+                if value ~= false then
+                    sources = sources + 1
+                end
+            end
+            if categories == 0 then
+                return false, "Keep at least one category selected."
+            end
+            if sources == 0 then
+                return false, "Keep at least one source selected."
+            end
+            return true
+        end,
+        summary = function(state)
+            return Deals:DescribeFilter(state)
+        end,
+    }
+end
+
 local function addonVersion()
     local cAddons = rawget(_G, "C_AddOns")
     local get = cAddons and cAddons.GetAddOnMetadata or rawget(_G, "GetAddOnMetadata")
@@ -64,32 +226,6 @@ local function enchantingSkill()
         end
     end
     return 0
-end
-
-local function filterKeyHandler(tabId)
-    return function(token, isRepeat, context)
-        if isRepeat or token ~= "F" then
-            return false
-        end
-        if type(context.openPrompt) ~= "function" then
-            return false
-        end
-        context.openPrompt({
-            prefix = "F",
-            text = Deals:GetFilter(tabId),
-            historyKey = "deal-filter-" .. tabId,
-            selectAll = true,
-            completion = function()
-                return Deals:FilterCompletions()
-            end,
-        }, function(text)
-            Deals:SetFilter(tabId, text)
-            context.refreshTab()
-            local value = Deals:GetFilter(tabId)
-            context.setMessage(value ~= "" and ("Filter: " .. value) or "Filter cleared.")
-        end)
-        return true
-    end
 end
 
 local function register()
@@ -217,9 +353,9 @@ local function register()
         defaultSort = { field = "profit", asc = false },
         hint = "Flip: F filter  ·  recent resale after undercut + 5% cut  ·  Enter opens in Buy  ·  r refresh",
         emptyText = "No Flip candidates match. Scan with Auctionator or build recent history; press F to adjust filters.",
-        onKey = filterKeyHandler("flip"),
+        filters = filterProvider("flip", "Flip Filters"),
         getFilter = function()
-            return Deals:GetFilter("flip")
+            return Deals:DescribeFilter(Deals:GetFilter("flip"))
         end,
         setFilter = function(expression)
             Deals:SetFilter("flip", expression)
@@ -237,9 +373,9 @@ local function register()
         defaultSort = { field = "profit", asc = false },
         hint = "Vendor: F filter  ·  quote below NPC vendor value  ·  Enter opens in Buy  ·  r refresh",
         emptyText = "No Vendor candidates match. Scan with Auctionator or search Buy; press F to adjust filters.",
-        onKey = filterKeyHandler("vendor"),
+        filters = filterProvider("vendor", "Vendor Filters"),
         getFilter = function()
-            return Deals:GetFilter("vendor")
+            return Deals:DescribeFilter(Deals:GetFilter("vendor"))
         end,
         setFilter = function(expression)
             Deals:SetFilter("vendor", expression)
@@ -257,9 +393,9 @@ local function register()
         defaultSort = { field = "profit", asc = false },
         hint = "Disenchant: F filter  ·  conservative material value after 5% cut  ·  Enter opens in Buy  ·  r refresh",
         emptyText = "No Disenchant candidates match. Auctionator/history needs fresh material prices and eligible armor/weapon quotes; press F to adjust filters.",
-        onKey = filterKeyHandler("disenchant"),
+        filters = filterProvider("disenchant", "Disenchant Filters"),
         getFilter = function()
-            return Deals:GetFilter("disenchant")
+            return Deals:DescribeFilter(Deals:GetFilter("disenchant"))
         end,
         setFilter = function(expression)
             Deals:SetFilter("disenchant", expression)
@@ -316,9 +452,9 @@ local function register()
             counts.flip,
             counts.vendor,
             counts.disenchant,
-            Deals:GetFilter("flip") ~= "" and Deals:GetFilter("flip") or "none",
-            Deals:GetFilter("vendor") ~= "" and Deals:GetFilter("vendor") or "none",
-            Deals:GetFilter("disenchant") ~= "" and Deals:GetFilter("disenchant") or "none"
+            Deals:DescribeFilter(Deals:GetFilter("flip")),
+            Deals:DescribeFilter(Deals:GetFilter("vendor")),
+            Deals:DescribeFilter(Deals:GetFilter("disenchant"))
         )
     end)
 end

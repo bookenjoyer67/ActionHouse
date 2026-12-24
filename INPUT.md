@@ -97,6 +97,9 @@ exercise them through simulated input, not by reading private script tables.
 - Plugin-contributed main tabs use the same main-list navigation, filter, sort,
   mouse, and wheel behavior; pressing Enter/Space or right-click on their rows
   hands the selected item to the normal Buy flow.
+- Deal Finder filter panels mirror the Buy Filters panel: staged changes with
+  `A` apply / `C` clear / `Esc` cancel, shared numeric money editors with
+  deferred focus, and the same mouse/wheel value ownership rules.
 
 ## Testing requirements
 
