@@ -369,7 +369,7 @@ local COMMANDS = {
     },
     {
         name = "tab",
-        usage = "tab <buy|sell|owned|bids>",
+        usage = "tab <name>",
         desc = "Switch tabs.",
         complete = function()
             if ns.UI and ns.UI.GetTabs then
@@ -379,7 +379,7 @@ local COMMANDS = {
         end,
         run = function(rest)
             local tab = rest:lower()
-            if not ns.State.TAB_LABELS[tab] or not ns.UI:TabAvailable(tab) then
+            if not ns.UI:TabAvailable(tab) then
                 ns.UI:SetMessage("Unknown tab: " .. rest, true)
                 return
             end
@@ -581,6 +581,10 @@ local COMMANDS = {
                 "rank",
                 "spec",
                 "replaces",
+                "profit",
+                "vendor",
+                "buy",
+                "typical",
             }
         end,
         run = function(rest)

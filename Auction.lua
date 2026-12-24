@@ -403,8 +403,8 @@ function Auction:GetItemMeta(itemID)
         return nil
     end
 
-    local ok, name, link, quality, itemLevel, _minLevel, _itemType, _itemSubType, _maxStack, _equipLoc, icon =
-        pcall(getInfo, itemID)
+    local ok, name, link, quality, itemLevel, _minLevel, _itemType, _itemSubType, _maxStack, _equipLoc, icon,
+        sellPrice = pcall(getInfo, itemID)
     if not ok or not name then
         self:PutCache("itemMeta", itemID, false)
         return nil
@@ -416,6 +416,7 @@ function Auction:GetItemMeta(itemID)
         quality = quality or 1,
         itemLevel = itemLevel or 0,
         icon = icon,
+        vendorPrice = tonumber(sellPrice) or 0,
     }
     self:PutCache("itemMeta", itemID, meta)
     return meta

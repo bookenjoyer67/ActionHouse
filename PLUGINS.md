@@ -4,12 +4,13 @@ Plugins can contribute independent capabilities:
 
 - **Settings** — a plugin-owned tab inside the **Settings** panel.
 - **A page** — a plugin-owned tab inside the separate **Plugins** panel, such as Cheap Upgrades.
+- **Main tabs** — optional plugin-owned list tabs in the main tab strip, such as Flip and Vendor from Deal Finder.
 - **Commands** — `:name` commands with aliases and completion.
 - **Events** — subscriptions to documented ActionHouse lifecycle events.
 - **Market data / scan providers** — integration services such as Auctionator's fallback prices and scanner.
 - **Status lines** — diagnostics shown by `:probe`.
 
-None of the UI contributions appear in the main Buy, Sell, Owned, and Bids strip or in `h`/`l`, `gt`/`gT`, and `:tab`. The separate `ActionHouse_Auctionator` and `ActionHouse_CheapUpgrades` addons ship in the ActionHouse release zip and use this same interface.
+Plugin pages never appear in the main Buy, Sell, Owned, and Bids strip or in `h`/`l`, `gt`/`gT`, and `:tab`. A plugin can explicitly contribute main-window tabs through `AddMainTab`; those tabs join the normal tab cycle and `:tab` completion and are removed when the plugin is disabled or unregistered. The separate `ActionHouse_Auctionator`, `ActionHouse_CheapUpgrades`, and `ActionHouse_DealFinder` addons ship in the ActionHouse release zip and use this same interface.
 
 ## Requirements
 
@@ -92,6 +93,7 @@ The id must be unique and may contain letters, digits, dots, dashes, and undersc
 
 - `handle:Unregister()` — remove the plugin, its commands, events, status callbacks, provider registration, settings, and page.
 - `handle:AddCommand(descriptor)` — register a `:command`; returns `true` or `false, message`.
+- `handle:AddMainTab(descriptor)` — add a plugin-owned main-window list tab; returns `true` or `false, message`.
 - `handle:On(eventName, callback)` — subscribe to an event; returns an unsubscribe function.
 - `handle:Off(eventName, callback)` — remove one subscription, or all subscriptions for the event when `callback` is omitted.
 - `handle:ProvideMarketData(provider)` — register the plugin as the active market/fallback-price provider.
@@ -104,7 +106,7 @@ The id must be unique and may contain letters, digits, dots, dashes, and undersc
 
 Plugins are enabled by default. Users can enable or disable a registered plugin from **Settings → Plugins**, or with `:plugins enable|disable <id|name>`. The choice persists account-wide in ActionHouse settings.
 
-While disabled, apart from the single `onEnabledChanged(false)` notification, a plugin receives no ActionHouse callbacks: its page and settings tabs are removed, active pages are hidden, commands are removed from completion and report that the plugin is disabled if run, events are skipped, providers are inactive, status lines are omitted, and page, key, render, layout, theme, and settings callbacks are skipped. The management row remains so the plugin can be enabled again without reloading.
+While disabled, apart from the single `onEnabledChanged(false)` notification, a plugin receives no ActionHouse callbacks: its page, main tabs, and settings tabs are removed, active pages/tabs are hidden or fall back to Buy, commands are removed from completion and report that the plugin is disabled if run, events are skipped, providers are inactive, status lines are omitted, and page, tab, key, render, layout, theme, and settings callbacks are skipped. The management row remains so the plugin can be enabled again without reloading.
 
 Disabling is an ActionHouse integration control, not an addon unload. A plugin's own event handlers and saved variables continue to exist. Plugins should check `ActionHouseAPI.IsPluginEnabled(id)` or use the optional `onEnabledChanged(enabled)` callback to suspend their own optional work while disabled. Callback errors are contained and recorded without undoing the persisted state.
 
@@ -113,10 +115,11 @@ Disabling is an ActionHouse integration control, not an addon unload. A plugin's
 - `ActionHouseAPI.APIVersion` — current API version (`2`).
 - `ActionHouseAPI.RegisterPlugin(descriptor)` — registers a plugin and returns a scoped handle.
 - `ActionHouseAPI.UnregisterPlugin(id)` — unregisters a plugin.
-- `ActionHouseAPI.GetPlugins()` — plugin metadata: `id`, `name`, `version`, `description`, `apiVersion`, `enabled`, `available`, `hasPage`, `hasSettings`, `commands`, `capabilities`, `lastError`.
+- `ActionHouseAPI.GetPlugins()` — plugin metadata: `id`, `name`, `version`, `description`, `apiVersion`, `enabled`, `available`, `hasPage`, `hasSettings`, `mainTabs`, `commands`, `capabilities`, `lastError`.
 - `ActionHouseAPI.GetPlugin(id)` — metadata for one plugin, or `nil`.
 - `ActionHouseAPI.IsPluginEnabled(id)` — whether a plugin is enabled.
 - `ActionHouseAPI.IsPluginAvailable(id)` — whether a plugin is registered and available.
+- `ActionHouseAPI.OpenMainTab(id)` — open an enabled plugin's main tab; returns `true` or `false, message`.
 - `ActionHouseAPI.GetStatusLines()` — enabled plugin status lines.
 
 ## Commands
@@ -218,8 +221,45 @@ The context is deliberately small:
 
 Plugin pages must not register global key bindings or call auction functions directly. They cannot buy, bid, post, cancel, confirm, or invoke protected calls through this API. Requests such as `searchBuy` are performed by ActionHouse using its normal checks and confirmation flows.
 
+## Main-window tabs
+
+A plugin can add standard list tabs to the main window with `handle:AddMainTab(descriptor)`:
+
+```lua
+handle:AddMainTab({
+    id = "flip",              -- unique lowercase tab id; core ids are reserved
+    name = "Flip",            -- tab label
+    after = "buy",            -- core tab to insert after (default "buy")
+    columns = {
+        { key = "index", label = "#", width = 0.06, align = "RIGHT" },
+        { key = "name", label = "ITEM", width = 0.34, align = "LEFT" },
+        { key = "qty", label = "QTY", width = 0.08, align = "RIGHT" },
+        { key = "buy", label = "BUY", width = 0.14, align = "RIGHT" },
+        { key = "profit", label = "EST PROFIT", width = 0.38, align = "RIGHT" },
+    },
+    defaultSort = { field = "profit", asc = false },
+    hint = "Flip: Enter opens the selected item in Buy.",
+    emptyText = "No Flip candidates.",
+    getRows = function(context)
+        local rows = {}
+        for _, row in ipairs(context.getBuyRows()) do
+            -- compute plugin rows from the read-only Buy snapshot
+        end
+        return rows
+    end,
+})
+```
+
+- Core renders rows with the normal list, including navigation aliases, local filters, sorting, mouse selection, wheel scrolling, and details. Supported column keys include `index`, `name`, `qty`, `buy`, `vendor`, `typical`, `pct`, `profit`, `status`, `time`, and `value`; row fields with those names are rendered by core.
+- `defaultSort.field` can name any row field, including custom numeric fields such as `profit`.
+- `context.getBuyRows()` returns copies of the current Buy rows with item identity, unit price, quantity, vendor price, and a `value` summary (`typical`, `pct`, `count`, `span`, `auctionatorCount`) when confident history exists. Plugins cannot mutate live rows.
+- `context` also provides `tabId`, `pluginId`, `apiVersion`, `formatMoney`, `notify`, `setMessage`, `getTab`, `getMode`, `getAuctionHouseState`, and `isPluginEnabled`.
+- `Enter`/`Space` and right-click on a plugin tab row open the selected item in the normal Buy flow through ActionHouse’s existing search/confirmation handling. Plugin tabs do not receive direct protected auction calls.
+- Main tabs are shown only while the plugin is enabled and available. Disabling or unregistering removes them, removes them from `:tab` completion, and falls back to Buy if the active tab disappears. `ActionHouseAPI.OpenMainTab(id)` opens an enabled tab by id.
+- Tab ids must be unique and cannot use core ids `buy`, `sell`, `owned`, or `bids`.
+
 ## Keys and mouse
 
 A page receives key tokens such as `j`, `k`, `Enter`, `Space`, `Left`, `Right`, `Up`, and `Down`. `Esc` closes the panel, and `h`/`l` switch panel tabs, so pages should use arrow keys for internal left/right movement. Route mouse clicks and wheel events on your own controls; ActionHouse does not interpret them for plugin content. See `INPUT.md` for the shared input and navigation contract.
 
-The separate `ActionHouse_CheapUpgrades` addon is the reference implementation for a scrollable page, sorting, selection, mouse controls, prompts, tooltips, and the `searchBuy` and `toggleFavorite` requests. The separate `ActionHouse_Auctionator` addon contributes settings, commands/status, and market/scan providers without a page.
+The separate `ActionHouse_CheapUpgrades` addon is the reference implementation for a scrollable page, sorting, selection, mouse controls, prompts, tooltips, and the `searchBuy` and `toggleFavorite` requests. The separate `ActionHouse_DealFinder` addon is the reference implementation for plugin main tabs, read-only Buy snapshots, settings, commands, status lines, and disable/unregister cleanup. The separate `ActionHouse_Auctionator` addon contributes settings, commands/status, and market/scan providers without a page.

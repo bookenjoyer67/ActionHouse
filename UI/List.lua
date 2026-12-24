@@ -102,6 +102,10 @@ local ROW_SIGNATURE_FIELDS = {
     "upgradeText",
     "gain",
     "valuePct",
+    "buy",
+    "vendor",
+    "profit",
+    "typical",
 }
 
 local function qualityColor(quality)
@@ -242,6 +246,8 @@ local function cellText(key, row, slot, cursor)
         return shortText(row.replacesText, 36)
     elseif key == "upgrade" then
         return shortText(row.upgradeText, 14)
+    elseif key == "buy" or key == "vendor" or key == "profit" or key == "typical" then
+        return moneyText(row[key])
     end
     return tostring(row[key] or "")
 end
@@ -276,6 +282,13 @@ local function cellColor(key, row, highlighted)
         return COLORS.gold[1], COLORS.gold[2], COLORS.gold[3]
     elseif key == "upgrade" then
         if (tonumber(row.gain) or 0) > 0 then
+            return COLORS.green[1], COLORS.green[2], COLORS.green[3]
+        end
+        return COLORS.red[1], COLORS.red[2], COLORS.red[3]
+    elseif key == "buy" or key == "vendor" or key == "typical" then
+        return COLORS.gold[1], COLORS.gold[2], COLORS.gold[3]
+    elseif key == "profit" then
+        if (tonumber(row.profit) or 0) > 0 then
             return COLORS.green[1], COLORS.green[2], COLORS.green[3]
         end
         return COLORS.red[1], COLORS.red[2], COLORS.red[3]
@@ -588,7 +601,8 @@ end
 function List:HandleRowRightClick(index)
     local state = self.state
     local tab = state.tab
-    if tab ~= "buy" and tab ~= "sell" and tab ~= "owned" then
+    local pluginTab = ns.UI and type(ns.UI.GetPluginTab) == "function" and ns.UI:GetPluginTab(tab) or nil
+    if tab ~= "buy" and tab ~= "sell" and tab ~= "owned" and not pluginTab then
         return
     end
     if state.mode == "VISUAL" then
