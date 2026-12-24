@@ -36,6 +36,7 @@ for required in \
     ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.lua \
     ActionHouse_DealFinder/ActionHouse_DealFinder.toc \
     ActionHouse_DealFinder/Deals.lua \
+    ActionHouse_DealFinder/Disenchant.lua \
     ActionHouse_DealFinder/ActionHouse_DealFinder.lua; do
     if ! grep -Fxq "$required" <<< "$entries"; then
         echo "Package is missing required file: $required" >&2

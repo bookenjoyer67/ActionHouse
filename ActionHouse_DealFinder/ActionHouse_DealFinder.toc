@@ -12,4 +12,5 @@
 ## X-Compatible-With: forever
 
 Deals.lua
+Disenchant.lua
 ActionHouse_DealFinder.lua

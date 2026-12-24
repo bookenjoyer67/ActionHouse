@@ -433,6 +433,18 @@ function Plugins:AddMainTab(pluginId, descriptor)
         recordError(entry, "main tab", id .. " needs getRows")
         return false, "main tab " .. id .. " needs getRows"
     end
+    if descriptor.onKey ~= nil and type(descriptor.onKey) ~= "function" then
+        recordError(entry, "main tab", id .. " onKey must be a function")
+        return false, "main tab " .. id .. " onKey must be a function"
+    end
+    if descriptor.getFilter ~= nil and type(descriptor.getFilter) ~= "function" then
+        recordError(entry, "main tab", id .. " getFilter must be a function")
+        return false, "main tab " .. id .. " getFilter must be a function"
+    end
+    if descriptor.setFilter ~= nil and type(descriptor.setFilter) ~= "function" then
+        recordError(entry, "main tab", id .. " setFilter must be a function")
+        return false, "main tab " .. id .. " setFilter must be a function"
+    end
     local columns, columnErr = normalizeTabColumns(descriptor.columns)
     if not columns then
         recordError(entry, "main tab", columnErr)
@@ -456,6 +468,9 @@ function Plugins:AddMainTab(pluginId, descriptor)
         entry = entry,
         columns = columns,
         getRows = descriptor.getRows,
+        onKey = descriptor.onKey,
+        getFilter = descriptor.getFilter,
+        setFilter = descriptor.setFilter,
         defaultSort = { field = sortField, asc = sortAsc },
         emptyText = trim(descriptor.emptyText),
         hint = trim(descriptor.hint),
@@ -686,6 +701,40 @@ function Plugins:MakeMainTabContext(tab)
                 ns:Notify(text, isError)
             end
         end,
+        openPrompt = function(options, onSubmit)
+            local current = ui()
+            if not current or not current.prompt or type(options) ~= "table" then
+                return false
+            end
+            local text = options.text
+            if text == nil then
+                text = options.initialText
+            end
+            current.prompt:Open(
+                options.prefix or ":",
+                tostring(text or ""),
+                options.historyKey,
+                onSubmit,
+                options.completion,
+                options.selectAll,
+                options.suggest,
+                options.onChange,
+                options.onClosed
+            )
+            return true
+        end,
+        refreshTab = function()
+            local current = ui()
+            if not current then
+                return
+            end
+            if type(current.RefreshPluginMainTabData) == "function" then
+                current:RefreshPluginMainTabData()
+            end
+            if type(current.Refresh) == "function" then
+                current:Refresh()
+            end
+        end,
         formatMoney = function(copper)
             if ns.Money and type(ns.Money.FormatShort) == "function" then
                 return ns.Money.FormatShort(tonumber(copper) or 0)
@@ -714,6 +763,25 @@ function Plugins:MakeMainTabContext(tab)
             return self:IsEnabled(pluginId)
         end,
     }
+end
+
+function Plugins:MainTabKey(id, token, isRepeat)
+    local tab = mainTabById[trim(id):lower()]
+    if
+        not tab
+        or not tab.onKey
+        or not tab.entry.active
+        or not self:IsEnabled(tab.entry)
+        or not self:IsAvailable(tab.entry)
+    then
+        return false
+    end
+    local ok, handled = pcall(tab.onKey, token, isRepeat, self:MakeMainTabContext(tab))
+    if not ok then
+        recordError(tab.entry, "main tab key " .. tab.id, handled)
+        return false
+    end
+    return handled == true
 end
 
 function Plugins:MainTabRows(id)

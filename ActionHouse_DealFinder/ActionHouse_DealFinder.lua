@@ -1,8 +1,9 @@
 local ADDON_NAME, ns = ...
 
 local Deals = ns.Deals
+local Disenchant = ns.Disenchant
 local PLUGIN_ID = "actionhouse.deal-finder"
-local counts = { flip = 0, vendor = 0 }
+local counts = { flip = 0, vendor = 0, disenchant = 0 }
 
 local FLIP_COLUMNS = {
     { key = "index", label = "#", width = 0.05, align = "RIGHT" },
@@ -26,6 +27,17 @@ local VENDOR_COLUMNS = {
     { key = "source", label = "SRC", width = 0.16, align = "RIGHT" },
 }
 
+local DISENCHANT_COLUMNS = {
+    { key = "index", label = "#", width = 0.05, align = "RIGHT" },
+    { key = "name", label = "ITEM", width = 0.25, align = "LEFT" },
+    { key = "qty", label = "QTY", width = 0.07, align = "RIGHT" },
+    { key = "level", label = "ILVL", width = 0.06, align = "RIGHT" },
+    { key = "buy", label = "BUY", width = 0.12, align = "RIGHT" },
+    { key = "typical", label = "DE VALUE", width = 0.14, align = "RIGHT" },
+    { key = "profit", label = "EST PROFIT", width = 0.18, align = "RIGHT" },
+    { key = "source", label = "SRC", width = 0.13, align = "RIGHT" },
+}
+
 local function addonVersion()
     local cAddons = rawget(_G, "C_AddOns")
     local get = cAddons and cAddons.GetAddOnMetadata or rawget(_G, "GetAddOnMetadata")
@@ -36,6 +48,48 @@ local function addonVersion()
         end
     end
     return "1"
+end
+
+local function enchantingSkill()
+    local getNum = rawget(_G, "GetNumSkillLines")
+    local getInfo = rawget(_G, "GetSkillLineInfo")
+    if type(getInfo) ~= "function" then
+        return nil
+    end
+    local total = type(getNum) == "function" and (tonumber(getNum()) or 0) or 20
+    for index = 1, total do
+        local ok, name, _header, skill = pcall(getInfo, index)
+        if ok and type(name) == "string" and name:lower() == "enchanting" then
+            return tonumber(skill) or 0
+        end
+    end
+    return 0
+end
+
+local function filterKeyHandler(tabId)
+    return function(token, isRepeat, context)
+        if isRepeat or token ~= "F" then
+            return false
+        end
+        if type(context.openPrompt) ~= "function" then
+            return false
+        end
+        context.openPrompt({
+            prefix = "F",
+            text = Deals:GetFilter(tabId),
+            historyKey = "deal-filter-" .. tabId,
+            selectAll = true,
+            completion = function()
+                return Deals:FilterCompletions()
+            end,
+        }, function(text)
+            Deals:SetFilter(tabId, text)
+            context.refreshTab()
+            local value = Deals:GetFilter(tabId)
+            context.setMessage(value ~= "" and ("Filter: " .. value) or "Filter cleared.")
+        end)
+        return true
+    end
 end
 
 local function register()
@@ -150,18 +204,29 @@ local function register()
         return
     end
 
+    local function filteredRows(tabId, rows)
+        rows = Deals:FilterRows(rows, Deals:GetFilter(tabId))
+        counts[tabId] = #rows
+        return rows
+    end
+
     handle:AddMainTab({
         id = "flip",
         name = "Flip",
         columns = FLIP_COLUMNS,
         defaultSort = { field = "profit", asc = false },
-        hint = "Flip: recent resale after undercut + 5% cut  ·  Enter opens item in Buy  ·  r refresh",
-        emptyText = "No Flip candidates. Scan with Auctionator or build recent price history, then refresh.",
+        hint = "Flip: F filter  ·  recent resale after undercut + 5% cut  ·  Enter opens in Buy  ·  r refresh",
+        emptyText = "No Flip candidates match. Scan with Auctionator or build recent history; press F to adjust filters.",
+        onKey = filterKeyHandler("flip"),
+        getFilter = function()
+            return Deals:GetFilter("flip")
+        end,
+        setFilter = function(expression)
+            Deals:SetFilter("flip", expression)
+        end,
         getRows = function(context)
             local universe = context.getDealUniverse and context.getDealUniverse() or context.getBuyRows()
-            local rows = Deals:FlipCandidates(universe, Deals:Options(), context.formatMoney)
-            counts.flip = #rows
-            return rows
+            return filteredRows("flip", Deals:FlipCandidates(universe, Deals:Options(), context.formatMoney))
         end,
     })
 
@@ -170,13 +235,39 @@ local function register()
         name = "Vendor",
         columns = VENDOR_COLUMNS,
         defaultSort = { field = "profit", asc = false },
-        hint = "Vendor: quote below NPC vendor value  ·  Enter opens item in Buy  ·  r refresh",
-        emptyText = "No Vendor candidates with fresh quotes below NPC vendor value. Scan with Auctionator or search Buy, then refresh.",
+        hint = "Vendor: F filter  ·  quote below NPC vendor value  ·  Enter opens in Buy  ·  r refresh",
+        emptyText = "No Vendor candidates match. Scan with Auctionator or search Buy; press F to adjust filters.",
+        onKey = filterKeyHandler("vendor"),
+        getFilter = function()
+            return Deals:GetFilter("vendor")
+        end,
+        setFilter = function(expression)
+            Deals:SetFilter("vendor", expression)
+        end,
         getRows = function(context)
             local universe = context.getDealUniverse and context.getDealUniverse() or context.getBuyRows()
-            local rows = Deals:VendorCandidates(universe, Deals:Options(), context.formatMoney)
-            counts.vendor = #rows
-            return rows
+            return filteredRows("vendor", Deals:VendorCandidates(universe, Deals:Options(), context.formatMoney))
+        end,
+    })
+
+    handle:AddMainTab({
+        id = "disenchant",
+        name = "Disenchant",
+        columns = DISENCHANT_COLUMNS,
+        defaultSort = { field = "profit", asc = false },
+        hint = "Disenchant: F filter  ·  conservative material value after 5% cut  ·  Enter opens in Buy  ·  r refresh",
+        emptyText = "No Disenchant candidates match. Auctionator/history needs fresh material prices and eligible armor/weapon quotes; press F to adjust filters.",
+        onKey = filterKeyHandler("disenchant"),
+        getFilter = function()
+            return Deals:GetFilter("disenchant")
+        end,
+        setFilter = function(expression)
+            Deals:SetFilter("disenchant", expression)
+        end,
+        getRows = function(context)
+            local universe = context.getDealUniverse and context.getDealUniverse() or context.getBuyRows()
+            local rows = Disenchant:Candidates(universe, Deals:Options(), context.formatMoney, enchantingSkill())
+            return filteredRows("disenchant", rows)
         end,
     })
 
@@ -205,12 +296,29 @@ local function register()
         end,
     })
 
+    handle:AddCommand({
+        name = "disenchant",
+        aliases = { "de" },
+        usage = "disenchant",
+        desc = "Open the Disenchant deal-finder tab.",
+        run = function()
+            local ok, err = api.OpenMainTab("disenchant")
+            if not ok and type(api.Notify) == "function" then
+                api.Notify(err or "Could not open the Disenchant tab.", true)
+            end
+        end,
+    })
+
     handle:AddStatusLines(function()
         return string.format(
-            "flip threshold: %d%%; flip rows: %d; vendor rows: %d",
+            "flip threshold: %d%%; flip rows: %d; vendor rows: %d; disenchant rows: %d; filters: flip=%s vendor=%s disenchant=%s",
             Deals:GetFlipDiscount(),
             counts.flip,
-            counts.vendor
+            counts.vendor,
+            counts.disenchant,
+            Deals:GetFilter("flip") ~= "" and Deals:GetFilter("flip") or "none",
+            Deals:GetFilter("vendor") ~= "" and Deals:GetFilter("vendor") or "none",
+            Deals:GetFilter("disenchant") ~= "" and Deals:GetFilter("disenchant") or "none"
         )
     end)
 end

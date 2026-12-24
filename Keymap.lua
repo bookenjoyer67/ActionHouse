@@ -175,6 +175,14 @@ function Keymap:OnKey(token, raw, isRepeat)
         return true
     end
 
+    if
+        ns.Plugins
+        and type(ns.Plugins.MainTabKey) == "function"
+        and ns.Plugins:MainTabKey(state.tab, token, isRepeat)
+    then
+        return true
+    end
+
     if token == "Esc" then
         state:ClearTransient()
         state:StopVisual()

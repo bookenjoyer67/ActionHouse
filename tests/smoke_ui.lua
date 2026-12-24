@@ -8198,6 +8198,12 @@ function RunDealFinderTests()
                 savedGetItemInfo(itemID)
             return name, link, quality, itemLevel, requiredLevel, itemType, itemSubType, maxStack, equipLoc, icon,
                 itemID == 2770 and 700 or 1500
+        elseif itemID == 99001 then
+            return "Glowing Armor", nil, 3, 35, 30, "Armor", "Mail", 1, "INVTYPE_CHEST", nil, 5000, 4, 3
+        elseif itemID == 11137 then
+            return "Vision Dust", nil, 1, 1, 1, "Trade Goods", "Reagent", 20, "", nil, 0, 7, 0
+        elseif itemID == 11134 then
+            return "Lesser Mystic Essence", nil, 1, 1, 1, "Trade Goods", "Reagent", 20, "", nil, 0, 7, 0
         end
         return savedGetItemInfo(itemID)
     end
@@ -8289,20 +8295,24 @@ function RunDealFinderTests()
     local pluginNamespace = {}
     local dealsChunk = assert(loadfile("ActionHouse_DealFinder/Deals.lua"))
     dealsChunk("ActionHouse_DealFinder", pluginNamespace)
+    local disenchantChunk = assert(loadfile("ActionHouse_DealFinder/Disenchant.lua"))
+    disenchantChunk("ActionHouse_DealFinder", pluginNamespace)
     local mainChunk = assert(loadfile("ActionHouse_DealFinder/ActionHouse_DealFinder.lua"))
     mainChunk("ActionHouse_DealFinder", pluginNamespace)
     check(
-        "deal finder plugin registers Flip/Vendor tabs to the right of core tabs",
+        "deal finder plugin registers Flip/Vendor/Disenchant tabs to the right of core tabs",
         ns.Plugins:Get("actionhouse.deal-finder") ~= nil
-            and table.concat(ns.UI:GetTabs(), ",") == "buy,sell,owned,bids,flip,vendor",
+            and table.concat(ns.UI:GetTabs(), ",") == "buy,sell,owned,bids,flip,vendor,disenchant",
         table.concat(ns.UI:GetTabs(), ",")
     )
     check(
         "deal finder commands appear in completion and open tabs",
         contains(ns.Commands:Complete("fl"), "flip")
             and contains(ns.Commands:Complete("ven"), "vendor")
+            and contains(ns.Commands:Complete("dis"), "disenchant")
             and contains(ns.Commands:Complete("tab "), "tab flip")
             and contains(ns.Commands:Complete("tab "), "tab vendor")
+            and contains(ns.Commands:Complete("tab "), "tab disenchant")
     )
 
     ns.Commands:Run("flip")
@@ -8397,6 +8407,34 @@ function RunDealFinderTests()
         tostring(ns.UI.detail:GetText()):find("est vendor profit", 1, true) ~= nil,
         tostring(ns.UI.detail:GetText())
     )
+
+    shiftDown = true
+    InputSim.pressKey("F")
+    shiftDown = false
+    check("F opens the per-tab deal filter prompt", ns.UI.prompt:IsShown())
+    ns.UI.prompt.edit:SetText("cat=materials profit>=50s")
+    ns.UI.prompt:Submit()
+    flushTimers()
+    check(
+        "deal filter prompt filters by category and money suffix",
+        #ns.UI.state.rows == 1
+            and ns.UI.state.rows[1].name == "Copper Ore"
+            and pluginNamespace.Deals:GetFilter("vendor") == "cat=materials profit>=50s",
+        tostring(#ns.UI.state.rows) .. " / " .. tostring(pluginNamespace.Deals:GetFilter("vendor"))
+    )
+    ns.Commands:Run("filter cat=armor")
+    check(
+        "filter command uses the active plugin tab filter and persists per tab",
+        #ns.UI.state.rows == 0 and pluginNamespace.Deals:GetFilter("vendor") == "cat=armor"
+    )
+    ns.Commands:Run("filter cat=materials")
+    check("filter command clears previous expression when replaced", #ns.UI.state.rows == 2)
+    ns.Commands:Run("filter")
+    check(
+        "empty filter command clears the active tab filter",
+        #ns.UI.state.rows == 2 and pluginNamespace.Deals:GetFilter("vendor") == ""
+    )
+
     ns.UI.state.cursor = 1
     InputSim.pressKey("j")
     check("plugin main tab j moves down", ns.UI.state.cursor == 2, tostring(ns.UI.state.cursor))
@@ -8433,6 +8471,8 @@ function RunDealFinderTests()
     check("main tab cycle moves from core Bids into plugin tabs", ns.UI.state.tab == "flip")
     InputSim.pressKey("l")
     check("main tab cycle moves from Flip to Vendor", ns.UI.state.tab == "vendor")
+    InputSim.pressKey("l")
+    check("main tab cycle moves from Vendor to Disenchant", ns.UI.state.tab == "disenchant")
     InputSim.pressKey("l")
     check("main tab cycle wraps from last plugin tab to Buy", ns.UI.state.tab == "buy")
     ns.UI:SetTab("vendor")
@@ -8571,6 +8611,78 @@ function RunDealFinderTests()
     )
     ns.Commands:Run("set flipfalling=off")
 
+    browseResults = {
+        {
+            itemKey = { itemID = 99001, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
+            minPrice = 300,
+            totalQuantity = 5,
+            containsOwnerItem = false,
+        },
+    }
+    ns.UI:SetTab("buy")
+    ns.Auction:SetBrowseResults(browseResults, false)
+    ns.Auction:Changed(true)
+    ns.History:ClearKey(ns.History:KeyFor(11137, nil))
+    ns.History:ClearKey(ns.History:KeyFor(11134, nil))
+    ns.History:Record(11137, {
+        min = 100,
+        market = 100,
+        qty = 100,
+        t = now,
+        src = "scan",
+    }, { coalesce = 0, name = "Vision Dust" })
+    ns.History:Record(11134, {
+        min = 200,
+        market = 200,
+        qty = 100,
+        t = now,
+        src = "scan",
+    }, { coalesce = 0, name = "Lesser Mystic Essence" })
+    ns.Commands:Run("disenchant")
+    check(
+        "Disenchant tab finds eligible armor using material history prices",
+        ns.UI.state.tab == "disenchant"
+            and #ns.UI.state.rows == 1
+            and ns.UI.state.rows[1].name == "Glowing Armor"
+            and ns.UI.state.rows[1].buy == 300
+            and ns.UI.state.rows[1].typical == 380
+            and ns.UI.state.rows[1].net == 80
+            and ns.UI.state.rows[1].profit == 400
+            and ns.UI.state.rows[1].source == "Buy"
+            and ns.UI.state.rows[1].category == "armor",
+        string.format(
+            "%d / %s / buy=%s typical=%s net=%s profit=%s source=%s cat=%s",
+            #ns.UI.state.rows,
+            tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].name),
+            tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].buy),
+            tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].typical),
+            tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].net),
+            tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].profit),
+            tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].source),
+            tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].category)
+        )
+    )
+    local disenchantColumns = columnKeys(ns.UI.list.columns)
+    check(
+        "Disenchant tab uses value, level, profit, and source columns",
+        disenchantColumns.level
+            and disenchantColumns.buy
+            and disenchantColumns.typical
+            and disenchantColumns.profit
+            and disenchantColumns.source
+    )
+    check(
+        "Disenchant detail includes material breakdown",
+        tostring(ns.UI.detail:GetText()):find("Vision Dust", 1, true) ~= nil
+            and tostring(ns.UI.detail:GetText()):find("Glowing Armor", 1, true) ~= nil,
+        tostring(ns.UI.detail:GetText())
+    )
+    ns.Commands:Run("filter cat=armor")
+    check("Disenchant category filter keeps armor candidates", #ns.UI.state.rows == 1)
+    ns.Commands:Run("filter cat=weapons")
+    check("Disenchant category filter hides armor candidates", #ns.UI.state.rows == 0)
+    ns.Commands:Run("filter")
+
     ns.Commands:Run("journal")
     check(
         "unknown journal command stays removed after revert",
@@ -8583,6 +8695,7 @@ function RunDealFinderTests()
         "disabling Deal Finder removes its main tabs and falls back to Buy",
         not contains(ns.UI:GetTabs(), "flip")
             and not contains(ns.UI:GetTabs(), "vendor")
+            and not contains(ns.UI:GetTabs(), "disenchant")
             and ns.UI.state.tab == "buy"
             and ns.UI.settingsPanel:FindTab("plugin-settings:actionhouse.deal-finder") == nil
     )
@@ -8590,6 +8703,7 @@ function RunDealFinderTests()
         "disabled Deal Finder removes command completion",
         not contains(ns.Commands:Complete("fl"), "flip")
             and not contains(ns.Commands:Complete("ven"), "vendor")
+            and not contains(ns.Commands:Complete("dis"), "disenchant")
     )
     local openOk, openMessage = _G.ActionHouseAPI.OpenMainTab("flip")
     check(
@@ -8606,7 +8720,9 @@ function RunDealFinderTests()
     ns.Commands:Run("plugins enable actionhouse.deal-finder")
     check(
         "re-enabling Deal Finder restores main tabs",
-        contains(ns.UI:GetTabs(), "flip") and contains(ns.UI:GetTabs(), "vendor")
+        contains(ns.UI:GetTabs(), "flip")
+            and contains(ns.UI:GetTabs(), "vendor")
+            and contains(ns.UI:GetTabs(), "disenchant")
     )
 
     local tempHandle = _G.ActionHouseAPI.RegisterPlugin({
