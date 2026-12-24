@@ -10488,11 +10488,15 @@ local function RunSettingsAndPluginsTests()
         ns.db.autoShow == autoBeforeLeft and corePage.cursor == itemIndexFor(corePage, "auto")
     )
     autoRow.__scripts.OnMouseDown(autoRow, "RightButton")
-    check("settings right click outside value box does not toggle", ns.db.autoShow == autoBeforeLeft)
-    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, "RightButton")
-    check("settings right click on value box toggles switch", ns.db.autoShow == not autoBeforeLeft)
+    check("settings right click on row toggles switch", ns.db.autoShow == not autoBeforeLeft)
+    corePage._rightClickAt = nil
     autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, "RightButton")
     check("settings right click on value box toggles switch back", ns.db.autoShow == autoBeforeLeft)
+    autoRow.valueHit.__scripts.OnMouseDown(autoRow.valueHit, "RightButton")
+    check(
+        "settings right click bubbling within the same click does not toggle twice",
+        ns.db.autoShow == autoBeforeLeft
+    )
 
     check(
         "settings uses sidebar navigation",
