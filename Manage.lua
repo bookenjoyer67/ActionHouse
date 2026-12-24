@@ -817,7 +817,7 @@ local MARKET_LABEL = {
     none = "no data",
 }
 
-local MARKET_TTL = 120
+local MARKET_TTL = 30
 local MARKET_TIMEOUT = 10
 
 local function nowSeconds()
@@ -915,7 +915,10 @@ function Manage:ApplyOwnedMarket(rows)
             if price then
                 local key = ownedMarketKey(row)
                 local cached = self.marketResults and self.marketResults[key]
-                if cached and cached.buckets then
+                local fresh = cached
+                    and cached.checkedAt
+                    and nowValue - cached.checkedAt <= MARKET_TTL
+                if cached and cached.buckets and fresh then
                     local lowerPrice
                     local sameOther = 0
                     for _, bucket in ipairs(cached.buckets) do
@@ -942,7 +945,7 @@ function Manage:ApplyOwnedMarket(rows)
                     else
                         self:SetOwnedMarketRow(row, "best", price, nil, cached.checkedAt)
                     end
-                elseif cached and cached.failed then
+                elseif cached and cached.failed and fresh then
                     self:SetOwnedMarketRow(row, "none", nil, nil, cached.checkedAt)
                 else
                     self:SetOwnedMarketRow(row, "pending", nil, nil, nil)
@@ -950,6 +953,15 @@ function Manage:ApplyOwnedMarket(rows)
             end
         end
     end
+end
+
+function Manage:InvalidateMarketResults()
+    self.marketResults = {}
+end
+
+function Manage:OwnedDataIsFresh(maxAge)
+    local age = tonumber(maxAge) or 15
+    return self.ownedDataAt ~= nil and nowSeconds() - self.ownedDataAt <= age
 end
 
 function Manage:ApplyOwnedMarketRows()
@@ -1124,6 +1136,7 @@ function Manage:ScheduleMarketCheck(delay)
         local nowValue = nowSeconds()
         self.marketResults = self.marketResults or {}
         local target
+        local nextWait
         local seen = {}
         for _, row in ipairs(self.ownedRows or {}) do
             if not isTerminalOwnedStatus(row.status) and ownedMarketPrice(row) then
@@ -1131,16 +1144,30 @@ function Manage:ScheduleMarketCheck(delay)
                 if not seen[key] then
                     seen[key] = true
                     local cached = self.marketResults[key]
-                    local fresh = cached and cached.checkedAt and nowValue - cached.checkedAt < MARKET_TTL
-                    if not fresh then
-                        target = row
-                        break
+                    local age = cached and cached.checkedAt and (nowValue - cached.checkedAt) or nil
+                    if not age or age >= MARKET_TTL then
+                        if not target then
+                            target = row
+                        end
+                    else
+                        local remaining = math.max(1, MARKET_TTL - age + 0.1)
+                        if not nextWait or remaining < nextWait then
+                            nextWait = remaining
+                        end
                     end
                 end
             end
         end
         if target then
-            self:StartMarketProbe(target)
+            self:ApplyOwnedMarket(self.ownedRows or {})
+            if ns.UI and type(ns.UI.Refresh) == "function" then
+                pcall(ns.UI.Refresh, ns.UI)
+            end
+            if not self:StartMarketProbe(target) then
+                self:ScheduleMarketCheck(1)
+            end
+        elseif nextWait then
+            self:ScheduleMarketCheck(nextWait)
         end
     end
     local timer = rawget(_G, "C_Timer")
@@ -1155,6 +1182,8 @@ function Manage:ScheduleMarketCheck(delay)
 end
 
 function Manage:BuildOwnedRows()
+    self.marketResults = {}
+    self.ownedDataAt = nowSeconds()
     local rows = {}
     local seenKeys = {}
     local seenActiveIDs = {}

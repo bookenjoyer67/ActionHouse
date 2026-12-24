@@ -3396,6 +3396,7 @@ ns.UI:Refresh()
 ns.UI:PrimaryAction("post")
 local ownSellForm = ns.Sell:GetForm()
 commodityResults[1].containsOwnerItem = true
+ns.Manage:BuildOwnedRows()
 ns.Sell:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
 check(
     "own listing is not undercut",
@@ -4227,7 +4228,28 @@ do
         row and tostring(row.marketDetail):find("another seller has 10", 1, true) ~= nil,
         row and row.marketDetail
     )
-    ns.Manage:BuildOwnedRows()
+    local marketKey = ns.Manage:GetOwnedRows()[1] and row and row.ownedKey
+    local cacheKey
+    for key, cached in pairs(ns.Manage.marketResults or {}) do
+        if cached.buckets then
+            cacheKey = key
+            break
+        end
+    end
+    local savedCheckedAt = cacheKey and ns.Manage.marketResults[cacheKey].checkedAt
+    if cacheKey then
+        ns.Manage.marketResults[cacheKey].checkedAt = (GetTime and GetTime() or time()) - 60
+    end
+    ns.Manage:ApplyOwnedMarket(ns.Manage:GetOwnedRows())
+    check(
+        "stale market result shows checking instead of competitive",
+        row and row.marketCode == "pending",
+        row and row.marketCode
+    )
+    if cacheKey then
+        ns.Manage.marketResults[cacheKey].checkedAt = savedCheckedAt
+    end
+    ns.Manage:ApplyOwnedMarket(ns.Manage:GetOwnedRows())
     ns.UI:LoadRows(true)
     ns.UI:Refresh()
     local marketIndex
