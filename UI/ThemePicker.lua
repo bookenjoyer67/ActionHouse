@@ -8,6 +8,7 @@ ns.UI.ThemePicker = ThemePicker
 local COLORS = ns.Theme:Current()
 local ROW_HEIGHT = 24
 local MAX_ROWS = 10
+local SWATCH_KEYS = { "bg", "text", "gold", "cursorBar", "visualBar" }
 
 local function S(value)
     return ns.Fonts:Scale(value)
@@ -248,8 +249,7 @@ function ThemePicker:RenderThemes()
             row.marker:SetText(themeName == current and "●" or "")
             row.name:SetText(display)
             self:StyleRow(row, index, index == self.selected)
-            local swatchKeys = { "bg", "text", "gold", "cursorBar", "visualBar" }
-            for swatchIndex, key in ipairs(swatchKeys) do
+            for swatchIndex, key in ipairs(SWATCH_KEYS) do
                 local color = palette[key] or COLORS[key]
                 row.swatches[swatchIndex]:SetColorTexture(color[1], color[2], color[3], 1)
                 row.swatches[swatchIndex]:Show()
