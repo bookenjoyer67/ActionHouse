@@ -7,6 +7,7 @@ ns.Memory = Memory
 local baseline
 local closeToken = 0
 local searchGCToken = 0
+local searchGCPending = false
 local lastGCAt = 0
 local lastGCReason = nil
 
@@ -21,16 +22,21 @@ end
 function Memory:CancelScheduledGC()
     closeToken = closeToken + 1
     searchGCToken = searchGCToken + 1
+    searchGCPending = false
 end
 
 function Memory:ScheduleSearchGC()
-    searchGCToken = searchGCToken + 1
-    local token = searchGCToken
+    if searchGCPending then
+        return
+    end
     local timer = rawget(_G, "C_Timer")
     if type(timer) ~= "table" or type(timer.After) ~= "function" then
         return
     end
+    searchGCPending = true
+    local token = searchGCToken
     timer.After(2.5, function()
+        searchGCPending = false
         if searchGCToken ~= token then
             return
         end
