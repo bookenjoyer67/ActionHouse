@@ -2707,6 +2707,16 @@ check(
     tostring(filtersPanel.editorBox:GetText())
 )
 ns.Keymap:OnKey("Esc", "ESCAPE")
+filtersPanel.hoveredLevelIndex = nil
+filtersPanel.cursor = 2
+filtersPanel:Render()
+ns.Keymap:OnKey("e", "e")
+check(
+    "e edits Vim cursor level without mouse hover",
+    filtersPanel:IsEditingText() and filtersPanel.editing == "max",
+    tostring(filtersPanel.editing)
+)
+ns.Keymap:OnKey("Esc", "ESCAPE")
 filtersPanel.rows[1].__scripts.OnLeave(filtersPanel.rows[1])
 filtersPanel.cursor = 2
 filtersPanel:Render()
@@ -10566,6 +10576,12 @@ local function RunSettingsAndPluginsTests()
     check("right click on settings number opens editor", corePage:IsEditingText())
     press("Esc")
     scrollRow.valueHit.__scripts.OnLeave(scrollRow.valueHit)
+    corePage.hoveredValueRow = nil
+    corePage.cursor = itemIndexFor(corePage, "scrolloff")
+    corePage:Render()
+    press("e")
+    check("e edits Vim cursor numeric setting without hover", corePage:IsEditingText())
+    press("Esc")
     check(
         "settings uses sidebar navigation",
         settingsPanel.sidebar ~= nil

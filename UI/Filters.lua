@@ -911,15 +911,20 @@ function Filters:Key(token, isRepeat)
         return true
     end
     if not self:IsEditingText() then
-        local hovered = self.hoveredLevelIndex and self.items[self.hoveredLevelIndex]
-        if hovered and hovered.kind == "level" then
+        local targetIndex = self.hoveredLevelIndex
+        local target = targetIndex and self.items[targetIndex]
+        if not (target and target.kind == "level") then
+            targetIndex = self.cursor
+            target = self.items[targetIndex]
+        end
+        if target and target.kind == "level" then
             if token == "i" or token == "e" then
-                self.cursor = self.hoveredLevelIndex
-                self:BeginLevelEdit(hovered.which)
+                self.cursor = targetIndex
+                self:BeginLevelEdit(target.which)
                 return true
             elseif type(token) == "string" and token:match("^%d$") then
-                self.cursor = self.hoveredLevelIndex
-                self:BeginLevelEdit(hovered.which, token)
+                self.cursor = targetIndex
+                self:BeginLevelEdit(target.which, token)
                 return true
             end
         end

@@ -851,16 +851,23 @@ function SettingsPage:JumpSection(direction)
 end
 
 function SettingsPage:Key(token, isRepeat)
-    if not self:IsEditingText() and self.hoveredValueRow and self.hoveredValueRow.definition then
-        local definition = self.hoveredValueRow.definition
-        if definition.kind == "number" then
+    if not self:IsEditingText() then
+        local targetRow = self.hoveredValueRow
+        local targetDefinition = targetRow and targetRow.definition
+        local targetIndex = targetRow and targetRow.itemIndex
+        if not (targetDefinition and targetDefinition.kind == "number") then
+            local item = self.items[self.cursor]
+            targetDefinition = item and item.definition
+            targetIndex = self.cursor
+        end
+        if targetDefinition and targetDefinition.kind == "number" then
             if token == "i" or token == "e" then
-                self.cursor = self.hoveredValueRow.itemIndex
-                self:BeginLevelEdit(definition)
+                self.cursor = targetIndex
+                self:BeginLevelEdit(targetDefinition)
                 return true
             elseif type(token) == "string" and token:match("^%d$") then
-                self.cursor = self.hoveredValueRow.itemIndex
-                self:BeginLevelEdit(definition, token)
+                self.cursor = targetIndex
+                self:BeginLevelEdit(targetDefinition, token)
                 return true
             end
         end
