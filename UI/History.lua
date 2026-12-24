@@ -36,16 +36,10 @@ local function S(value)
 end
 
 local function money(value)
-    value = tonumber(value) or 0
-    if ns.Money and ns.Money.FormatShort then
-        return ns.Money.FormatShort(value)
-    end
-    return tostring(value)
+    return ns.Money.FormatShort(tonumber(value) or 0)
 end
 
-local function setColor(fontString, color)
-    fontString:SetTextColor(color[1], color[2], color[3])
-end
+local setColor = ns.SetTextColor
 
 local function W(value, widthFactor)
     return S(value) * widthFactor

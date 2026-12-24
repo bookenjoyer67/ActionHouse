@@ -14,14 +14,6 @@ local function S(value)
     return ns.Fonts:Scale(value)
 end
 
-local function paletteColor(palette, slot)
-    local quality = slot:match("^quality([0-7])$")
-    if quality then
-        return palette.quality and palette.quality[tonumber(quality)]
-    end
-    return palette[slot]
-end
-
 function ThemePicker:New(parent)
     local self = setmetatable({}, ThemePicker)
     self.frame = CreateFrame("Frame", nil, parent)
@@ -292,7 +284,7 @@ function ThemePicker:RenderEditor()
             row.marker:SetText(overridden and "*" or "")
             row.name:SetText(string.format("%-16s %s", slotName, tostring(hex or "?")))
             self:StyleRow(row, index, index == self.editorSelected)
-            local color = paletteColor(palette, slotName)
+            local color = ns.Theme:ColorForSlot(palette, slotName)
             if color then
                 row.swatches[1]:SetColorTexture(color[1], color[2], color[3], 1)
             end

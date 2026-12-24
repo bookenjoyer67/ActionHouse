@@ -11,7 +11,7 @@ local RETAIL_DURATION_LABELS = { [1] = "12h", [2] = "24h", [3] = "48h" }
 local RETAIL_DURATION_HOURS = { [1] = 12, [2] = 24, [3] = 48 }
 
 local function isForeverClient()
-    return ns.Compat and type(ns.Compat.IsForever) == "function" and ns.Compat:IsForever() or false
+    return ns.Compat:IsForever()
 end
 
 function Sell:DurationLabels()
@@ -102,93 +102,26 @@ local function priceCacheKey(form)
     }, "|")
 end
 
-local function nowSeconds()
-    local fn = rawget(_G, "GetTime")
-    if type(fn) == "function" then
-        local ok, value = pcall(fn)
-        if ok and tonumber(value) then
-            return tonumber(value)
-        end
-    end
-    return time and time() or 0
-end
-
-local function getAPI()
-    return rawget(_G, "C_AuctionHouse")
-end
-
-local function apiFunction(name)
-    local api = getAPI()
-    if api and type(api[name]) == "function" then
-        return api[name]
-    end
-    return nil
-end
-
-local function call(name, ...)
-    local fn = apiFunction(name)
-    if not fn then
-        return false, "missing " .. name
-    end
-    local ok, first, second, third = pcall(fn, ...)
-    if not ok then
-        return false, tostring(first)
-    end
-    return true, first, second, third
-end
-
-local function scanLocked()
-    return ns.UI and type(ns.UI.IsScanLocked) == "function" and ns.UI:IsScanLocked() or false
-end
-
-local function safeText(value)
-    local isSecret = rawget(_G, "issecretvalue")
-    if type(isSecret) == "function" then
-        local ok, secret = pcall(isSecret, value)
-        if ok and secret then
-            return nil
-        end
-    end
-    local ok, text = pcall(tostring, value)
-    return ok and text or nil
-end
-
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
-local function itemNameFromLink(link)
-    if type(link) ~= "string" then
-        return nil
-    end
-    return link:match("%[(.-)%]")
-end
-
-local function itemDetails(itemID, itemLink)
-    local meta = ns.Auction and ns.Auction:GetItemMeta(itemID)
-    if meta then
-        return meta.name, meta.quality, meta.link or itemLink
-    end
-
-    local getInfo = _G.C_Item and _G.C_Item.GetItemInfo or _G.GetItemInfo
-    if type(getInfo) == "function" then
-        local ok, name, link, quality = pcall(getInfo, itemLink or itemID)
-        if ok and name then
-            return name, quality or 1, link or itemLink
-        end
-    end
-
-    return itemNameFromLink(itemLink) or ("Item " .. tostring(itemID or "?")), 1, itemLink
-end
+local nowSeconds = ns.Compat.Now
+local apiFunction = ns.Compat.AuctionFunction
+local call = ns.Compat.CallAuction
+local scanLocked = ns.Compat.ScanLocked
+local safeText = ns.Compat.SafeText
+local trim = ns.Compat.Trim
 
 local function commodityStatus(location)
     local ok, status = call("GetItemCommodityStatus", location)
     if not ok then
         return nil
     end
-    local enum = rawget(_G, "Enum")
-    local commodity = enum and enum.ItemCommodityStatus and enum.ItemCommodityStatus.Commodity or 2
-    local item = enum and enum.ItemCommodityStatus and enum.ItemCommodityStatus.Item or 1
+    local commodity = ns.Compat.EnumValue("ItemCommodityStatus", "Commodity")
+    if commodity == nil then
+        commodity = 2
+    end
+    local item = ns.Compat.EnumValue("ItemCommodityStatus", "Item")
+    if item == nil then
+        item = 1
+    end
     if status == commodity then
         return "commodity"
     elseif status == item then
@@ -205,10 +138,9 @@ local function formatMoney(value)
 end
 
 local function enumSort(name, fallback)
-    local enum = rawget(_G, "Enum")
-    local orders = enum and enum.AuctionHouseSortOrder
-    if orders and orders[name] ~= nil then
-        return orders[name]
+    local value = ns.Compat.EnumValue("AuctionHouseSortOrder", name)
+    if value ~= nil then
+        return value
     end
     return fallback
 end
@@ -1305,7 +1237,7 @@ function Sell:RefreshBags(reset)
                         available = postOk and tonumber(available) or 0
                         local stackCount = tonumber(info.stackCount) or 0
                         if available > 0 and stackCount > 0 then
-                            local name, quality, link = itemDetails(info.itemID, info.hyperlink)
+                            local name, quality, link = ns.Auction:ItemDetails(info.itemID, info.hyperlink)
                             rows[#rows + 1] = {
                                 view = "sell",
                                 bag = bag,
@@ -1797,7 +1729,7 @@ function Sell:OpenForm(row)
         pcall(C_Item.LockItem, location)
     end
 
-    local name, quality, link = itemDetails(info.itemID, info.hyperlink)
+    local name, quality, link = ns.Auction:ItemDetails(info.itemID, info.hyperlink)
     local duration = self:NormalizeDuration(ns.charDB and ns.charDB.sellDuration)
 
     local fields
@@ -1952,7 +1884,7 @@ function Sell:OpenBatchForm(rows)
             return false
         end
 
-        local itemName, itemQuality, itemLink = itemDetails(info.itemID, info.hyperlink)
+        local itemName, itemQuality, itemLink = ns.Auction:ItemDetails(info.itemID, info.hyperlink)
         name = name or itemName
         quality = quality or itemQuality
         link = link or itemLink

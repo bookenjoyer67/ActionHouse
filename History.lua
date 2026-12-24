@@ -112,22 +112,7 @@ local function sampleCount(record)
     return math.floor(#record.packed / SAMPLE_STRIDE)
 end
 
-local cachedRealmName
-
-local function realmName()
-    if cachedRealmName then
-        return cachedRealmName
-    end
-    local getRealm = rawget(_G, "GetNormalizedRealmName") or rawget(_G, "GetRealmName")
-    if type(getRealm) == "function" then
-        local ok, value = pcall(getRealm)
-        if ok and value and tostring(value) ~= "" then
-            cachedRealmName = tostring(value)
-            return cachedRealmName
-        end
-    end
-    return "?"
-end
+local realmName = ns.Compat.RealmName
 
 local function nameForItem(itemID, fallback)
     if fallback and tostring(fallback) ~= "" then

@@ -30,7 +30,7 @@ local COMMANDS = {
         run = function(rest)
             local sub, tail = tostring(rest or ""):match("^(%S+)%s*(.*)$")
             sub = (sub or ""):lower()
-            tail = tostring(tail or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            tail = ns.Compat.Trim(tail)
             if sub == "" or sub == "open" or sub == "menu" then
                 ns.Tutorial:OpenHub()
                 return
@@ -802,10 +802,10 @@ local COMMANDS = {
             return values
         end,
         run = function(rest)
-            local text = tostring(rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            local text = ns.Compat.Trim(rest)
             local sub, tail = text:match("^(%S+)%s*(.*)$")
             sub = (sub or ""):lower()
-            tail = tostring(tail or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            tail = ns.Compat.Trim(tail)
             local Auctionator = ns.Auctionator
             if not Auctionator or not Auctionator:Available() then
                 ns.UI:SetMessage("Auctionator is not installed or not loaded.", true)
@@ -1129,7 +1129,7 @@ local COMMANDS = {
             return values
         end,
         run = function(rest)
-            rest = tostring(rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            rest = ns.Compat.Trim(rest)
             if rest == "" or rest:lower() == "list" then
                 ns.UI:OpenBoard("kits")
                 return
@@ -1219,7 +1219,7 @@ local COMMANDS = {
             return { "forget", "clear" }
         end,
         run = function(rest)
-            rest = tostring(rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            rest = ns.Compat.Trim(rest)
             if rest == "" then
                 local rules = ns.Actions:ListRules()
                 if #rules == 0 then
@@ -1290,7 +1290,7 @@ local COMMANDS = {
             return { "clear" }
         end,
         run = function(rest)
-            local text = tostring(rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            local text = ns.Compat.Trim(rest)
             if text == "" then
                 ns.UI:OpenHistory()
                 return
@@ -1312,7 +1312,7 @@ local COMMANDS = {
                     end
                     return
                 end
-                local target = (clearTarget or ""):gsub("^%s+", ""):gsub("%s+$", "")
+                local target = ns.Compat.Trim(clearTarget)
                 local itemID = tonumber(target)
                 local track
                 if itemID then
@@ -1358,7 +1358,7 @@ local COMMANDS = {
             return { "clear" }
         end,
         run = function(rest)
-            local text = tostring(rest or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+            local text = ns.Compat.Trim(rest):lower()
             if text == "clear" then
                 if ns.UI.state.demo then
                     ns.UI:SetMessage("Buy filters are only available on the live Buy tab.", true)
@@ -1414,7 +1414,7 @@ local COMMANDS = {
             return results
         end,
         run = function(rest)
-            local text = tostring(rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            local text = ns.Compat.Trim(rest)
             if text == "" then
                 ns.UI:OpenThemePicker()
                 return
@@ -1534,7 +1534,7 @@ function Commands:Complete(text)
 end
 
 function Commands:Run(text)
-    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    text = ns.Compat.Trim(text)
     ns.UI:Init()
     if text == "" then
         ns.UI:SetMessage("Type :help for commands.")

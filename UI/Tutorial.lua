@@ -64,11 +64,7 @@ local function measureWrappedHeight(region, minHeight, availableWidth)
     return math.max(minHeight, lines * lineHeight + S(2))
 end
 
-local function setColor(region, color)
-    if region and color then
-        region:SetTextColor(color[1], color[2], color[3])
-    end
-end
+local setColor = ns.SetTextColor
 
 local function styleButton(button, primary)
     if primary then

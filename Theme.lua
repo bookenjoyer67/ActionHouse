@@ -3,6 +3,12 @@ local Theme = {}
 
 ns.Theme = Theme
 
+function ns.SetTextColor(text, color)
+    if text and color then
+        text:SetTextColor(color[1], color[2], color[3])
+    end
+end
+
 local THEME_ORDER = {
     "midnight",
     "parchment",
@@ -107,14 +113,29 @@ local ALIASES = {
 }
 local DEFAULT_THEME = "midnight"
 
-local function hex(value, alpha)
-    value = tostring(value):gsub("#", "")
-    return {
-        tonumber(value:sub(1, 2), 16) / 255,
-        tonumber(value:sub(3, 4), 16) / 255,
-        tonumber(value:sub(5, 6), 16) / 255,
-        alpha or 1,
+local function parseHex(value, defaultAlpha)
+    local text = tostring(value or ""):gsub("^#", ""):lower()
+    if #text ~= 6 and #text ~= 8 then
+        return nil, "expected #rrggbb or #rrggbbaa"
+    end
+    if not text:match("^[0-9a-f]+$") then
+        return nil, "expected hex digits"
+    end
+    local color = {
+        tonumber(text:sub(1, 2), 16) / 255,
+        tonumber(text:sub(3, 4), 16) / 255,
+        tonumber(text:sub(5, 6), 16) / 255,
+        #text == 8 and tonumber(text:sub(7, 8), 16) / 255 or (defaultAlpha or 1),
     }
+    return color
+end
+
+local function hex(value, alpha)
+    local color = parseHex(value, alpha)
+    if color then
+        return color
+    end
+    return { 0, 0, 0, alpha or 1 }
 end
 
 local PALETTES = {
@@ -1356,23 +1377,6 @@ local function copyPalette(source)
     return result
 end
 
-local function parseHex(value, defaultAlpha)
-    local text = tostring(value or ""):gsub("^#", ""):lower()
-    if #text ~= 6 and #text ~= 8 then
-        return nil, "expected #rrggbb or #rrggbbaa"
-    end
-    if not text:match("^[0-9a-f]+$") then
-        return nil, "expected hex digits"
-    end
-    local color = {
-        tonumber(text:sub(1, 2), 16) / 255,
-        tonumber(text:sub(3, 4), 16) / 255,
-        tonumber(text:sub(5, 6), 16) / 255,
-        #text == 8 and tonumber(text:sub(7, 8), 16) / 255 or (defaultAlpha or 1),
-    }
-    return color
-end
-
 local function toHex(color, includeAlpha)
     local function byte(value)
         local number = math.max(0, math.min(255, math.floor((tonumber(value) or 0) * 255 + 0.5)))
@@ -1386,7 +1390,7 @@ local function toHex(color, includeAlpha)
 end
 
 local function resolveName(name)
-    name = tostring(name or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    name = ns.Compat.Trim(tostring(name or ""):lower())
     name = name:gsub("%s+", "-")
     return ALIASES[name] or name
 end
@@ -1425,6 +1429,10 @@ local function colorForSlot(palette, slot)
         return palette.quality and palette.quality[tonumber(quality)]
     end
     return palette[slot]
+end
+
+function Theme:ColorForSlot(palette, slot)
+    return colorForSlot(palette or {}, slot or "")
 end
 
 local getPalette
@@ -1557,7 +1565,7 @@ function Theme:GetSlotInfo(name, slot)
 end
 
 function Theme:CreateCustom(name, baseName)
-    local original = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local original = ns.Compat.Trim(name)
     name = original:lower()
     if name == "" or not name:match("^[%a][%w_-]*$") then
         return false, "Theme name must start with a letter and use letters, digits, _ or -."

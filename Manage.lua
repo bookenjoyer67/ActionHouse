@@ -5,80 +5,15 @@ ns.Manage = Manage
 
 local QUERY_TIMEOUT = 10
 local PENDING_NOTICE_TTL = 15
-local BAND_LABEL = {
-    [0] = "30m",
-    [1] = "2h",
-    [2] = "12h",
-    [3] = "2d",
-}
 
-local function getAPI()
-    return rawget(_G, "C_AuctionHouse")
-end
-
-local function apiFunction(name)
-    local api = getAPI()
-    if api and type(api[name]) == "function" then
-        return api[name]
-    end
-    return nil
-end
-
-local function call(name, ...)
-    local fn = apiFunction(name)
-    if not fn then
-        return false, "missing " .. name
-    end
-    local ok, first, second, third = pcall(fn, ...)
-    if not ok then
-        return false, tostring(first)
-    end
-    return true, first, second, third
-end
-
-local function scanLocked()
-    return ns.UI and type(ns.UI.IsScanLocked) == "function" and ns.UI:IsScanLocked() or false
-end
-
-local function safeText(value)
-    local isSecret = rawget(_G, "issecretvalue")
-    if type(isSecret) == "function" then
-        local ok, secret = pcall(isSecret, value)
-        if ok and secret then
-            return nil
-        end
-    end
-    local ok, text = pcall(tostring, value)
-    return ok and text or nil
-end
-
-local function itemNameFromLink(link)
-    if type(link) ~= "string" then
-        return nil
-    end
-    return link:match("%[(.-)%]")
-end
-
-local function itemDetails(itemID, itemLink)
-    local meta = ns.Auction and ns.Auction:GetItemMeta(itemID)
-    if meta then
-        return meta.name, meta.quality, meta.link or itemLink, meta.icon
-    end
-
-    -- GetItemMeta already attempted C_Item.GetItemInfo when itemID is numeric.
-    if not (ns.Auction and type(ns.Auction.GetItemMeta) == "function" and type(itemID) == "number") then
-        local getInfo = _G.C_Item and _G.C_Item.GetItemInfo or _G.GetItemInfo
-        if type(getInfo) == "function" then
-            local ok, name, link, quality, _itemLevel, _minLevel, _itemType, _itemSubType, _maxStack, _equipLoc,
-                icon = pcall(getInfo, itemLink or itemID)
-            if ok and name then
-                return name, quality or 1, link or itemLink, icon
-            end
-        end
-    end
-
-    return itemNameFromLink(itemLink) or ("Item " .. tostring(itemID or "?")), 1, itemLink, nil
-end
+local call = ns.Compat.CallAuction
+local scanLocked = ns.Compat.ScanLocked
+local safeText = ns.Compat.SafeText
+local trim = ns.Compat.Trim
+local formatSeconds = ns.Compat.FormatSeconds
+local formatTime = ns.Compat.FormatAuctionTime
+local currentClock = ns.Compat.Now
+local nowSeconds = ns.Compat.Now
 
 local kindCache = {}
 local kindCacheCount = 0
@@ -120,30 +55,12 @@ local function itemKind(itemKey)
     return "item"
 end
 
-local function formatSeconds(seconds)
-    seconds = tonumber(seconds)
-    if not seconds or seconds <= 0 then
-        return ""
-    end
-    local days = math.floor(seconds / 86400)
-    local hours = math.floor((seconds % 86400) / 3600)
-    local minutes = math.floor((seconds % 3600) / 60)
-    if days > 0 then
-        return days .. "d"
-    elseif hours > 0 then
-        return hours .. "h"
-    elseif minutes > 0 then
-        return minutes .. "m"
-    end
-    return "<1m"
-end
-
 local function timeText(info)
     if info.timeLeftSeconds then
         return formatSeconds(info.timeLeftSeconds)
     end
     if info.timeLeft ~= nil then
-        return BAND_LABEL[tonumber(info.timeLeft) or -1] or ""
+        return formatTime(info.timeLeft)
     end
     return ""
 end
@@ -244,7 +161,7 @@ local function normalizeNoticeText(text)
     end
     local plain = stripColorCodes(text)
     plain = plain:match("|h%[(.-)%]|h") or plain:match("%[(.-)%]") or plain
-    plain = plain:gsub("^%s+", ""):gsub("%s+$", "")
+    plain = trim(plain)
     if plain == "" then
         return nil
     end
@@ -279,24 +196,6 @@ local function cachedNoticePattern(status, format)
     local pattern = noticePattern(format)
     noticePatternCache[status] = { format = format, pattern = pattern }
     return pattern
-end
-
-local function currentClock()
-    local getTime = rawget(_G, "GetTime")
-    if type(getTime) == "function" then
-        local ok, value = pcall(getTime)
-        if ok and tonumber(value) then
-            return tonumber(value)
-        end
-    end
-    local timeFn = rawget(_G, "time")
-    if type(timeFn) == "function" then
-        local ok, value = pcall(timeFn)
-        if ok and tonumber(value) then
-            return tonumber(value)
-        end
-    end
-    return 0
 end
 
 local function pruneOwnedPendingByName(manage)
@@ -770,8 +669,7 @@ function Manage:RefreshOwned(silent)
         return false
     end
 
-    local enum = rawget(_G, "Enum")
-    local nameSort = enum and enum.AuctionHouseSortOrder and enum.AuctionHouseSortOrder.Name or 1
+    local nameSort = ns.Compat.EnumValue("AuctionHouseSortOrder", "Name") or 1
     local sent, sendErr = call("QueryOwnedAuctions", { { sortOrder = nameSort, reverseSort = false } })
     if not sent then
         self.lastError = "Owned query failed: " .. tostring(sendErr)
@@ -845,8 +743,7 @@ function Manage:RefreshBids()
         return false
     end
 
-    local enum = rawget(_G, "Enum")
-    local timeSort = enum and enum.AuctionHouseSortOrder and enum.AuctionHouseSortOrder.TimeRemaining or 5
+    local timeSort = ns.Compat.EnumValue("AuctionHouseSortOrder", "TimeRemaining") or 5
     local auctionIDs = self:GetBidAuctionIDs()
     local sent, sendErr = call("QueryBids", { { sortOrder = timeSort, reverseSort = false } }, auctionIDs)
     if not sent then
@@ -878,17 +775,6 @@ local MARKET_LABEL = {
 
 local MARKET_TTL = 30
 local MARKET_TIMEOUT = 10
-
-local function nowSeconds()
-    local fn = rawget(_G, "GetTime")
-    if type(fn) == "function" then
-        local ok, value = pcall(fn)
-        if ok and tonumber(value) then
-            return tonumber(value)
-        end
-    end
-    return os.time()
-end
 
 local function ownedMarketPrice(row)
     local buyout = tonumber(row.buyout)
@@ -1422,7 +1308,7 @@ function Manage:BuildOwnedRows()
         local infoOk, info = call("GetOwnedAuctionInfo", index)
         if infoOk and type(info) == "table" and info.itemKey then
             local auctionKey = idKey(info.auctionID)
-            local name, quality, link, icon = itemDetails(info.itemKey.itemID, info.itemLink)
+            local name, quality, link, icon = ns.Auction:ItemDetails(info.itemKey.itemID, info.itemLink)
             local normalizedName = normalizeNoticeText(name)
             local nameKey = normalizedName and normalizedName:lower() or nil
             local apiStatus
@@ -1730,7 +1616,7 @@ function Manage:BuildBidRows()
     local currentPlayerName = playerName()
     for _, info in ipairs(self:GetAllBids()) do
         if type(info) == "table" and info.itemKey then
-            local name, quality, link, icon = itemDetails(info.itemKey.itemID, info.itemLink)
+            local name, quality, link, icon = ns.Auction:ItemDetails(info.itemKey.itemID, info.itemLink)
             local qty = quantityForAuction(info.auctionID)
             local bidder = info.bidder
             local winning = bidder ~= nil
@@ -2134,10 +2020,8 @@ function Manage:ScheduleCurrentRefresh()
 end
 
 function Manage:OwnedStatusForNotification(notification)
-    local enum = rawget(_G, "Enum")
-    local notifications = enum and enum.AuctionHouseNotification
-    local sold = notifications and notifications.AuctionSold or 4
-    local expired = notifications and notifications.AuctionExpired or 5
+    local sold = ns.Compat.EnumValue("AuctionHouseNotification", "AuctionSold") or 4
+    local expired = ns.Compat.EnumValue("AuctionHouseNotification", "AuctionExpired") or 5
     if notification == sold then
         return "sold"
     elseif notification == expired then

@@ -6,33 +6,17 @@ ns.Targets = Targets
 local STORE_VERSION = 1
 local MAX_TARGETS_PER_REALM = 200
 
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
+local trim = ns.Compat.Trim
 
 function Targets:RealmName()
-    local getRealm = rawget(_G, "GetNormalizedRealmName") or rawget(_G, "GetRealmName")
-    if type(getRealm) == "function" then
-        local ok, value = pcall(getRealm)
-        if ok and value and tostring(value) ~= "" then
-            return tostring(value)
-        end
-    end
-    return "?"
+    return ns.Compat.RealmName()
 end
 
 function Targets:Now()
     if ns.History and type(ns.History.Now) == "function" then
         return ns.History:Now()
     end
-    local timeFn = rawget(_G, "time")
-    if type(timeFn) == "function" then
-        local ok, value = pcall(timeFn)
-        if ok and tonumber(value) then
-            return value
-        end
-    end
-    return 0
+    return ns.Compat.Now()
 end
 
 function Targets:EnsureDB()

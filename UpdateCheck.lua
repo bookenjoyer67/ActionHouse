@@ -16,16 +16,7 @@ local EVENTS = {
     "PLAYER_ENTERING_WORLD",
 }
 
-local function now()
-    local getTime = rawget(_G, "GetTime")
-    if type(getTime) == "function" then
-        local ok, value = pcall(getTime)
-        if ok and tonumber(value) then
-            return value
-        end
-    end
-    return 0
-end
+local now = ns.Compat.Now
 
 local function globalFlag(name)
     local fn = rawget(_G, name)

@@ -9,9 +9,7 @@ local RULES_VERSION = 1
 local MAX_RULES = 500
 local KIT_STEP_DELAY = 0.9
 
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
+local trim = ns.Compat.Trim
 
 local function message(text, isError)
     if ns.UI and ns.UI.SetMessage then

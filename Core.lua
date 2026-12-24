@@ -307,11 +307,7 @@ local function safeReloadUI(...)
     reloadQueued = true
 
     local auction = ns.Auction
-    local ahOpen = false
-    if ns.Compat and ns.Compat.IsAuctionHouseOpen then
-        local ok, open = pcall(ns.Compat.IsAuctionHouseOpen, ns.Compat)
-        ahOpen = ok and open and true or false
-    end
+    local ahOpen = ns.Compat and ns.Compat:IsAuctionHouseOpen() and true or false
     if auction and auction.IsActive and auction:IsActive() then
         ahOpen = true
     end
@@ -351,7 +347,7 @@ SlashCmdList["ACTIONHOUSE"] = function(message)
         return
     end
 
-    message = tostring(message or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    message = ns.Compat.Trim(message)
     if message == "" then
         ns.UI:Toggle()
         return

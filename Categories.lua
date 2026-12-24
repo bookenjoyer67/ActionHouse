@@ -4,10 +4,9 @@ local Categories = {}
 ns.Categories = Categories
 
 local function enumClass(name, fallback)
-    local enum = rawget(_G, "Enum")
-    local classes = enum and enum.ItemClass
-    if classes and type(classes[name]) == "number" then
-        return classes[name]
+    local value = ns.Compat.EnumValue("ItemClass", name)
+    if type(value) == "number" then
+        return value
     end
     return fallback
 end
@@ -278,9 +277,7 @@ local CLEAR_TOKENS = {
     none = true,
 }
 
-local function trim(text)
-    return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
+local trim = ns.Compat.Trim
 
 local function normalize(value)
     local text = tostring(value or ""):lower()
@@ -467,7 +464,7 @@ local function buildBlizzardTree()
 end
 
 local function buildApiTree()
-    local auction = rawget(_G, "C_AuctionHouse")
+    local auction = ns.Compat.GetAuctionHouseAPI()
     local getSubClasses = auction and auction.GetAuctionItemSubClasses
     if type(getSubClasses) ~= "function" then
         return nil

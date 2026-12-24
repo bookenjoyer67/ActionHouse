@@ -13,15 +13,9 @@ local function S(value)
     return ns.Fonts:Scale(value)
 end
 
-local function colors()
-    return ns.Theme and ns.Theme:Current() or {}
-end
+local colors = ns.Theme.Current
 
-local function setColor(text, color)
-    if color then
-        text:SetTextColor(color[1], color[2], color[3])
-    end
-end
+local setColor = ns.SetTextColor
 
 local function shortMoney(value)
     value = tonumber(value)

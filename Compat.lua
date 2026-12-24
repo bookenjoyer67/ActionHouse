@@ -68,8 +68,139 @@ local function getGlobal(name)
     return rawget(_G, name)
 end
 
-local function trim(text)
+function Compat.Trim(text)
     return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+function Compat.GetAuctionHouseAPI()
+    return rawget(_G, "C_AuctionHouse")
+end
+
+function Compat.AuctionFunction(name)
+    local api = Compat.GetAuctionHouseAPI()
+    if api and type(api[name]) == "function" then
+        return api[name]
+    end
+    return nil
+end
+
+function Compat.CallAuction(name, ...)
+    local fn = Compat.AuctionFunction(name)
+    if not fn then
+        return false, "missing " .. name
+    end
+    local ok, first, second, third = pcall(fn, ...)
+    if not ok then
+        return false, tostring(first)
+    end
+    return true, first, second, third
+end
+
+function Compat.SafeText(value)
+    local isSecret = rawget(_G, "issecretvalue")
+    if type(isSecret) == "function" then
+        local ok, secret = pcall(isSecret, value)
+        if ok and secret then
+            return nil
+        end
+    end
+    local ok, text = pcall(tostring, value)
+    return ok and text or nil
+end
+
+function Compat.ScanLocked()
+    return ns.UI and type(ns.UI.IsScanLocked) == "function" and ns.UI:IsScanLocked() or false
+end
+
+function Compat.Now()
+    local getTime = rawget(_G, "GetTime")
+    if type(getTime) == "function" then
+        local ok, value = pcall(getTime)
+        if ok and tonumber(value) then
+            return tonumber(value)
+        end
+    end
+    local timeFn = rawget(_G, "time")
+    if type(timeFn) == "function" then
+        local ok, value = pcall(timeFn)
+        if ok and tonumber(value) then
+            return tonumber(value)
+        end
+    end
+    return 0
+end
+
+local cachedRealmName
+
+function Compat.RealmName()
+    if cachedRealmName then
+        return cachedRealmName
+    end
+    local getRealm = rawget(_G, "GetNormalizedRealmName") or rawget(_G, "GetRealmName")
+    if type(getRealm) == "function" then
+        local ok, value = pcall(getRealm)
+        if ok and value and tostring(value) ~= "" then
+            cachedRealmName = tostring(value)
+            return cachedRealmName
+        end
+    end
+    return "?"
+end
+
+function Compat.IsShiftDown()
+    local isShift = rawget(_G, "IsShiftKeyDown")
+    if type(isShift) ~= "function" then
+        return false
+    end
+    local ok, down = pcall(isShift)
+    return ok and down and true or false
+end
+
+function Compat.EnumValue(category, key)
+    local enum = rawget(_G, "Enum")
+    local values = enum and enum[category]
+    if values then
+        return values[key]
+    end
+    return nil
+end
+
+function Compat.FormatSeconds(seconds)
+    seconds = tonumber(seconds)
+    if not seconds or seconds <= 0 then
+        return ""
+    end
+    local days = math.floor(seconds / 86400)
+    local hours = math.floor((seconds % 86400) / 3600)
+    local minutes = math.floor((seconds % 3600) / 60)
+    if days > 0 then
+        return days .. "d"
+    elseif hours > 0 then
+        return hours .. "h"
+    elseif minutes > 0 then
+        return minutes .. "m"
+    end
+    return "<1m"
+end
+
+function Compat.FormatAuctionTime(value)
+    local number = tonumber(value)
+    if not number then
+        return ""
+    end
+    if number > 3 then
+        return Compat.FormatSeconds(number)
+    end
+    if number < 0 then
+        return ""
+    end
+    -- AuctionHouseTimeLeftBand is 0-based (Short=0 .. VeryLong=3) while the
+    -- global AUCTION_TIME_LEFT* strings are 1-based.
+    local text = rawget(_G, "AUCTION_TIME_LEFT" .. tostring(math.floor(number) + 1))
+    if text then
+        return text
+    end
+    return ""
 end
 
 function Compat:GetBuildInfo()
@@ -375,13 +506,7 @@ function Compat:Probe(live)
     local build = self:GetBuildInfo()
     local project = getGlobal("WOW_PROJECT_ID")
     local camelot = getGlobal("WOW_PROJECT_CAMELOT")
-    local realm = "?"
-    if type(getGlobal("GetRealmName")) == "function" then
-        local realmOk, realmValue = pcall(getGlobal("GetRealmName"))
-        if realmOk then
-            realm = tostring(realmValue)
-        end
-    end
+    local realm = Compat.RealmName()
     local playerName = "?"
     if type(getGlobal("UnitName")) == "function" then
         local nameOk, nameValue = pcall(getGlobal("UnitName"), "player")
@@ -562,5 +687,5 @@ function Compat:Probe(live)
         ns:Print(string.format("... %d more lines saved. Use :probedump or read the SavedVariables file.", #lines - 28))
     end
 
-    return lines, trim(table.concat(lines, "\n"))
+    return lines, Compat.Trim(table.concat(lines, "\n"))
 end

@@ -21,23 +21,7 @@ local state = {
 local listener = {}
 local registeredBus
 
-local function now()
-    local getTime = rawget(_G, "GetTime")
-    if type(getTime) == "function" then
-        local ok, value = pcall(getTime)
-        if ok and tonumber(value) then
-            return value
-        end
-    end
-    local wall = rawget(_G, "time")
-    if type(wall) == "function" then
-        local ok, value = pcall(wall)
-        if ok and tonumber(value) then
-            return value
-        end
-    end
-    return 0
-end
+local now = ns.Compat.Now
 
 local function getAuctionator()
     return rawget(_G, "Auctionator")
