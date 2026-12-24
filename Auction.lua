@@ -91,13 +91,13 @@ local function itemKeyString(itemKey)
     if type(itemKey) ~= "table" then
         return ""
     end
-    return string.format(
-        "%s:%s:%s:%s",
-        tostring(itemKey.itemID or 0),
-        tostring(itemKey.itemLevel or 0),
-        tostring(itemKey.itemSuffix or 0),
-        tostring(itemKey.battlePetSpeciesID or 0)
-    )
+    return tostring(itemKey.itemID or 0)
+        .. ":"
+        .. tostring(itemKey.itemLevel or 0)
+        .. ":"
+        .. tostring(itemKey.itemSuffix or 0)
+        .. ":"
+        .. tostring(itemKey.battlePetSpeciesID or 0)
 end
 
 local function enumSort(name, fallback)
@@ -1129,11 +1129,11 @@ function Auction:GetRowItemKey(row)
     return key
 end
 
-function Auction:IsFavoriteKey(itemKey)
+function Auction:IsFavoriteKey(itemKey, keyString)
     if type(itemKey) ~= "table" then
         return false
     end
-    local key = itemKeyString(itemKey)
+    local key = keyString or itemKeyString(itemKey)
     if self.favoriteCache[key] ~= nil then
         return self.favoriteCache[key]
     end
@@ -1148,7 +1148,14 @@ function Auction:IsRowFavorite(row)
     if not itemKey then
         return false
     end
-    return self:IsFavoriteKey(itemKey)
+    local keyString = type(row) == "table" and rawget(row, "favoriteKeyString") or nil
+    if not keyString then
+        keyString = itemKeyString(itemKey)
+        if type(row) == "table" then
+            row.favoriteKeyString = keyString
+        end
+    end
+    return self:IsFavoriteKey(itemKey, keyString)
 end
 
 function Auction:ToggleFavorite(row)
