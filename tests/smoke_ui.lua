@@ -6309,6 +6309,13 @@ check(
     ns.Scan:GetDiagnostics().snapshotCalls == snapshotsBeforeAnim,
     ns.Scan:GetDiagnostics().snapshotCalls
 )
+ns.UI:IsScanLocked()
+ns.UI:IsScanLocked()
+check(
+    "scan lock check reuses running snapshot",
+    ns.Scan:GetDiagnostics().snapshotCalls == snapshotsBeforeAnim,
+    ns.Scan:GetDiagnostics().snapshotCalls
+)
 ns.UI:UpdateScanOverlay(0.1)
 ns.UI:UpdateScanOverlay(0.2)
 ns.UI:UpdateScanOverlay(0.3)
