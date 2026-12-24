@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.7
 
 - Add separate Settings and Plugins panels with keyboard and mouse controls, kept outside the main tab cycle
 - Let plugins contribute their own settings tabs and move Cheap Upgrades into a separate ActionHouse: Cheap Upgrades addon shipped in the same release zip, requiring ActionHouse and Cheap Upgrades and disabled by unchecking it in the AddOns list
