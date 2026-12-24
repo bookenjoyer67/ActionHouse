@@ -828,9 +828,6 @@ function Sell:OnThrottleEvent(kind)
         local form = self.form or self.prefetch
         if form and form.priceQueryWaitingForSent and form.priceQueryToken == form.priceQueryWaitingForSent then
             form.priceQueryWaitingForSent = nil
-            if self.priceDiag then
-                self.priceDiag.sentAt = nowSeconds()
-            end
             self:ArmPriceTimeout(form, form.priceQueryToken)
         end
     elseif kind == "queued" then
@@ -1996,7 +1993,6 @@ function Sell:BuildPostJob(form)
     local duration = self:GetField(form, "duration")
     local stacks = self:GetFormStacks(form)
     for index, stack in ipairs(stacks) do
-        stack.index = index
         stack.status = "pending"
         stack.confirmationRequired = false
     end

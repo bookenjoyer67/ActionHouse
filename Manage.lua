@@ -472,7 +472,6 @@ function Manage:OnClose()
     self.marketResults = {}
     self.marketScan = nil
     self.marketCheckScheduled = false
-    self.marketStopped = false
     self.marketScanCompleteToken = (self.marketScanCompleteToken or 0) + 1
     if self.marketProbe then
         self.marketProbe.ignore = true
@@ -703,11 +702,6 @@ function Manage:MarkOptimisticallyCancelled(auctionID)
     self.optimisticCancelled[key] = true
 end
 
-function Manage:IsOptimisticallyCancelled(auctionID)
-    local key = idKey(auctionID)
-    return key ~= nil and self.optimisticCancelled ~= nil and self.optimisticCancelled[key] == true
-end
-
 function Manage:RequestOwnedResync(delay, attempt)
     if not self.active then
         return
@@ -843,7 +837,6 @@ end
 function Manage:SetOwnedMarketRow(row, code, price, other, checkedAt)
     row.marketCode = code
     row.marketLabel = MARKET_LABEL[code] or code
-    row.marketPrice = price
     row.marketDetail = price and marketDetailText(code, price, other, marketAgeText(checkedAt)) or nil
 end
 
@@ -874,7 +867,6 @@ function Manage:ApplyOwnedMarket(rows)
     for _, row in ipairs(rows or {}) do
         row.marketCode = nil
         row.marketLabel = ""
-        row.marketPrice = nil
         row.marketDetail = nil
         if not isTerminalOwnedStatus(row.status) then
             local price = ownedMarketPrice(row)
@@ -936,7 +928,6 @@ end
 function Manage:ResetOwnedMarket()
     self.marketScan = nil
     self.marketCheckScheduled = false
-    self.marketStopped = false
     if self.marketProbe then
         self.marketProbe.ignore = true
     end
@@ -952,19 +943,6 @@ function Manage:RefreshOwnedMarket()
     self:ScheduleMarketCheck(0)
 end
 
-function Manage:StopMarketScan()
-    self.marketScan = nil
-    self.marketStopped = true
-    if self.marketProbe then
-        self.marketProbe.ignore = true
-    end
-    self.marketCheckScheduled = false
-    local UI = ns.UI
-    if UI and type(UI.Refresh) == "function" then
-        pcall(UI.Refresh, UI)
-    end
-    return true
-end
 
 function Manage:SetMarketScanPaused(paused, reason)
     local scan = self.marketScan
@@ -1183,7 +1161,7 @@ function Manage:ScheduleMarketCheck(delay)
     if type(ns.db) == "table" and ns.db.auctionatorOwnedScan == false then
         return false
     end
-    if self.marketCheckScheduled or self.marketStopped then
+    if self.marketCheckScheduled then
         return false
     end
     if not self.active then
@@ -1284,7 +1262,6 @@ function Manage:ScheduleMarketCheck(delay)
 end
 
 function Manage:BuildOwnedRows()
-    self.marketStopped = false
     self.ownedDataAt = nowSeconds()
     local rows = {}
     local seenKeys = {}
@@ -1368,7 +1345,6 @@ function Manage:BuildOwnedRows()
                     view = "owned",
                     ownedKey = rowKey,
                     auctionID = info.auctionID,
-                    index = index,
                     itemKey = info.itemKey,
                     itemID = info.itemKey.itemID,
                     itemLink = link or info.itemLink,

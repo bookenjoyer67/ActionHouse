@@ -546,29 +546,6 @@ function History:Count()
     return itemCount(store)
 end
 
-function History:GetTracks()
-    local store = self:EnsureDB()
-    local result = {}
-    if not store then
-        return result
-    end
-    for key, record in pairs(store.items) do
-        result[#result + 1] = {
-            key = key,
-            itemID = record.itemID,
-            name = record.name,
-            updated = record.updated,
-            sampleCount = sampleCount(record),
-        }
-    end
-    table.sort(result, function(left, right)
-        if (left.updated or 0) == (right.updated or 0) then
-            return tostring(left.name or "") < tostring(right.name or "")
-        end
-        return (left.updated or 0) > (right.updated or 0)
-    end)
-    return result
-end
 
 function History:FindByName(text)
     text = tostring(text or ""):lower()

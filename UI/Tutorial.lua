@@ -120,7 +120,6 @@ end
 function TutorialPanel:New(parent)
     local self = setmetatable({}, TutorialPanel)
     self.parent = parent
-    self.hubMode = "hub"
     self:CreateCoach(parent)
     self:CreateHub(parent)
     self:CreateHighlight(parent)
@@ -884,7 +883,6 @@ function TutorialPanel:ShowHub(view)
     end
 
     self.hubView = view
-    self.hubMode = view.mode or "hub"
     frame.title:SetText(view.title or "ActionHouse tutorial")
     frame.body:SetText(view.body or "")
     frame.primary.label:SetText(view.primaryLabel or "Start")
@@ -988,10 +986,6 @@ function TutorialPanel:HideAll()
         end
     end
     self.previousMode = nil
-end
-
-function TutorialPanel:IsCoachShown()
-    return self.coachFrame and self.coachFrame:IsShown()
 end
 
 function TutorialPanel:IsHubShown()

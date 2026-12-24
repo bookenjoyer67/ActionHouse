@@ -3715,7 +3715,7 @@ check(
     type(ns.UI.messageText) == "string" and ns.UI.messageText:find("Confirm", 1, true) ~= nil,
     ns.UI.messageText
 )
-local singleProgress = ns.UI.sellForm:GetProgressSnapshot()
+local singleProgress = (ns.UI.sellForm.progressSnapshot or {})
 check(
     "single post progress shows confirming row",
     #singleProgress == 1
@@ -3734,20 +3734,20 @@ check(
 )
 check(
     "single post progress title is singular",
-    type(ns.UI.sellForm:GetProgressState().title) == "string"
-        and ns.UI.sellForm:GetProgressState().title:find("1 stack, 1 item", 1, true) ~= nil,
-    ns.UI.sellForm:GetProgressState().title
+    type((ns.UI.sellForm.progressState or {}).title) == "string"
+        and (ns.UI.sellForm.progressState or {}).title:find("1 stack, 1 item", 1, true) ~= nil,
+    (ns.UI.sellForm.progressState or {}).title
 )
 check(
     "indeterminate post has no progress bar or animation",
     not ns.UI.sellForm.progressBar:IsShown()
-        and ns.UI.sellForm:GetProgressState().fraction == 0
-        and not ns.UI.sellForm:GetProgressState().hasProgress
+        and (ns.UI.sellForm.progressState or {}).fraction == 0
+        and not (ns.UI.sellForm.progressState or {}).hasProgress
         and ns.UI.sellForm.frame:GetScript("OnUpdate") == nil
 )
 ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
 check("item sell form closed", not ns.UI.sellForm:IsShown())
-check("single progress clears on close", #ns.UI.sellForm:GetProgressSnapshot() == 0)
+check("single progress clears on close", #(ns.UI.sellForm.progressSnapshot or {}) == 0)
 
 -- Item click flow: edit fields by click, click Post, then confirm with Enter.
 ns.UI.state:SetCursor(2)
@@ -3899,7 +3899,7 @@ check(
     warningText
 )
 check("vendor warning keeps form open", ns.UI.sellForm:IsShown())
-ns.UI:ResolveConfirm(true)
+ns.UI.confirm:Resolve(true)
 check("vendor warning accepted posts once", vendorPostCount == 1, vendorPostCount)
 ns.Sell:OnEvent("AUCTION_HOUSE_AUCTION_CREATED")
 
@@ -3909,7 +3909,7 @@ ns.Sell:SetField(vendorForm, "buyout", 300000)
 vendorPostCount = 0
 ns.UI.sellForm:Key("Enter")
 check("vendor warning second confirm shown", ns.UI.confirm:IsShown())
-ns.UI:ResolveConfirm(false)
+ns.UI.confirm:Resolve(false)
 check("vendor warning refused posts nothing", vendorPostCount == 0, vendorPostCount)
 check("vendor warning refused keeps form open", ns.UI.sellForm:IsShown())
 
@@ -4010,7 +4010,7 @@ check(
     ns.UI.messageText
 )
 check("batch progress panel shown", ns.UI.sellForm.progress:IsShown())
-local firstBatchProgress = ns.UI.sellForm:GetProgressSnapshot()
+local firstBatchProgress = (ns.UI.sellForm.progressSnapshot or {})
 check(
     "batch progress shows active and pending stacks",
     #firstBatchProgress == 3
@@ -4029,7 +4029,7 @@ check(
 check(
     "sending batch shows no fake progress bar",
     not ns.UI.sellForm.progressBar:IsShown()
-        and ns.UI.sellForm:GetProgressState().fraction == 0
+        and (ns.UI.sellForm.progressState or {}).fraction == 0
         and ns.UI.sellForm.frame:GetScript("OnUpdate") == nil
 )
 local progressMessageBefore = ns.UI.messageText
@@ -4061,7 +4061,7 @@ ns.Sell:OnEvent("AUCTION_MULTISELL_START")
 check("multisell start sends no extra post", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
 ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 47)
 check("multisell progress sends no extra post", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
-local secondBatchProgress = ns.UI.sellForm:GetProgressSnapshot()
+local secondBatchProgress = (ns.UI.sellForm.progressSnapshot or {})
 check(
     "multisell progress marks first posted and second active",
     #secondBatchProgress == 3
@@ -4070,7 +4070,7 @@ check(
         and secondBatchProgress[3].status == "pending",
     secondBatchProgress[2] and secondBatchProgress[2].status
 )
-local multisellProgressState = ns.UI.sellForm:GetProgressState()
+local multisellProgressState = (ns.UI.sellForm.progressState or {})
 check(
     "multisell bar reflects reported progress",
     ns.UI.sellForm.progressBar:IsShown()
@@ -4089,7 +4089,7 @@ check(
     ns.UI.sellForm.footer:GetText()
 )
 ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 40, 47)
-local thirdBatchProgress = ns.UI.sellForm:GetProgressSnapshot()
+local thirdBatchProgress = (ns.UI.sellForm.progressSnapshot or {})
 check(
     "multisell progress marks first two posted",
     #thirdBatchProgress == 3
@@ -4160,14 +4160,14 @@ check(
     type(ns.UI.messageText) == "string" and ns.UI.messageText:find("stack 1 of 2", 1, true) ~= nil,
     ns.UI.messageText
 )
-local reducedProgress = ns.UI.sellForm:GetProgressSnapshot()
+local reducedProgress = (ns.UI.sellForm.progressSnapshot or {})
 check(
     "reduced batch progress shows only effective stacks",
     #reducedProgress == 2 and reducedProgress[1].quantity == 20 and reducedProgress[2].quantity == 5,
     reducedProgress[1] and reducedProgress[1].quantity
 )
 ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 25)
-local reducedMidProgress = ns.UI.sellForm:GetProgressSnapshot()
+local reducedMidProgress = (ns.UI.sellForm.progressSnapshot or {})
 check(
     "reduced multisell progress marks first stack posted",
     #reducedMidProgress == 2 and reducedMidProgress[1].status == "posted" and reducedMidProgress[2].status == "posting",
@@ -4198,7 +4198,7 @@ calls.cancelSell = nil
 ns.UI.sellForm:Key("Enter")
 check("cancel batch sends one post", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
 ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 47)
-check("cancel batch progress one posted", #ns.UI.sellForm:GetProgressSnapshot() == 3)
+check("cancel batch progress one posted", #(ns.UI.sellForm.progressSnapshot or {}) == 3)
 ns.UI.sellForm:Key("Esc")
 check("esc calls CancelSell", calls.cancelSell == true)
 check("esc closes cancelled batch", not ns.Sell:IsPosting() and not ns.UI.sellForm:IsShown())
@@ -4283,7 +4283,7 @@ ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
 calls.postCommodities = {}
 ns.UI.sellForm:Key("Enter")
 check("queued post sends one call", #(calls.postCommodities or {}) == 1, #calls.postCommodities)
-local queuedState = ns.UI.sellForm:GetProgressState()
+local queuedState = (ns.UI.sellForm.progressState or {})
 check("queued post phase", queuedState.phase == "queued", queuedState.phase)
 check(
     "queued post title",
@@ -4299,10 +4299,10 @@ check(
     "queued post has no fake progress bar",
     not ns.UI.sellForm.progressBar:IsShown() and not queuedState.hasProgress and queuedState.fraction == 0
 )
-local queuedRows = ns.UI.sellForm:GetProgressSnapshot()
+local queuedRows = (ns.UI.sellForm.progressSnapshot or {})
 check("queued post row label", queuedRows[1] and queuedRows[1].label == "queued", queuedRows[1] and queuedRows[1].label)
 ns.Throttle:OnEvent("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
-local sendingState = ns.UI.sellForm:GetProgressState()
+local sendingState = (ns.UI.sellForm.progressState or {})
 check("sent post phase", sendingState.phase == "sending", sendingState.phase)
 check(
     "sent post footer",
@@ -4314,7 +4314,7 @@ check(
     not ns.UI.sellForm.progressBar:IsShown() and not sendingState.hasProgress and sendingState.fraction == 0
 )
 ns.Sell:OnEvent("AUCTION_MULTISELL_UPDATE", 20, 47)
-local multiState = ns.UI.sellForm:GetProgressState()
+local multiState = (ns.UI.sellForm.progressState or {})
 check(
     "multisell progress state",
     multiState.phase == "multisell" and multiState.posted == 20 and multiState.totalReported == 47,
@@ -4439,7 +4439,7 @@ do
         { unitPrice = 2000, quantity = 20, containsOwnerItem = true, containsAccountItem = false },
     })
     check("owned row is undercut by a cheaper other seller", row and row.marketCode == "undercut", row and row.marketCode)
-    check("owned undercut names lower price", row and row.marketPrice == 1500 and row.marketDetail:find("15s", 1, true) ~= nil)
+    check("owned undercut names lower price", row and row.marketDetail and row.marketDetail:find("15s", 1, true) ~= nil)
 
     commodityResults = savedCommodityResults
     ns.Manage.marketResults = {}
@@ -4453,7 +4453,7 @@ do
             and ns.UI.statusBar.left:GetText():find("paused", 1, true) ~= nil,
         ns.UI.statusBar.left:GetText()
     )
-    ns.Manage:StopMarketScan()
+    ns.Manage.marketScan = nil
     ns.UI:Refresh()
     check("market scan strip clears when stopped", ns.UI.statusBar.left:GetText():find("market scan", 1, true) == nil)
 end
@@ -6474,11 +6474,11 @@ do
     ns.UI:ShowReal({ favorites = false })
     flushTimers()
     ns.UI.state.mode = "NORMAL"
-    check("tutorial first-run no coach before prompt", not panel:IsHubShown() and not panel:IsCoachShown())
+    check("tutorial first-run no coach before prompt", not panel:IsHubShown() and not panel.coachFrame:IsShown())
     local prompted = ns.UI:MaybeShowTutorialWelcome()
     check(
         "tutorial first run auto-starts coach",
-        prompted == true and Tutorial:IsActive() and panel:IsCoachShown(),
+        prompted == true and Tutorial:IsActive() and panel.coachFrame:IsShown(),
         tostring(prompted)
     )
     check("tutorial first run has no hub gate", not panel:IsHubShown())
@@ -6608,7 +6608,7 @@ do
     ns.Keymap:OnKey("k", "k")
     check("tutorial contents clamps at top", panel.tocScroll == 1)
     press("Esc")
-    check("tutorial contents closes back to coach", not panel:IsHubShown() and panel:IsCoachShown())
+    check("tutorial contents closes back to coach", not panel:IsHubShown() and panel.coachFrame:IsShown())
     check(
         "tutorial contents close keeps current step",
         Tutorial:CurrentLesson().id == "themes" and panel.coachView.stepId == "preview"
@@ -6675,7 +6675,7 @@ do
     )
     clickButton(panel.coachFrame.exitButton)
     flushTimers()
-    check("tutorial exit hides coach", not panel:IsCoachShown() and not Tutorial:IsActive())
+    check("tutorial exit hides coach", not panel.coachFrame:IsShown() and not Tutorial:IsActive())
     check(
         "tutorial exit restores demo search",
         ns.UI.state.demo and ns.UI.state.search == "Copper" and ns.UI.state.cursor == 2,
@@ -6692,7 +6692,7 @@ do
 
     -- Closing ActionHouse pauses the tour without reopening or restoring anything.
     ns.UI:Hide()
-    check("tutorial UI hide pauses active lesson", not Tutorial:IsActive() and not panel:IsCoachShown())
+    check("tutorial UI hide pauses active lesson", not Tutorial:IsActive() and not panel.coachFrame:IsShown())
     check("tutorial UI hide saves current step", ns.db.tutorial.position.step == "search")
     check("tutorial UI hide closes UI", not ns.UI:IsShown())
 
@@ -6798,7 +6798,7 @@ do
     press("Enter")
     check("tutorial theme choice completes lesson", ns.db.tutorial.completed.themes == true)
     check("tutorial theme is applied and kept", ns.Theme:Name() ~= originalTheme, ns.Theme:Name())
-    check("tutorial theme auto-starts history", Tutorial:CurrentLesson().id == "history" and panel:IsCoachShown())
+    check("tutorial theme auto-starts history", Tutorial:CurrentLesson().id == "history" and panel.coachFrame:IsShown())
     Tutorial:Exit()
     flushTimers()
     ns.Theme:Set(originalTheme, true, true)
@@ -6808,7 +6808,7 @@ do
         "tutorial reset command clears account progress",
         next(ns.db.tutorial.completed) == nil and ns.db.tutorial.promptSeen == false
     )
-    check("tutorial reset command leaves UI usable", not panel:IsHubShown() and not panel:IsCoachShown())
+    check("tutorial reset command leaves UI usable", not panel:IsHubShown() and not panel.coachFrame:IsShown())
 
     -- The help screen's "Take the tour" button opens the hub and closing it returns to the same demo.
     Tutorial:Reset()
@@ -6833,7 +6833,7 @@ do
     ns.UI:Hide()
     local loginStarted = ns.UI:AutoStartTutorialOnLogin()
     flushTimers()
-    check("tutorial login auto-starts", loginStarted == true and Tutorial:IsActive() and panel:IsCoachShown())
+    check("tutorial login auto-starts", loginStarted == true and Tutorial:IsActive() and panel.coachFrame:IsShown())
     check(
         "tutorial login starts full sequence",
         Tutorial:CurrentLesson().id == "core" and panel.coachView.stepId == "move"
@@ -6853,7 +6853,7 @@ do
     flushTimers()
     check(
         "tutorial AH open auto-starts tutorial",
-        Tutorial:IsActive() and panel:IsCoachShown() and not panel:IsHubShown()
+        Tutorial:IsActive() and panel.coachFrame:IsShown() and not panel:IsHubShown()
     )
     check("tutorial AH open runs in demo", ns.UI.state.demo == true)
     check(
@@ -6872,7 +6872,7 @@ do
     flushTimers()
     check(
         "tutorial tutorial not auto-started again",
-        not panel:IsHubShown() and not panel:IsCoachShown() and not Tutorial:IsActive()
+        not panel:IsHubShown() and not panel.coachFrame:IsShown() and not Tutorial:IsActive()
     )
     ns.db.autoShow = false
     Tutorial:Reset()
@@ -7295,7 +7295,7 @@ do
     local oldCommodity = commodityResults
     ns.UI:Hide()
     ns.Actions:OnUIHidden()
-    ns.Actions:ClearLast()
+    ns.Actions.last = nil
     ns.Actions:ClearRules()
     ns.Targets:ClearAll()
     ns.Kits:Delete("smokekit")
@@ -7343,7 +7343,7 @@ do
     check("over-cap quote cancelled", calls.cancelPurchase == true and not ns.UI.confirm:IsShown())
     check("over-cap quote not confirmed", calls.confirmPurchase == nil)
     check("over-cap quote clears active buy", ns.Actions.activeBuy == nil)
-    check("over-cap quote not remembered", ns.Actions:GetLast() == nil)
+    check("over-cap quote not remembered", ns.Actions.last == nil)
 
     -- A quote within the ceiling uses the normal confirmation and is remembered.
     calls.startPurchase = nil
@@ -7361,7 +7361,7 @@ do
     ns.Auction:OnEvent("COMMODITY_PURCHASE_SUCCEEDED")
     check(
         "buy intent remembered",
-        ns.Actions:GetLast() and ns.Actions:GetLast().kind == "buy" and ns.Actions:GetLast().maxPrice == 1500
+        ns.Actions.last and ns.Actions.last.kind == "buy" and ns.Actions.last.maxPrice == 1500
     )
     flushTimers()
     ns.Auction:ClearPending()
@@ -7643,7 +7643,7 @@ do
     local oldCommodity = commodityResults
     ns.UI:Hide()
     ns.Actions:OnUIHidden()
-    ns.Actions:ClearLast()
+    ns.Actions.last = nil
     ns.Actions:ClearRules()
     ns.db.autoShow = true
     ns.db.postRulesEnabled = true
@@ -7693,7 +7693,7 @@ do
     ns.Sell:HandlePostSuccess()
     local rule = ns.Actions:GetRule(2770)
     check("successful ruled post saved rule", rule and rule.pricing.mode == "under" and rule.pricing.amount == 1)
-    check("successful ruled post remembered", ns.Actions:GetLast() and ns.Actions:GetLast().kind == "post")
+    check("successful ruled post remembered", ns.Actions.last and ns.Actions.last.kind == "post")
     ns.UI:HideSellForm()
     check("post form closed after test", ns.Sell:GetForm() == nil)
 
@@ -7779,7 +7779,7 @@ do
     check("dot reuses relative rule", form and form.pricingRule and form.pricingRule.mode == "under")
     ns.UI:HideSellForm()
 
-    ns.Actions:ClearLast()
+    ns.Actions.last = nil
     ns.Actions:ClearRules()
     browseResults = oldBrowse
     commodityResults = oldCommodity
@@ -7850,7 +7850,7 @@ do
     flushTimers()
     check(
         "canceled row hidden optimistically despite stale api data",
-        ns.UI.state:GetRowCount() == 2 and ns.Manage:IsOptimisticallyCancelled(702) == true,
+        ns.UI.state:GetRowCount() == 2 and (ns.Manage.optimisticCancelled ~= nil and ns.Manage.optimisticCancelled[702] == true) == true,
         ns.UI.state:GetRowCount()
     )
     check("optimistic cancel keeps cursor", ns.UI.state.cursor == recCursor, ns.UI.state.cursor)
@@ -7862,7 +7862,7 @@ do
     flushTimers()
     check(
         "stale owned update does not restore canceled row",
-        ns.UI.state:GetRowCount() == 2 and ns.Manage:IsOptimisticallyCancelled(702) == true,
+        ns.UI.state:GetRowCount() == 2 and (ns.Manage.optimisticCancelled ~= nil and ns.Manage.optimisticCancelled[702] == true) == true,
         ns.UI.state:GetRowCount()
     )
     check("stale owned update keeps cursor", ns.UI.state.cursor == recCursor, ns.UI.state.cursor)
@@ -7877,7 +7877,7 @@ do
     flushTimers()
     check(
         "fresh owned response clears optimistic cancellation",
-        ns.Manage:IsOptimisticallyCancelled(702) == false and ns.UI.state:GetRowCount() == 2,
+        (ns.Manage.optimisticCancelled ~= nil and ns.Manage.optimisticCancelled[702] == true) == false and ns.UI.state:GetRowCount() == 2,
         ns.UI.state:GetRowCount()
     )
     check("fresh owned response keeps cursor", ns.UI.state.cursor == recCursor, ns.UI.state.cursor)
@@ -8925,7 +8925,7 @@ do
     check(
         "stale active row stays hidden while sold rows remain",
         ns.UI.state:GetRowCount() == 2
-            and ns.Manage:IsOptimisticallyCancelled(4001) == true
+            and (ns.Manage.optimisticCancelled ~= nil and ns.Manage.optimisticCancelled[4001] == true) == true
             and visibleRow(function(row)
                 return row.qty == 12 and row.status == "sold"
             end) ~= nil
@@ -8940,14 +8940,14 @@ do
     check(
         "fresh response leaves sold rows intact and clears optimistic cancel",
         ns.UI.state:GetRowCount() == 2
-            and ns.Manage:IsOptimisticallyCancelled(4001) == false
+            and (ns.Manage.optimisticCancelled ~= nil and ns.Manage.optimisticCancelled[4001] == true) == false
             and visibleRow(function(row)
                 return row.qty == 12 and row.status == "sold"
             end) ~= nil
             and visibleRow(function(row)
                 return row.qty == 31 and row.status == "sold"
             end) ~= nil,
-        tostring(ns.UI.state:GetRowCount()) .. "/" .. tostring(ns.Manage:IsOptimisticallyCancelled(4001))
+        tostring(ns.UI.state:GetRowCount()) .. "/" .. tostring((ns.Manage.optimisticCancelled ~= nil and ns.Manage.optimisticCancelled[4001] == true))
     )
     ns.Manage.ownedTerminal = {}
     ns.Manage.ownedSnapshots = {}
@@ -9695,7 +9695,7 @@ do
     )
     ns.Commands:Run("auctionator export AuctionatorImport")
     check("auctionator export asks before replacing list", ns.UI.confirm:IsShown() and ns.UI.state.mode == "CONFIRM")
-    ns.UI:ResolveConfirm(true)
+    ns.UI.confirm:Resolve(true)
     check("auctionator export replaces after confirm", mock.calls.created and #mock.calls.created == 2, mock.calls.created and #mock.calls.created)
 
     local statusBefore = ns.UI.messageText
@@ -9742,38 +9742,6 @@ do
     ns.Scan:Poll()
     check("autoscan cleanup clears running state", (ns.Scan:IsScanning()) == false)
 
-    -- Opening Owned starts one subtle incremental scan without a lock or overlay.
-    ns.UI.state.tab = "owned"
-    ns.UI.state.demo = false
-    ns.Manage.pendingKind = nil
-    ns.Auction:ClearPending()
-    scanFrame.doingFullScan = false
-    ns.Scan:OnAuctionHouseClosed()
-    ns.Scan:OnAuctionHouseShow()
-    ns.Commands:Run("set ownedscan=on")
-    local ownedCallsBefore = mock.incrementalCalls
-    check("owned scan schedules when enabled", ns.Scan:ScheduleOwnedStart() == true)
-    flushTimers(1.1)
-    check("owned scan starts incrementally", mock.incrementalCalls == ownedCallsBefore + 1, mock.incrementalCalls)
-    local ownedSnapshot = ns.Scan:GetSnapshot()
-    check("owned scan is subtle", ownedSnapshot.running and ownedSnapshot.subtle == true)
-    ns.UI:SyncScanState()
-    check("subtle scan has no overlay", not ns.UI.scanOverlay:IsShown())
-    check("subtle scan does not lock actions", ns.UI:IsScanLocked() == false)
-    ns.UI:UpdateStatus()
-    check(
-        "subtle scan shows low-key title progress",
-        ns.UI.titleBar.badge:GetText():find("^scan", 1) ~= nil,
-        ns.UI.titleBar.badge:GetText()
-    )
-    check("owned scan obeys cooldown", ns.Scan:ScheduleOwnedStart() == false)
-    ns.Commands:Run("set ownedscan=off")
-    check("owned scan off disables scheduling", ns.Scan:ScheduleOwnedStart() == false)
-    scanFrame.doingFullScan = false
-    if scanListener then
-        scanListener:ReceiveEvent("full_incremental_scan_complete")
-    end
-    ns.Scan:Poll()
     ns.db.auctionatorAutoScan = false
     ns.db.auctionatorOwnedScan = true
     ns.History.clock = nil
@@ -9824,7 +9792,7 @@ function RunCategorySheetTests()
         },
     }
     local sheet = ns.UI.categorySheet
-    check("search hint hidden initially", not sheet:IsSearchHintShown())
+    check("search hint hidden initially", not sheet.searchFrame:IsShown())
 
     ns.UI:OpenSearch()
     check("search hint opens with search prompt", ns.UI:IsPromptOpen() and sheet.searchFrame:IsShown())

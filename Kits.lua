@@ -24,12 +24,6 @@ local function normalizeName(name)
     return trim(name):lower()
 end
 
-function Kits:Now()
-    if ns.History and type(ns.History.Now) == "function" then
-        return ns.History:Now()
-    end
-    return ns.Compat.Now()
-end
 
 function Kits:EnsureDB()
     local db = ns.db
@@ -100,8 +94,6 @@ function Kits:GetOrCreate(name)
             components = {},
             budget = 0,
             useBags = true,
-            createdAt = self:Now(),
-            updatedAt = self:Now(),
         }
         list[id] = kit
     end
@@ -142,7 +134,6 @@ function Kits:AddComponent(name, itemID, itemName, quantity, maxPrice)
     component.name = trim(itemName) ~= "" and trim(itemName) or component.name or ("Item " .. tostring(itemID))
     component.quantity = quantity
     component.maxPrice = maxPrice
-    kit.updatedAt = self:Now()
     return kit, component
 end
 
@@ -162,8 +153,7 @@ function Kits:RemoveComponent(name, itemText)
             )
         then
             table.remove(kit.components, index)
-            kit.updatedAt = self:Now()
-            return true
+                    return true
         end
     end
     return false
@@ -184,8 +174,7 @@ function Kits:UpdateComponent(name, itemID, quantity, maxPrice)
         if tonumber(component.itemID) == itemID then
             component.quantity = quantity
             component.maxPrice = maxPrice
-            kit.updatedAt = self:Now()
-            return true
+                    return true
         end
     end
     return false
@@ -211,7 +200,6 @@ function Kits:SetBudget(name, amount)
         return false
     end
     kit.budget = amount
-    kit.updatedAt = self:Now()
     return true
 end
 
@@ -221,7 +209,6 @@ function Kits:SetUseBags(name, enabled)
         return false
     end
     kit.useBags = enabled and true or false
-    kit.updatedAt = self:Now()
     return true
 end
 

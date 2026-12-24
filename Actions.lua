@@ -323,7 +323,6 @@ function Actions:SetRule(itemID, pricing, duration, name)
             mode = pricing.mode,
             amount = pricing.mode == "under" and math.max(1, math.floor(tonumber(pricing.amount) or 1)) or nil,
         },
-        updatedAt = ns.History and ns.History:Now() or 0,
     }
     return true
 end
@@ -399,14 +398,6 @@ function Actions:RememberLast(spec, quantity)
         end
     end
     self.last = copy
-end
-
-function Actions:GetLast()
-    return self.last
-end
-
-function Actions:ClearLast()
-    self.last = nil
 end
 
 function Actions:Repeat(count)

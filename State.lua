@@ -58,7 +58,6 @@ function State.New()
     self.live = false
     self.keytest = false
     self.paused = false
-    self.lastAction = nil
     return self
 end
 

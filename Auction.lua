@@ -2057,7 +2057,7 @@ function Auction:GetItemBuyoutPool(anchorRow, visualRows)
             pool[#pool + 1] = row
             total = total + quantity
         end
-        return pool, total, nil
+        return pool, total
     end
 
     if not anchorRow or anchorRow.view ~= "item" then
@@ -2092,7 +2092,7 @@ function Auction:GetItemBuyoutPool(anchorRow, visualRows)
     if #pool == 0 then
         return nil, "No buyout auctions are available at that price."
     end
-    return pool, total, price
+    return pool, total
 end
 
 function Auction:PlanItemQuantityPurchase(anchorRow, quantity, visualRows)
@@ -2861,7 +2861,6 @@ function Auction:ConfirmCommodityPurchase()
         self:Notify("Purchase failed: " .. tostring(err), true)
         return
     end
-    self.purchase.confirming = true
     self:Notify("Purchasing...")
     self:Touch()
 end

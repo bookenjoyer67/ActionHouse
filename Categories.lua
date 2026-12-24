@@ -803,15 +803,6 @@ function Categories.FindPath(category)
     return bestPath
 end
 
-function Categories.GuideLines()
-    return {
-        "Syntax: @path from the Blizzard category tree, then optional text",
-        '@armor/mail/feet boots    mail boots matching "boots"',
-        "@armor/mail/feet         all mail boots (Feet slot)",
-        "@armor/mail/boots        boots alias for the Feet slot",
-        "@clear boots             remove category, keep text",
-    }
-end
 
 local function appendUnique(results, seen, candidate)
     local key = candidate:lower()
