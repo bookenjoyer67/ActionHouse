@@ -466,6 +466,29 @@ do
     History:Record(10001, { t = 2, min = 100, market = 100, src = "view" })
     check("history item id index updates after write", History:FindRecord(10001) ~= nil)
     History:ClearAll()
+    History:Record(20001, { t = fakeNow, min = 100, market = 100, src = "view" })
+    local stored = ns.db.priceHistory.items[History:KeyFor(20001)]
+    check("history stores packed samples without legacy samples", stored and type(stored.packed) == "table" and stored.samples == nil)
+    for index = 1, 35 do
+        History:Record(20001, { t = fakeNow + index * 1000, min = 100, market = 100, src = "view" }, { coalesce = 0 })
+    end
+    check("history sample cap enforced", History:SampleCount(stored) <= 30 and History:SampleCount(stored) > 0)
+    local hydrated = History:GetRecord(20001)
+    check("history hydration returns samples copy", hydrated and type(hydrated.samples) == "table" and hydrated.packed == nil and stored.samples == nil)
+    ns.db.priceHistory.items["TestRealm|20002"] = {
+        itemID = 20002,
+        samples = { { t = 1000, min = 50, market = 60, src = "view" } },
+    }
+    History:Init()
+    local migrated = ns.db.priceHistory.items["TestRealm|20002"]
+    check("history migrates legacy samples", migrated and type(migrated.packed) == "table" and migrated.samples == nil)
+    History:ClearAll()
+    History:Record(30001, { t = 100, min = 1, market = 1, src = "view", name = "Copper Ore" }, { coalesce = 0 })
+    History:Record(30002, { t = 200, min = 1, market = 1, src = "view", name = "Copper Ore" }, { coalesce = 0 })
+    History:Record(30003, { t = 300, min = 1, market = 1, src = "view", name = "Copper Ore Extra" }, { coalesce = 0 })
+    local exactTrack = History:FindByName("Copper Ore")
+    check("history find by name prefers newest exact match", exactTrack and exactTrack.itemID == 30002, exactTrack and exactTrack.itemID)
+    History:ClearAll()
 end
 History.clock = nil
 
@@ -1383,6 +1406,25 @@ do
     Value:DecorateRows(rows)
     eq("value annotates row", rows[1].valueText, "-20%")
     eq("value leaves unknown blank", rows[2].valueText, nil)
+    Value:ClearCache()
+    check(
+        "value caches insufficient history",
+        Value:Compare({ view = "commodity", itemID = 9999, price = 100 }) == nil
+    )
+    for index = 2, 0, -1 do
+        History:Record(9999, {
+            min = 100,
+            market = 100,
+            t = 2000000 - index * 3600,
+            src = "scan",
+        }, { coalesce = 0 })
+    end
+    local lateCompare = Value:Compare({ view = "commodity", itemID = 9999, price = 80 })
+    check(
+        "value negative cache invalidates after new history",
+        lateCompare ~= nil and lateCompare.rounded == -20,
+        lateCompare and lateCompare.rounded
+    )
 
     local target, targetErr = Targets:Add(2770, "Copper Ore", 1000)
     check("target add", target ~= nil, targetErr)
