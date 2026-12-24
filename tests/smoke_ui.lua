@@ -4242,8 +4242,14 @@ do
     end
     ns.Manage:ApplyOwnedMarket(ns.Manage:GetOwnedRows())
     check(
-        "stale market result shows checking instead of competitive",
-        row and row.marketCode == "pending",
+        "stale market result keeps previous competitive label",
+        row and row.marketCode == "competitive",
+        row and row.marketCode
+    )
+    ns.Manage:ResetOwnedMarket()
+    check(
+        "leaving Owned keeps previous market label",
+        row and row.marketCode == "competitive",
         row and row.marketCode
     )
     if cacheKey then

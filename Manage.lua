@@ -918,7 +918,7 @@ function Manage:ApplyOwnedMarket(rows)
                 local fresh = cached
                     and cached.checkedAt
                     and nowValue - cached.checkedAt <= MARKET_TTL
-                if cached and cached.buckets and fresh then
+                if cached and cached.buckets then
                     local lowerPrice
                     local sameOther = 0
                     for _, bucket in ipairs(cached.buckets) do
@@ -992,14 +992,17 @@ function Manage:GetMarketScanProgress()
 end
 
 function Manage:ResetOwnedMarket()
-    self.marketResults = {}
     self.marketScan = nil
     self.marketCheckScheduled = false
     self.marketStopped = false
     if self.marketProbe then
         self.marketProbe.ignore = true
     end
-    self:ApplyOwnedMarket(self.ownedRows or {})
+    for _, cached in pairs(self.marketResults or {}) do
+        if type(cached) == "table" then
+            cached.needsRefresh = true
+        end
+    end
 end
 
 function Manage:StopMarketScan()
@@ -1144,6 +1147,7 @@ function Manage:OnMarketResults(event, ...)
     self.marketResults[probe.key] = {
         buckets = buckets,
         checkedAt = nowSeconds(),
+        needsRefresh = false,
     }
     self:FinishMarketProbe()
 end
@@ -1169,7 +1173,11 @@ function Manage:StartMarketProbe(row)
     if not sent then
         self.marketProbe = nil
         self.marketResults = self.marketResults or {}
-        self.marketResults[key] = { failed = true, checkedAt = nowSeconds() }
+        if self.marketResults[key] and self.marketResults[key].buckets then
+            self.marketResults[key].needsRefresh = true
+        else
+            self.marketResults[key] = { failed = true, checkedAt = nowSeconds(), needsRefresh = true }
+        end
         self:AdvanceMarketScan()
         return false
     end
@@ -1223,7 +1231,8 @@ function Manage:ScheduleMarketCheck(delay)
                     seen[key] = true
                     local cached = self.marketResults[key]
                     local age = cached and cached.checkedAt and (nowValue - cached.checkedAt) or nil
-                    if not age or age >= MARKET_TTL then
+                    local needsRefresh = cached and cached.needsRefresh
+                    if not age or age >= MARKET_TTL or needsRefresh then
                         targets[#targets + 1] = row
                     else
                         local remaining = math.max(1, MARKET_TTL - age + 0.1)
@@ -1285,9 +1294,13 @@ function Manage:ScheduleMarketCheck(delay)
 end
 
 function Manage:BuildOwnedRows()
-    self.marketResults = {}
     self.marketStopped = false
     self.ownedDataAt = nowSeconds()
+    for _, cached in pairs(self.marketResults or {}) do
+        if type(cached) == "table" then
+            cached.needsRefresh = true
+        end
+    end
     local rows = {}
     local seenKeys = {}
     local seenActiveIDs = {}
