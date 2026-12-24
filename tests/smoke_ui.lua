@@ -1067,6 +1067,50 @@ do
     renderProbe.name.SetTextColor = nil
     renderProbe.bg.SetColorTexture = nil
     ns.UI.list:Refresh()
+
+    renderProbe.statusText = ns.UI.statusBar.left
+    renderProbe.messageText = ns.UI.message
+    renderProbe.detailText = ns.UI.detail
+    renderProbe.originalStatusSetText = renderProbe.statusText.SetText
+    renderProbe.originalMessageSetText = renderProbe.messageText.SetText
+    renderProbe.originalDetailSetText = renderProbe.detailText.SetText
+    renderProbe.statusCalls = 0
+    renderProbe.messageCalls = 0
+    renderProbe.detailCalls = 0
+    renderProbe.statusText.SetText = function(self, value)
+        renderProbe.statusCalls = renderProbe.statusCalls + 1
+        return renderProbe.originalStatusSetText(self, value)
+    end
+    renderProbe.messageText.SetText = function(self, value)
+        renderProbe.messageCalls = renderProbe.messageCalls + 1
+        return renderProbe.originalMessageSetText(self, value)
+    end
+    renderProbe.detailText.SetText = function(self, value)
+        renderProbe.detailCalls = renderProbe.detailCalls + 1
+        return renderProbe.originalDetailSetText(self, value)
+    end
+    ns.UI:UpdateStatus()
+    ns.UI:RefreshDetails()
+    check(
+        "unchanged status and detail skip text calls",
+        renderProbe.statusCalls == 0 and renderProbe.messageCalls == 0 and renderProbe.detailCalls == 0,
+        renderProbe.statusCalls .. "/" .. renderProbe.messageCalls .. "/" .. renderProbe.detailCalls
+    )
+    renderProbe.savedMessage = ns.UI.messageText
+    renderProbe.savedMessageError = ns.UI.messageIsError
+    ns.UI.messageText = "Optimization status probe"
+    ns.UI:UpdateStatus()
+    check(
+        "changed status message still redraws",
+        renderProbe.messageCalls == 1 and renderProbe.messageText:GetText() == "Optimization status probe",
+        renderProbe.messageCalls .. "/" .. tostring(renderProbe.messageText:GetText())
+    )
+    ns.UI.messageText = renderProbe.savedMessage
+    ns.UI.messageIsError = renderProbe.savedMessageError
+    renderProbe.statusText.SetText = nil
+    renderProbe.messageText.SetText = nil
+    renderProbe.detailText.SetText = nil
+    ns.UI:UpdateStatus()
 end
 
 check(
