@@ -8264,9 +8264,9 @@ function RunDealFinderTests()
     local mainChunk = assert(loadfile("ActionHouse_DealFinder/ActionHouse_DealFinder.lua"))
     mainChunk("ActionHouse_DealFinder", pluginNamespace)
     check(
-        "deal finder plugin registers and adds Flip/Vendor main tabs",
+        "deal finder plugin registers Flip/Vendor tabs to the right of core tabs",
         ns.Plugins:Get("actionhouse.deal-finder") ~= nil
-            and table.concat(ns.UI:GetTabs(), ",") == "buy,flip,vendor,sell,owned,bids",
+            and table.concat(ns.UI:GetTabs(), ",") == "buy,sell,owned,bids,flip,vendor",
         table.concat(ns.UI:GetTabs(), ",")
     )
     check(
@@ -8370,12 +8370,18 @@ function RunDealFinderTests()
     InputSim.simulateClick(firstVendorFrame, 1)
     check("left click selects a plugin main-tab row", ns.UI.state.cursor == 2)
 
-    ns.UI:SetTab("flip")
+    ns.UI:SetTab("bids")
     flushTimers()
     InputSim.pressKey("l")
+    check("main tab cycle moves from core Bids into plugin tabs", ns.UI.state.tab == "flip")
+    InputSim.pressKey("l")
     check("main tab cycle moves from Flip to Vendor", ns.UI.state.tab == "vendor")
+    InputSim.pressKey("l")
+    check("main tab cycle wraps from last plugin tab to Buy", ns.UI.state.tab == "buy")
+    ns.UI:SetTab("vendor")
+    flushTimers()
     InputSim.pressKey("h")
-    check("main tab cycle moves from Vendor to Flip", ns.UI.state.tab == "flip")
+    check("main tab cycle moves from Vendor back to Flip", ns.UI.state.tab == "flip")
 
     calls.browse = nil
     ns.Auction:ResetBrowseRequests()

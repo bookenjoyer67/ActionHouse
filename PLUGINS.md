@@ -229,7 +229,6 @@ A plugin can add standard list tabs to the main window with `handle:AddMainTab(d
 handle:AddMainTab({
     id = "flip",              -- unique lowercase tab id; core ids are reserved
     name = "Flip",            -- tab label
-    after = "buy",            -- core tab to insert after (default "buy")
     columns = {
         { key = "index", label = "#", width = 0.06, align = "RIGHT" },
         { key = "name", label = "ITEM", width = 0.34, align = "LEFT" },
@@ -255,6 +254,7 @@ handle:AddMainTab({
 - `context.getBuyRows()` returns copies of the current Buy rows with item identity, unit price, quantity, vendor price, and a `value` summary (`typical`, `pct`, `count`, `span`, `auctionatorCount`) when confident history exists. Plugins cannot mutate live rows.
 - `context` also provides `tabId`, `pluginId`, `apiVersion`, `formatMoney`, `notify`, `setMessage`, `getTab`, `getMode`, `getAuctionHouseState`, and `isPluginEnabled`.
 - `Enter`/`Space` and right-click on a plugin tab row open the selected item in the normal Buy flow through ActionHouse’s existing search/confirmation handling. Plugin tabs do not receive direct protected auction calls.
+- Plugin main tabs are always placed to the right of the core Buy, Sell, Owned, and Bids tabs, in plugin registration order. The placement is standard for every plugin addon; descriptors do not choose a core-tab insertion point.
 - Main tabs are shown only while the plugin is enabled and available. Disabling or unregistering removes them, removes them from `:tab` completion, and falls back to Buy if the active tab disappears. `ActionHouseAPI.OpenMainTab(id)` opens an enabled tab by id.
 - Tab ids must be unique and cannot use core ids `buy`, `sell`, `owned`, or `bids`.
 

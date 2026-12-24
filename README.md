@@ -99,7 +99,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 ### Deal Finder plugin
 
-- The plugin is the separate **ActionHouse: Deal Finder** addon (`ActionHouse_DealFinder`) included in the ActionHouse release zip. It requires only ActionHouse and adds **Flip** and **Vendor** tabs to the main tab strip after Buy.
+- The plugin is the separate **ActionHouse: Deal Finder** addon (`ActionHouse_DealFinder`) included in the ActionHouse release zip. It requires only ActionHouse and adds **Flip** and **Vendor** tabs to the right of the core main tabs.
 - Both tabs use the current Buy results only; they do not run extra scans or auction queries. Search Buy first. Enter or right-click on a deal row opens that item in the normal Buy search/detail flow; the plugin never buys, bids, posts, or vendors automatically.
 - **Flip** lists confident 30-day value-lens rows at least `30%` below their typical price (configurable with `:set flipdiscount=5-90`). Estimated profit is calculated after the 5% auction-house cut and sorted by total estimated profit: `net/unit = typical × 0.95 − buy price`.
 - **Vendor** lists rows whose unit auction price is below the NPC vendor sell price, sorted by estimated vendor profit. Items without a positive vendor price are excluded.

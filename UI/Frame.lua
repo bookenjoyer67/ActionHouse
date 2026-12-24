@@ -1316,14 +1316,12 @@ end
 
 function UI:GetTabs()
     local tabs = {}
-    local pluginTabs = ns.Plugins and type(ns.Plugins.MainTabs) == "function" and ns.Plugins:MainTabs() or {}
     for _, tab in ipairs(ns.State.TABS) do
         tabs[#tabs + 1] = tab
-        for _, pluginTab in ipairs(pluginTabs) do
-            if pluginTab.after == tab then
-                tabs[#tabs + 1] = pluginTab.id
-            end
-        end
+    end
+    local pluginTabs = ns.Plugins and type(ns.Plugins.MainTabs) == "function" and ns.Plugins:MainTabs() or {}
+    for _, pluginTab in ipairs(pluginTabs) do
+        tabs[#tabs + 1] = pluginTab.id
     end
     return tabs
 end
@@ -1350,12 +1348,21 @@ function UI:RefreshMainTabButtons()
         end
     end
     self.tabButtons = self.tabButtons or {}
+    local gap = 4
+    local leftMargin = 10
+    local rightReserve = 168
+    local barWidth = tonumber(self.tabBar:GetWidth()) or 0
+    local available = barWidth > 0 and (barWidth - leftMargin - rightReserve - 8) or 0
+    local buttonWidth = 90
+    if available > 0 and #tabs > 0 then
+        buttonWidth = math.floor((available - gap * (#tabs - 1)) / #tabs)
+        buttonWidth = math.max(48, math.min(90, buttonWidth))
+    end
     local previous
     for _, tab in ipairs(tabs) do
         local button = self.tabButtons[tab]
         if not button then
             button = CreateFrame("Button", nil, self.tabBar)
-            button:SetSize(90, 22)
             button.bg = button:CreateTexture(nil, "BACKGROUND")
             button.bg:SetAllPoints()
             button.text = fs(button, "GameFontNormalSmall")
@@ -1369,11 +1376,12 @@ function UI:RefreshMainTabButtons()
             end)
             self.tabButtons[tab] = button
         end
+        button:SetSize(buttonWidth, 22)
         button:ClearAllPoints()
         if previous then
-            button:SetPoint("LEFT", previous, "RIGHT", 4, 0)
+            button:SetPoint("LEFT", previous, "RIGHT", gap, 0)
         else
-            button:SetPoint("LEFT", 10, 0)
+            button:SetPoint("LEFT", leftMargin, 0)
         end
         button.text:SetText(self:TabLabel(tab))
         button:Show()

@@ -88,7 +88,6 @@ local function register()
     handle:AddMainTab({
         id = "flip",
         name = "Flip",
-        after = "buy",
         columns = FLIP_COLUMNS,
         defaultSort = { field = "profit", asc = false },
         hint = "Flip: est profit after 5% cut  ·  Enter opens item in Buy  ·  r refresh",
@@ -103,7 +102,6 @@ local function register()
     handle:AddMainTab({
         id = "vendor",
         name = "Vendor",
-        after = "buy",
         columns = VENDOR_COLUMNS,
         defaultSort = { field = "profit", asc = false },
         hint = "Vendor: auction price below NPC vendor value  ·  Enter opens item in Buy  ·  r refresh",
