@@ -600,6 +600,10 @@ function Sell:RequestPrice(form, isRetry)
     if self.form ~= form or self.posting or form.priceQueryToken then
         return false
     end
+    if ns.Manage and type(ns.Manage.IsMarketQueryPending) == "function" and ns.Manage:IsMarketQueryPending() then
+        self:SchedulePriceRetry(form)
+        return false
+    end
     if not form.autoPrice or form.priceTouched or type(form.itemKey) ~= "table" then
         return false
     end

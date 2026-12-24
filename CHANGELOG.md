@@ -16,7 +16,7 @@
 ## 1.0.0
 
 - Start a subtle background incremental Auctionator scan when the Owned tab opens, with a low-key title progress badge, no overlay/lock/notification, and `:set ownedscan=on|off` (default on).
-- Show an Owned **MARKET** column from Auctionator's scanned low: undercut, competitive when the lower listing is one of yours, or best deals anywhere, with the compared price and scan age in row details.
+- Show an Owned **MARKET** column from live price buckets after subtracting your own listings: competitive when another seller matches your price, undercut when another seller is cheaper, or best deals anywhere, with price and check age in row details.
 - Remove F6 category sheet overlay
 - Add item autocomplete index and tree completion
 - Show live category tree hint during search

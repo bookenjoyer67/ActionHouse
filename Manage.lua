@@ -350,6 +350,8 @@ function Manage:Init()
         "AUCTION_HOUSE_SHOW_NOTIFICATION",
         "AUCTION_HOUSE_AUCTIONS_EXPIRED",
         "GET_ITEM_INFO_RECEIVED",
+        "COMMODITY_SEARCH_RESULTS_UPDATED",
+        "ITEM_SEARCH_RESULTS_UPDATED",
         "UI_ERROR_MESSAGE",
         "ADDON_ACTION_BLOCKED",
         "ADDON_ACTION_FORBIDDEN",
@@ -626,6 +628,10 @@ function Manage:OnThrottleEvent(kind)
         end
         self:Touch()
     elseif kind == "dropped" then
+        if self.marketProbe then
+            self.marketProbe = nil
+            self:ScheduleMarketCheck(1)
+        end
         if self.pendingKind then
             self:ClearPending()
             self.lastError = "Auction house dropped the query; try again."
@@ -807,7 +813,23 @@ local MARKET_LABEL = {
     undercut = "undercut",
     competitive = "competitive",
     best = "best deals anywhere",
+    pending = "checking",
+    none = "no data",
 }
+
+local MARKET_TTL = 120
+local MARKET_TIMEOUT = 10
+
+local function nowSeconds()
+    local fn = rawget(_G, "GetTime")
+    if type(fn) == "function" then
+        local ok, value = pcall(fn)
+        if ok and tonumber(value) then
+            return tonumber(value)
+        end
+    end
+    return os.time()
+end
 
 local function ownedMarketPrice(row)
     local buyout = tonumber(row.buyout)
@@ -831,50 +853,57 @@ local function ownedMarketKey(row)
         tostring(key.itemLevel or 0),
         tostring(key.itemSuffix or 0),
         tostring(key.battlePetSpeciesID or 0),
-        tostring(row.itemLink or ""),
     }, "|")
 end
 
-local function marketDetailText(status, ownPrice, ageText)
-    if not status then
-        return nil
+local function marketAgeText(checkedAt)
+    local age = math.max(0, nowSeconds() - (tonumber(checkedAt) or nowSeconds()))
+    if age < 60 then
+        return "just now"
     end
-    local low = ns.Money.Format(status.price)
-    if status.code == "undercut" then
+    return string.format("%dm ago", math.floor(age / 60))
+end
+
+local function marketDetailText(code, price, other, ageText)
+    local money = ns.Money.Format(price)
+    if code == "undercut" then
+        return string.format("undercut: another seller is at %s, %s", money, ageText)
+    elseif code == "competitive" then
         return string.format(
-            "undercut by %s: Auctionator low %s, %s",
-            ns.Money.Format(ownPrice - status.price),
-            low,
+            "competitive: another seller has %s at your %s price, %s",
+            tostring(other),
+            ns.Money.Format(price),
             ageText
         )
-    elseif status.code == "competitive" then
-        return string.format(
-            "competitive: lower Auctionator low %s is another of your listings, %s",
-            low,
-            ageText
-        )
     end
-    return string.format(
-        "best deals anywhere: your price matches or beats Auctionator low %s, %s",
-        low,
-        ageText
-    )
+    return string.format("best deals anywhere: no other seller at or below %s, %s", money, ageText)
+end
+
+function Manage:SetOwnedMarketRow(row, code, price, other, checkedAt)
+    row.marketCode = code
+    row.marketLabel = MARKET_LABEL[code] or code
+    row.marketPrice = price
+    row.marketAge = checkedAt and math.max(0, nowSeconds() - checkedAt) or nil
+    row.marketDetail = price and marketDetailText(code, price, other, marketAgeText(checkedAt)) or nil
 end
 
 function Manage:ApplyOwnedMarket(rows)
-    local ownPrices = {}
+    local ownQuantity = {}
+    local ownCount = {}
     for _, row in ipairs(rows or {}) do
         if not isTerminalOwnedStatus(row.status) then
             local price = ownedMarketPrice(row)
             if price then
                 local key = ownedMarketKey(row)
-                ownPrices[key] = ownPrices[key] or {}
-                ownPrices[key][price] = true
+                ownQuantity[key] = ownQuantity[key] or {}
+                ownCount[key] = ownCount[key] or {}
+                ownQuantity[key][price] = (ownQuantity[key][price] or 0) + (tonumber(row.qty) or 1)
+                ownCount[key][price] = (ownCount[key][price] or 0) + 1
             end
         end
     end
 
-    local auctionator = ns.Auctionator
+    local nowValue = nowSeconds()
     for _, row in ipairs(rows or {}) do
         row.marketCode = nil
         row.marketLabel = ""
@@ -883,26 +912,41 @@ function Manage:ApplyOwnedMarket(rows)
         row.marketDetail = nil
         if not isTerminalOwnedStatus(row.status) then
             local price = ownedMarketPrice(row)
-            local info = price
-                    and auctionator
-                    and type(auctionator.Price) == "function"
-                    and auctionator:Price(row.itemID, { itemLink = row.itemLink, itemKey = row.itemKey })
-                or nil
-            local status = info
-                    and type(auctionator.MarketStatus) == "function"
-                    and auctionator:MarketStatus(price, info, ownPrices[ownedMarketKey(row)])
-                or nil
-            if status then
-                local ageText = auctionator:FormatAge(status.age)
-                row.marketCode = status.code
-                row.marketLabel = MARKET_LABEL[status.code] or status.code
-                row.marketPrice = status.price
-                row.marketAge = status.age
-                row.marketDetail = marketDetailText(status, price, ageText)
-            elseif price then
-                row.marketCode = "none"
-                row.marketLabel = "no data"
-                row.marketDetail = "no Auctionator scanned price for this item"
+            if price then
+                local key = ownedMarketKey(row)
+                local cached = self.marketResults and self.marketResults[key]
+                if cached and cached.buckets then
+                    local lowerPrice
+                    local sameOther = 0
+                    for _, bucket in ipairs(cached.buckets) do
+                        local bucketPrice = tonumber(bucket.price) or 0
+                        local quantity = tonumber(bucket.quantity) or 0
+                        local own = row.kind == "commodity" and (ownQuantity[key][bucketPrice] or 0)
+                            or (ownCount[key][bucketPrice] or 0)
+                        local other = quantity - own
+                        if (bucket.containsAccountItem or bucket.containsOwnerItem) and own == 0 then
+                            other = 0
+                        end
+                        if other > 0 then
+                            if bucketPrice < price and (not lowerPrice or bucketPrice < lowerPrice) then
+                                lowerPrice = bucketPrice
+                            elseif bucketPrice == price then
+                                sameOther = sameOther + other
+                            end
+                        end
+                    end
+                    if lowerPrice then
+                        self:SetOwnedMarketRow(row, "undercut", lowerPrice, nil, cached.checkedAt)
+                    elseif sameOther > 0 then
+                        self:SetOwnedMarketRow(row, "competitive", price, sameOther, cached.checkedAt)
+                    else
+                        self:SetOwnedMarketRow(row, "best", price, nil, cached.checkedAt)
+                    end
+                elseif cached and cached.failed then
+                    self:SetOwnedMarketRow(row, "none", nil, nil, cached.checkedAt)
+                else
+                    self:SetOwnedMarketRow(row, "pending", nil, nil, nil)
+                end
             end
         end
     end
@@ -912,7 +956,202 @@ function Manage:ApplyOwnedMarketRows()
     if not self.active then
         return
     end
+    local rows = self.ownedRows or {}
+    self:ApplyOwnedMarket(rows)
+    self:ScheduleMarketCheck(0)
+end
+
+function Manage:IsMarketQueryPending()
+    return self.marketProbe ~= nil
+end
+
+function Manage:ClearMarketProbe()
+    self.marketProbe = nil
+end
+
+function Manage:FinishMarketProbe()
+    self.marketProbe = nil
     self:ApplyOwnedMarket(self.ownedRows or {})
+    local UI = ns.UI
+    if UI and type(UI.Refresh) == "function" then
+        pcall(UI.Refresh, UI)
+    end
+    self:ScheduleMarketCheck(1)
+end
+
+function Manage:OnMarketResults(event, ...)
+    local probe = self.marketProbe
+    if not probe then
+        return
+    end
+    local kindArg = ...
+    if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+        if probe.kind ~= "commodity" or tonumber(kindArg) ~= tonumber(probe.row.itemID) then
+            return
+        end
+    elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+        if probe.kind == "commodity" then
+            return
+        end
+        if type(kindArg) == "table" then
+            local argRow = { itemKey = kindArg, itemID = kindArg.itemID, kind = "item", itemLink = "" }
+            if ownedMarketKey(argRow) ~= probe.key then
+                return
+            end
+        end
+    else
+        return
+    end
+
+    local buckets = {}
+    local row = probe.row
+    if probe.kind == "commodity" then
+        local countOk, count = call("GetNumCommoditySearchResults", row.itemID)
+        count = countOk and tonumber(count) or 0
+        for index = 1, count do
+            local got, result = call("GetCommoditySearchResultInfo", row.itemID, index)
+            if got and type(result) == "table" then
+                local price = tonumber(result.unitPrice) or 0
+                local quantity = tonumber(result.quantity) or tonumber(result.available) or 0
+                if price > 0 and quantity > 0 then
+                    buckets[#buckets + 1] = {
+                        price = price,
+                        quantity = quantity,
+                        containsOwnerItem = result.containsOwnerItem and true or false,
+                        containsAccountItem = result.containsAccountItem and true or false,
+                    }
+                end
+            end
+        end
+    else
+        local itemKey = row.itemKey
+        local countOk, count = call("GetNumItemSearchResults", itemKey)
+        count = countOk and tonumber(count) or 0
+        for index = 1, count do
+            local got, result = call("GetItemSearchResultInfo", itemKey, index)
+            if got and type(result) == "table" then
+                local price = tonumber(result.buyoutAmount) or 0
+                local quantity = tonumber(result.quantity) or 1
+                if price > 0 and quantity > 0 then
+                    buckets[#buckets + 1] = {
+                        price = price,
+                        quantity = quantity,
+                        containsOwnerItem = result.containsOwnerItem and true or false,
+                        containsAccountItem = result.containsAccountItem and true or false,
+                    }
+                end
+            end
+        end
+    end
+
+    self.marketResults = self.marketResults or {}
+    self.marketResults[probe.key] = {
+        buckets = buckets,
+        checkedAt = nowSeconds(),
+    }
+    self:FinishMarketProbe()
+end
+
+function Manage:StartMarketProbe(row)
+    local key = ownedMarketKey(row)
+    local isCommodity = row.kind == "commodity"
+    local itemKey = row.itemKey
+    if type(itemKey) ~= "table" then
+        return false
+    end
+    local sorts = isCommodity and { { sortOrder = 0, reverseSort = false } }
+        or { { sortOrder = 4, reverseSort = false } }
+    self.requestSeq = (self.requestSeq or 0) + 1
+    local token = self.requestSeq
+    self.marketProbe = {
+        token = token,
+        key = key,
+        row = row,
+        kind = isCommodity and "commodity" or "item",
+    }
+    local sent, err = call("SendSearchQuery", itemKey, sorts, not isCommodity)
+    if not sent then
+        self.marketProbe = nil
+        self.marketResults = self.marketResults or {}
+        self.marketResults[key] = { failed = true, checkedAt = nowSeconds() }
+        return false
+    end
+    C_Timer.After(MARKET_TIMEOUT, function()
+        if self.marketProbe and self.marketProbe.token == token then
+            self.marketProbe = nil
+            self:ScheduleMarketCheck(1)
+        end
+    end)
+    return true
+end
+
+function Manage:ScheduleMarketCheck(delay)
+    if self.marketCheckScheduled then
+        return false
+    end
+    if not self.active then
+        return false
+    end
+    self.marketCheckScheduled = true
+    local function run()
+        self.marketCheckScheduled = false
+        if not self.active or self.marketProbe then
+            return
+        end
+        local UI = ns.UI
+        if not UI or not UI.state or UI.state.demo or UI.state.tab ~= "owned" then
+            return
+        end
+        if ns.Compat and not ns.Compat:IsAuctionHouseOpen() then
+            return
+        end
+        if ns.Actions and (ns.Actions.job or ns.Actions.observe or ns.Actions.activeBuy) then
+            return
+        end
+        if self.pendingKind or self.cancelJob then
+            return
+        end
+        if ns.Auction and type(ns.Auction.IsQueryPending) == "function" and ns.Auction:IsQueryPending() then
+            return
+        end
+        if ns.Sell and type(ns.Sell.IsPriceQueryPending) == "function" and ns.Sell:IsPriceQueryPending() then
+            return
+        end
+        if ns.Scan and type(ns.Scan.IsScanning) == "function" and ns.Scan:IsScanning() then
+            return
+        end
+
+        local nowValue = nowSeconds()
+        self.marketResults = self.marketResults or {}
+        local target
+        local seen = {}
+        for _, row in ipairs(self.ownedRows or {}) do
+            if not isTerminalOwnedStatus(row.status) and ownedMarketPrice(row) then
+                local key = ownedMarketKey(row)
+                if not seen[key] then
+                    seen[key] = true
+                    local cached = self.marketResults[key]
+                    local fresh = cached and cached.checkedAt and nowValue - cached.checkedAt < MARKET_TTL
+                    if not fresh then
+                        target = row
+                        break
+                    end
+                end
+            end
+        end
+        if target then
+            self:StartMarketProbe(target)
+        end
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, delay or 1, run)
+        if ok then
+            return true
+        end
+    end
+    run()
+    return true
 end
 
 function Manage:BuildOwnedRows()
@@ -1880,8 +2119,11 @@ function Manage:ApplyOwnedRows(wasPending, tab)
         if clearPin then
             self.cancelPin = nil
         end
-        if tab == "owned" and ns.Scan and type(ns.Scan.ScheduleOwnedStart) == "function" then
-            ns.Scan:ScheduleOwnedStart()
+        if tab == "owned" then
+            if ns.Scan and type(ns.Scan.ScheduleOwnedStart) == "function" then
+                ns.Scan:ScheduleOwnedStart()
+            end
+            self:ScheduleMarketCheck(2)
         end
     end
     self:Touch()
@@ -1941,6 +2183,11 @@ function Manage:OnEvent(event, ...)
                 self:Touch()
             end
         end
+        return
+    end
+
+    if event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
+        self:OnMarketResults(event, ...)
         return
     end
 
