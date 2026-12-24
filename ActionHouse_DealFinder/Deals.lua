@@ -16,6 +16,12 @@ Deals.DEFAULT_FLIP_QTY = 20
 Deals.MIN_FLIP_QTY = 1
 Deals.MAX_FLIP_QTY = 1000
 
+local dataRevision = 0
+
+local function bumpDataRevision()
+    dataRevision = dataRevision + 1
+end
+
 local function clampInt(value, minimum, maximum, fallback)
     value = tonumber(value)
     if not value then
@@ -524,7 +530,12 @@ function Deals:Init()
         rawset(_G, "ActionHouseDealFinderDB", db)
     end
     self.db = db
+    bumpDataRevision()
     return self:Normalize()
+end
+
+function Deals:DataRevision()
+    return dataRevision
 end
 
 function Deals:Normalize()
@@ -564,11 +575,13 @@ function Deals:SetFilter(tabId, value)
         state = value
     end
     self:DB().filters[tabId] = self:NormalizeFilterState(state)
+    bumpDataRevision()
     return true
 end
 
 function Deals:ClearFilter(tabId)
     self:DB().filters[tabId] = self:DefaultFilterState()
+    bumpDataRevision()
     return true
 end
 
@@ -641,6 +654,7 @@ function Deals:SetFlipDiscount(value)
         return false, "flipdiscount must be 5-90"
     end
     self:DB().flipdiscount = value
+    bumpDataRevision()
     return true
 end
 
@@ -654,6 +668,7 @@ function Deals:SetFlipMaxAge(value)
         return false, "flipmaxage must be 1-30"
     end
     self:DB().flipmaxage = value
+    bumpDataRevision()
     return true
 end
 
@@ -667,6 +682,7 @@ function Deals:SetFlipQty(value)
         return false, "flipqty must be 1-1000"
     end
     self:DB().flipqty = value
+    bumpDataRevision()
     return true
 end
 
@@ -676,6 +692,7 @@ end
 
 function Deals:SetFlipFalling(value)
     self:DB().flipfalling = value == true
+    bumpDataRevision()
     return true
 end
 

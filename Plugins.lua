@@ -708,6 +708,23 @@ function Plugins:MakeMainTabContext(tab)
             end
             return {}
         end,
+        getDataRevisions = function()
+            local current = ui()
+            if current and type(current.SnapshotRevisions) == "function" then
+                local ok, revisions = pcall(current.SnapshotRevisions, current)
+                if ok and type(revisions) == "table" then
+                    return revisions
+                end
+            end
+            return {
+                history = 0,
+                market = 0,
+                marketProvider = "none",
+                buyRows = 0,
+                itemMeta = 0,
+                nowBucket = 0,
+            }
+        end,
         getTab = function()
             local current = ui()
             return current and current.state and current.state.tab or nil

@@ -239,12 +239,24 @@ local function register()
         return
     end
 
+    local candidateCache = {}
+    local universeCache = nil
+    local function clearCandidateCache()
+        for tabId in pairs(candidateCache) do
+            candidateCache[tabId] = nil
+        end
+        universeCache = nil
+    end
+
     local handle = api.RegisterPlugin({
         id = PLUGIN_ID,
         name = "Deal Finder",
         version = addonVersion(),
         apiVersion = api.APIVersion,
         description = "Flip and vendor deal tabs built from current Buy results.",
+        onEnabledChanged = function()
+            clearCandidateCache()
+        end,
         settings = {
             title = "Deal Finder",
             items = {
@@ -346,6 +358,93 @@ local function register()
         return rows
     end
 
+    local function copyCachedRows(rows)
+        local copy = {}
+        for index, row in ipairs(rows) do
+            local cloned = {}
+            for key, value in pairs(row) do
+                if key == "itemKey" and type(value) == "table" then
+                    local itemKey = {}
+                    for itemKeyField, itemKeyValue in pairs(value) do
+                        itemKey[itemKeyField] = itemKeyValue
+                    end
+                    cloned.itemKey = itemKey
+                else
+                    cloned[key] = value
+                end
+            end
+            copy[index] = cloned
+        end
+        return copy
+    end
+
+    local function revisionKey(context)
+        if type(context.getDataRevisions) ~= "function" then
+            return nil
+        end
+        local revisions = context.getDataRevisions()
+        if type(revisions) ~= "table" then
+            revisions = {}
+        end
+        return table.concat({
+            tostring(revisions.history or 0),
+            tostring(revisions.market or 0),
+            tostring(revisions.marketProvider or ""),
+            tostring(revisions.buyRows or 0),
+            tostring(revisions.itemMeta or 0),
+            tostring(revisions.nowBucket or 0),
+        }, "|")
+    end
+
+    local function candidateKey(context, tabId, extra)
+        local revisions = revisionKey(context)
+        if not revisions then
+            return nil
+        end
+        local options = Deals:Options()
+        return table.concat({
+            tostring(tabId),
+            revisions,
+            tostring(type(Deals.DataRevision) == "function" and Deals:DataRevision() or 0),
+            tostring(options.discount),
+            tostring(options.maxAgeDays),
+            tostring(options.qtyCap),
+            tostring(options.allowFalling),
+            Deals:DescribeFilter(Deals:GetFilter(tabId)),
+            tostring(extra or ""),
+        }, "|")
+    end
+
+    local function getUniverse(context)
+        local key = revisionKey(context)
+        if key and universeCache and universeCache.key == key then
+            return universeCache.rows
+        end
+        local rows = context.getDealUniverse and context.getDealUniverse() or context.getBuyRows()
+        if key then
+            universeCache = { key = revisionKey(context) or key, rows = rows }
+        end
+        return rows
+    end
+
+    local function cachedRows(context, tabId, extra, build)
+        local key = candidateKey(context, tabId, extra)
+        if not key then
+            local rows = build()
+            counts[tabId] = #rows
+            return rows
+        end
+        local cached = candidateCache[tabId]
+        if cached and cached.key == key then
+            counts[tabId] = #cached.rows
+            return copyCachedRows(cached.rows)
+        end
+        local rows = build()
+        candidateCache[tabId] = { key = candidateKey(context, tabId, extra) or key, rows = rows }
+        counts[tabId] = #rows
+        return copyCachedRows(rows)
+    end
+
     handle:AddMainTab({
         id = "flip",
         name = "Flip",
@@ -361,8 +460,9 @@ local function register()
             Deals:SetFilter("flip", expression)
         end,
         getRows = function(context)
-            local universe = context.getDealUniverse and context.getDealUniverse() or context.getBuyRows()
-            return filteredRows("flip", Deals:FlipCandidates(universe, Deals:Options(), context.formatMoney))
+            return cachedRows(context, "flip", nil, function()
+                return filteredRows("flip", Deals:FlipCandidates(getUniverse(context), Deals:Options(), context.formatMoney))
+            end)
         end,
     })
 
@@ -381,8 +481,9 @@ local function register()
             Deals:SetFilter("vendor", expression)
         end,
         getRows = function(context)
-            local universe = context.getDealUniverse and context.getDealUniverse() or context.getBuyRows()
-            return filteredRows("vendor", Deals:VendorCandidates(universe, Deals:Options(), context.formatMoney))
+            return cachedRows(context, "vendor", nil, function()
+                return filteredRows("vendor", Deals:VendorCandidates(getUniverse(context), Deals:Options(), context.formatMoney))
+            end)
         end,
     })
 
@@ -401,9 +502,11 @@ local function register()
             Deals:SetFilter("disenchant", expression)
         end,
         getRows = function(context)
-            local universe = context.getDealUniverse and context.getDealUniverse() or context.getBuyRows()
-            local rows = Disenchant:Candidates(universe, Deals:Options(), context.formatMoney, enchantingSkill())
-            return filteredRows("disenchant", rows)
+            local skill = enchantingSkill()
+            return cachedRows(context, "disenchant", "skill=" .. tostring(skill), function()
+                local rows = Disenchant:Candidates(getUniverse(context), Deals:Options(), context.formatMoney, skill)
+                return filteredRows("disenchant", rows)
+            end)
         end,
     })
 
