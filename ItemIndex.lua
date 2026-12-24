@@ -29,6 +29,13 @@ local function ensureStore()
     if type(store.items) ~= "table" then
         store.items = {}
     end
+    if type(store.count) ~= "number" then
+        local count = 0
+        for _ in pairs(store.items) do
+            count = count + 1
+        end
+        store.count = count
+    end
     store.version = STORE_VERSION
     return store
 end
@@ -56,8 +63,14 @@ function ItemIndex:Observe(itemID, name)
     local lower = name:lower()
     local key = storeKey(itemID, lower)
     if store.items[key] ~= name then
+        if store.items[key] == nil then
+            store.count = (tonumber(store.count) or 0) + 1
+        end
         store.items[key] = name
         dirty = true
+        if (tonumber(store.count) or 0) > MAX_ITEMS then
+            self:Prune()
+        end
         return true
     end
     return false
@@ -188,9 +201,12 @@ function ItemIndex:Prune()
     if not store then
         return 0
     end
-    local total = 0
-    for _ in pairs(store.items) do
-        total = total + 1
+    local total = tonumber(store.count)
+    if not total then
+        total = 0
+        for _ in pairs(store.items) do
+            total = total + 1
+        end
     end
     local removed = 0
     for key in pairs(store.items) do
@@ -201,6 +217,7 @@ function ItemIndex:Prune()
         total = total - 1
         removed = removed + 1
     end
+    store.count = total
     if removed > 0 then
         dirty = true
     end
