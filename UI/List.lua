@@ -136,12 +136,17 @@ local function commodityPrice(row)
     if not row then
         return nil
     end
-    local values = { row.price, row.unitPrice, row.buyout }
-    for index = 1, 3 do
-        local number = tonumber(values[index])
-        if number and number > 0 then
-            return number
-        end
+    local number = tonumber(row.price)
+    if number and number > 0 then
+        return number
+    end
+    number = tonumber(row.unitPrice)
+    if number and number > 0 then
+        return number
+    end
+    number = tonumber(row.buyout)
+    if number and number > 0 then
+        return number
     end
     return nil
 end
@@ -150,6 +155,15 @@ local function blendColor(red, green, blue, overlay)
     local alpha = overlay[4] or 1
     local inverse = 1 - alpha
     return red * inverse + overlay[1] * alpha, green * inverse + overlay[2] * alpha, blue * inverse + overlay[3] * alpha
+end
+
+local function setTextureColor(texture, cache, color, alphaOverride)
+    local red, green, blue = color[1], color[2], color[3]
+    local alpha = alphaOverride or color[4] or 1
+    if cache[1] ~= red or cache[2] ~= green or cache[3] ~= blue or cache[4] ~= alpha then
+        texture:SetColorTexture(red, green, blue, alpha)
+        cache[1], cache[2], cache[3], cache[4] = red, green, blue, alpha
+    end
 end
 
 local function cellText(key, row, slot, cursor)
@@ -248,7 +262,7 @@ local function cellColor(key, row, highlighted)
         end
         return COLORS.red[1], COLORS.red[2], COLORS.red[3]
     elseif key == "status" then
-        local status = tostring(row.status or ""):lower()
+        local status = row.status
         if status == "sold" or status == "winning" or status == "ready" then
             return COLORS.green[1], COLORS.green[2], COLORS.green[3]
         elseif status == "outbid" or status == "expired" or status == "bound" then
@@ -701,7 +715,16 @@ function List:CreateRow(index)
     if ns.UI and ns.UI.BindKeyFocus then
         ns.UI:BindKeyFocus(row)
     end
-    row.render = { text = {}, color = {} }
+    row.render = {
+        text = {},
+        color = {},
+        visualColor = {},
+        cursorColor = {},
+        cursorTopColor = {},
+        cursorBottomColor = {},
+        nameBoxBgColor = {},
+        nameBoxEdgeColor = {},
+    }
     self.rowFrames[index] = row
     return row
 end
@@ -743,8 +766,12 @@ function List:Refresh()
         local dataIndex = first + index - 1
         if dataIndex <= last then
             local data = self.state.rows[dataIndex]
+            local render = row.render
             row.dataIndex = dataIndex
-            row:Show()
+            if not render.shown then
+                row:Show()
+                render.shown = true
+            end
             local selected = dataIndex == self.state.cursor
             local inVisual = self.state.mode == "VISUAL" and dataIndex >= visualFrom and dataIndex <= visualTo
 
@@ -765,7 +792,6 @@ function List:Refresh()
                 red, green, blue = blendColor(red, green, blue, COLORS.cursorFill)
             end
             local alpha = base[4] or 1
-            local render = row.render
             if
                 not render.bgSet
                 or render.bgR ~= red
@@ -779,12 +805,7 @@ function List:Refresh()
             end
 
             if inVisual then
-                row.visualBar:SetColorTexture(
-                    COLORS.visualBar[1],
-                    COLORS.visualBar[2],
-                    COLORS.visualBar[3],
-                    COLORS.visualBar[4]
-                )
+                setTextureColor(row.visualBar, render.visualColor, COLORS.visualBar)
                 if not render.visualShown then
                     row.visualBar:Show()
                     render.visualShown = true
@@ -794,24 +815,9 @@ function List:Refresh()
                 render.visualShown = false
             end
             if selected then
-                row.cursorBar:SetColorTexture(
-                    COLORS.cursorBar[1],
-                    COLORS.cursorBar[2],
-                    COLORS.cursorBar[3],
-                    COLORS.cursorBar[4]
-                )
-                row.cursorTop:SetColorTexture(
-                    COLORS.cursorOutline[1],
-                    COLORS.cursorOutline[2],
-                    COLORS.cursorOutline[3],
-                    COLORS.cursorOutline[4]
-                )
-                row.cursorBottom:SetColorTexture(
-                    COLORS.cursorOutline[1],
-                    COLORS.cursorOutline[2],
-                    COLORS.cursorOutline[3],
-                    COLORS.cursorOutline[4]
-                )
+                setTextureColor(row.cursorBar, render.cursorColor, COLORS.cursorBar)
+                setTextureColor(row.cursorTop, render.cursorTopColor, COLORS.cursorOutline)
+                setTextureColor(row.cursorBottom, render.cursorBottomColor, COLORS.cursorOutline)
                 if not render.cursorShown then
                     row.cursorBar:Show()
                     row.cursorTop:Show()
@@ -825,22 +831,31 @@ function List:Refresh()
                 render.cursorShown = false
             end
 
-            local icon = ns.ItemIcon and ns.ItemIcon(data.itemID, data.itemLink, data.icon)
-            if render.icon ~= icon then
-                render.icon = icon
-                if icon then
-                    row.icon:SetTexture(icon)
-                    row.icon:Show()
-                else
-                    row.icon:Hide()
+            if
+                render.iconID ~= data.itemID
+                or render.iconLink ~= data.itemLink
+                or render.iconProvided ~= data.icon
+            then
+                render.iconID = data.itemID
+                render.iconLink = data.itemLink
+                render.iconProvided = data.icon
+                local icon = ns.ItemIcon and ns.ItemIcon(data.itemID, data.itemLink, data.icon)
+                if render.icon ~= icon then
+                    render.icon = icon
+                    if icon then
+                        row.icon:SetTexture(icon)
+                        row.icon:Show()
+                    else
+                        row.icon:Hide()
+                    end
                 end
             end
 
             local nameText
+            local nameValue
             for columnIndex, column in ipairs(self.columns) do
                 local text = row.texts[columnIndex]
                 if text then
-                    text:Show()
                     local value = cellText(column.key, data, dataIndex, self.state.cursor)
                     if render.text[columnIndex] ~= value then
                         text:SetText(value)
@@ -860,6 +875,7 @@ function List:Refresh()
                     end
                     if column.key == "name" then
                         nameText = text
+                        nameValue = value
                     end
                 end
             end
@@ -867,25 +883,46 @@ function List:Refresh()
             local isCommodity = data.kind == "commodity" or data.view == "commodity"
             if row.nameBox then
                 if isCommodity and nameText then
-                    local textWidth = tonumber(nameText:GetStringWidth()) or 0
-                    if textWidth <= 0 then
-                        textWidth = 80
+                    if render.nameBoxText ~= nameValue or render.nameBoxScale ~= scale then
+                        local textWidth = tonumber(nameText:GetStringWidth()) or 0
+                        if textWidth <= 0 then
+                            textWidth = 80
+                        end
+                        row.nameBox:ClearAllPoints()
+                        row.nameBox:SetPoint("LEFT", nameText, "LEFT", -S(4), 0)
+                        row.nameBox:SetSize(math.max(S(16), textWidth + S(10)), S(15))
+                        render.nameBoxText = nameValue
+                        render.nameBoxScale = scale
                     end
-                    row.nameBox:ClearAllPoints()
-                    row.nameBox:SetPoint("LEFT", nameText, "LEFT", -S(4), 0)
-                    row.nameBox:SetSize(math.max(S(16), textWidth + S(10)), S(15))
-                    row.nameBox.bg:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.04)
-                    for _, edge in ipairs(row.nameBox.edges or {}) do
-                        edge:SetColorTexture(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 0.35)
+                    local gold = COLORS.gold
+                    setTextureColor(row.nameBox.bg, render.nameBoxBgColor, gold, 0.04)
+                    local edgeCache = render.nameBoxEdgeColor
+                    if
+                        edgeCache[1] ~= gold[1]
+                        or edgeCache[2] ~= gold[2]
+                        or edgeCache[3] ~= gold[3]
+                        or edgeCache[4] ~= 0.35
+                    then
+                        for _, edge in ipairs(row.nameBox.edges or {}) do
+                            edge:SetColorTexture(gold[1], gold[2], gold[3], 0.35)
+                        end
+                        edgeCache[1], edgeCache[2], edgeCache[3], edgeCache[4] = gold[1], gold[2], gold[3], 0.35
                     end
-                    row.nameBox:Show()
-                else
+                    if not render.nameBoxShown then
+                        row.nameBox:Show()
+                        render.nameBoxShown = true
+                    end
+                elseif render.nameBoxShown then
                     row.nameBox:Hide()
+                    render.nameBoxShown = false
                 end
             end
         else
             row.dataIndex = nil
-            row:Hide()
+            if row.render.shown ~= false then
+                row:Hide()
+                row.render.shown = false
+            end
         end
     end
 end
