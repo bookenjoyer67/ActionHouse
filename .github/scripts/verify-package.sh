@@ -18,9 +18,9 @@ if grep -Eq '(^/|(^|/)\.\.(/|$))' <<< "$entries"; then
 fi
 
 top_levels="$(awk -F/ 'NF { print $1 }' <<< "$entries" | sort -u)"
-expected_levels=$'ActionHouse\nActionHouse_Auctionator\nActionHouse_CheapUpgrades\nActionHouse_DealJournal'
+expected_levels=$'ActionHouse\nActionHouse_Auctionator\nActionHouse_CheapUpgrades'
 if [[ "$top_levels" != "$expected_levels" ]]; then
-    echo "Package must contain ActionHouse/, ActionHouse_Auctionator/, ActionHouse_CheapUpgrades/, and ActionHouse_DealJournal/ at the top level, got:" >&2
+    echo "Package must contain ActionHouse/, ActionHouse_Auctionator/, and ActionHouse_CheapUpgrades/ at the top level, got:" >&2
     printf '%s\n' "$top_levels" >&2
     exit 1
 fi
@@ -33,17 +33,14 @@ for required in \
     ActionHouse_Auctionator/Auctionator.lua \
     ActionHouse_Auctionator/Scan.lua \
     ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc \
-    ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.lua \
-    ActionHouse_DealJournal/ActionHouse_DealJournal.toc \
-    ActionHouse_DealJournal/Journal.lua \
-    ActionHouse_DealJournal/ActionHouse_DealJournal.lua; do
+    ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.lua; do
     if ! grep -Fxq "$required" <<< "$entries"; then
         echo "Package is missing required file: $required" >&2
         exit 1
     fi
 done
 
-forbidden='(^|/)\.git(/|$)|(^|/)\.github(/|$)|(^|/)\.pkgmeta$|(^|/)\.gitignore$|(^|/)\.selene\.toml$|(^|/)stylua\.toml$|(^|/)install\.sh$|(^|/)release\.sh$|(^|/)AGENTS\.md$|(^|/)INPUT\.md$|(^|/)\.release-notes\.md$|(^|/)\.release-pkgmeta\.yaml$|^ActionHouse/(tests|dist|scripts|Plugins)(/|$)|^ActionHouse/(ActionHouse_Auctionator|ActionHouse_CheapUpgrades|ActionHouse_DealJournal)(/|$)'
+forbidden='(^|/)\.git(/|$)|(^|/)\.github(/|$)|(^|/)\.pkgmeta$|(^|/)\.gitignore$|(^|/)\.selene\.toml$|(^|/)stylua\.toml$|(^|/)install\.sh$|(^|/)release\.sh$|(^|/)AGENTS\.md$|(^|/)INPUT\.md$|(^|/)\.release-notes\.md$|(^|/)\.release-pkgmeta\.yaml$|^ActionHouse/(tests|dist|scripts|Plugins)(/|$)|^ActionHouse/(ActionHouse_Auctionator|ActionHouse_CheapUpgrades)(/|$)'
 if grep -Eq "$forbidden" <<< "$entries"; then
     echo "Package contains files that must not ship:" >&2
     grep -E "$forbidden" <<< "$entries" >&2
@@ -92,14 +89,11 @@ verify_toc ActionHouse_Auctionator
 auctionator_entries="$TOC_ENTRY_COUNT"
 verify_toc ActionHouse_CheapUpgrades
 cheap_upgrades_entries="$TOC_ENTRY_COUNT"
-verify_toc ActionHouse_DealJournal
-deal_journal_entries="$TOC_ENTRY_COUNT"
 
 toc_version="$(unzip -p "$zipfile" ActionHouse/ActionHouse.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"
 core_version="$(unzip -p "$zipfile" ActionHouse/Core.lua | tr -d '\r' | sed -n -E 's/^ns\.version = "([^"]+)"$/\1/p')"
 auctionator_version="$(unzip -p "$zipfile" ActionHouse_Auctionator/ActionHouse_Auctionator.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"
 cheap_upgrades_version="$(unzip -p "$zipfile" ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"
-deal_journal_version="$(unzip -p "$zipfile" ActionHouse_DealJournal/ActionHouse_DealJournal.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"
 if [[ -z "$toc_version" || "$toc_version" != "$core_version" ]]; then
     echo "Version mismatch in ActionHouse: TOC='$toc_version', Core.lua='$core_version'" >&2
     exit 1
@@ -110,10 +104,6 @@ if [[ -z "$auctionator_version" || "$auctionator_version" != "$toc_version" ]]; 
 fi
 if [[ -z "$cheap_upgrades_version" || "$cheap_upgrades_version" != "$toc_version" ]]; then
     echo "Version mismatch between ActionHouse ('$toc_version') and ActionHouse_CheapUpgrades ('$cheap_upgrades_version')" >&2
-    exit 1
-fi
-if [[ -z "$deal_journal_version" || "$deal_journal_version" != "$toc_version" ]]; then
-    echo "Version mismatch between ActionHouse ('$toc_version') and ActionHouse_DealJournal ('$deal_journal_version')" >&2
     exit 1
 fi
 if [[ -n "$expected_version" && "$toc_version" != "$expected_version" ]]; then
@@ -127,4 +117,4 @@ if [[ "$cf_project" != "1827802" ]]; then
     exit 1
 fi
 
-echo "Verified $zipfile: ActionHouse + ActionHouse_Auctionator + ActionHouse_CheapUpgrades + ActionHouse_DealJournal ${toc_version}, $actionhouse_entries + $auctionator_entries + $cheap_upgrades_entries + $deal_journal_entries TOC entries, CurseForge project ${cf_project}"
+echo "Verified $zipfile: ActionHouse + ActionHouse_Auctionator + ActionHouse_CheapUpgrades ${toc_version}, $actionhouse_entries + $auctionator_entries + $cheap_upgrades_entries TOC entries, CurseForge project ${cf_project}"
