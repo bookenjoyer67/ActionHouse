@@ -572,6 +572,9 @@ function Auction:CanQuery()
     if not self.active then
         return false, "Auction house is not open."
     end
+    if ns.Manage and type(ns.Manage.IsMarketQueryPending) == "function" and ns.Manage:IsMarketQueryPending() then
+        return false, "Market check in progress; try again."
+    end
     return true
 end
 

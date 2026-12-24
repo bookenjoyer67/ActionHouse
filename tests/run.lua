@@ -574,16 +574,6 @@ do
     check("auctionator label", A:Label(info):find("Auctionator low", 1, true) ~= nil and A:Label(info):find("2d ago", 1, true) ~= nil)
     check("auctionator format age", A:FormatAge(0) == "today" and A:FormatAge(2) == "2d ago")
 
-    local market = A:MarketStatus(1200, { price = 1000, age = 2 }, {})
-    eq("auctionator market undercut", market and market.code, "undercut")
-    eq("auctionator market undercut price", market and market.price, 1000)
-    market = A:MarketStatus(1200, { price = 1000, age = 2 }, { [1000] = true })
-    eq("auctionator market competitive from own listing", market and market.code, "competitive")
-    market = A:MarketStatus(1200, { price = 1200, age = 0 }, { [1200] = true })
-    eq("auctionator market best deal at low", market and market.code, "best")
-    market = A:MarketStatus(1200, { price = 1300, age = 1 }, { [1200] = true })
-    eq("auctionator market best deal below low", market and market.code, "best")
-    eq("auctionator market ignores missing price", A:MarketStatus(1200, nil, {}), nil)
 
     mock.priceID = 1300
     mock.listener()

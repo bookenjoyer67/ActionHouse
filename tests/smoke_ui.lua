@@ -4111,115 +4111,72 @@ for index, row in ipairs(ns.UI.state.rows) do
 end
 check("owned active row", activeOwned ~= nil)
 
--- Owned market status comes from Auctionator's scanned low, without a handoff.
+-- Owned market status compares live price buckets and removes own listings.
 do
-    local scannedPrice = 1800
-    local databaseListener
-    _G.Auctionator = {
-        API = {
-            v1 = {
-                RegisterForDBUpdate = function(callerID, callback)
-                    if callerID == "ActionHouse" then
-                        databaseListener = callback
-                    end
-                end,
-                GetAuctionPriceByItemID = function(callerID, itemID)
-                    if callerID == "ActionHouse" and itemID == 2770 then
-                        return scannedPrice
-                    end
-                    return nil
-                end,
-                GetAuctionAgeByItemID = function(callerID, itemID)
-                    if callerID == "ActionHouse" and itemID == 2770 then
-                        return 1
-                    end
-                    return nil
-                end,
-            },
-        },
-    }
-    ns.Auctionator:Invalidate()
+    local savedCommodityResults = commodityResults
+    local function checkMarket(buckets)
+        commodityResults = buckets
+        ns.Manage.marketResults = {}
+        ns.Manage.marketProbe = nil
+        ns.Manage.marketCheckScheduled = false
+        ns.UI.state.tab = "owned"
+        for _, ownedRow in ipairs(ns.Manage:GetOwnedRows()) do
+            if ownedRow.auctionID == 301 then
+                ns.Manage:StartMarketProbe(ownedRow)
+                break
+            end
+        end
+        ns.Manage:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+        for _, row in ipairs(ns.Manage:GetOwnedRows()) do
+            if row.auctionID == 301 then
+                return row
+            end
+        end
+    end
+
+    local row = checkMarket({
+        { unitPrice = 2000, quantity = 30, containsOwnerItem = true, containsAccountItem = false },
+    })
+    check(
+        "owned row is competitive when another seller matches the price",
+        row and row.marketCode == "competitive" and row.marketLabel == "competitive",
+        row and row.marketCode
+    )
+    check(
+        "owned details name other quantity at same price",
+        row and tostring(row.marketDetail):find("another seller has 10", 1, true) ~= nil,
+        row and row.marketDetail
+    )
     ns.Manage:BuildOwnedRows()
     ns.UI:LoadRows(true)
     ns.UI:Refresh()
     local marketIndex
-    for index, row in ipairs(ns.UI.state.rows) do
-        if row.auctionID == 301 then
+    for index, data in ipairs(ns.UI.state.rows) do
+        if data.auctionID == 301 then
             marketIndex = index
         end
     end
     local marketFrame = marketIndex and rowFrameFor(marketIndex)
     check(
-        "owned row shows Auctionator undercut",
-        marketFrame and marketFrame.texts[8]:GetText() == "undercut",
+        "owned MARKET column shows competitive",
+        marketFrame and marketFrame.texts[8]:GetText() == "competitive",
         marketFrame and marketFrame.texts[8]:GetText()
     )
-    local marketCursor = ns.UI.state.cursor
-    ns.UI.state:SetCursor(marketIndex or 1)
-    ns.UI:RefreshDetails()
-    check(
-        "owned details explain Auctionator undercut",
-        ns.UI.detail:GetText():find("undercut by 2s", 1, true) ~= nil
-            and ns.UI.detail:GetText():find("Auctionator low 18s", 1, true) ~= nil,
-        ns.UI.detail:GetText()
-    )
-    ns.UI.state:SetCursor(marketCursor)
 
-    scannedPrice = 2200
-    databaseListener()
-    flushTimers()
-    check(
-        "Auctionator update refreshes owned market status",
-        ns.UI.state.rows[marketIndex or 1].marketCode == "best"
-            and marketFrame.texts[8]:GetText() == "best deals anywhere",
-        tostring(ns.UI.state.rows[marketIndex or 1].marketCode) .. "/" .. marketFrame.texts[8]:GetText()
-    )
-    scannedPrice = 1800
-    databaseListener()
-    flushTimers()
-
-    table.insert(ownedResults, 1, {
-        auctionID = 303,
-        itemKey = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 },
-        itemLink = "item:2770",
-        quantity = 5,
-        bidAmount = 0,
-        buyoutAmount = 1800,
-        timeLeftSeconds = 3600,
-        status = 0,
-        bidder = nil,
+    row = checkMarket({
+        { unitPrice = 2000, quantity = 20, containsOwnerItem = true, containsAccountItem = false },
     })
-    ns.Manage:BuildOwnedRows()
-    local possibleRow
-    local atLowRow
-    for _, row in ipairs(ns.Manage:GetOwnedRows()) do
-        if row.auctionID == 301 then
-            possibleRow = row
-        elseif row.auctionID == 303 then
-            atLowRow = row
-        end
-    end
-    check(
-        "owned market is competitive when a lower own listing exists",
-        possibleRow
-            and possibleRow.marketCode == "competitive"
-            and possibleRow.marketLabel == "competitive"
-            and tostring(possibleRow.marketDetail):find("another of your listings", 1, true) ~= nil,
-        possibleRow and possibleRow.marketCode
-    )
-    check(
-        "owned market is best deal at scanned low",
-        atLowRow
-            and atLowRow.marketCode == "best"
-            and atLowRow.marketLabel == "best deals anywhere",
-        atLowRow and atLowRow.marketCode
-    )
-    table.remove(ownedResults, 1)
-    ns.Manage:BuildOwnedRows()
-    ns.UI:LoadRows(true)
-    ns.UI:Refresh()
-    _G.Auctionator = nil
-    ns.Auctionator:Invalidate()
+    check("owned row is best deal when bucket is only yours", row and row.marketCode == "best", row and row.marketCode)
+
+    row = checkMarket({
+        { unitPrice = 1500, quantity = 5, containsOwnerItem = false, containsAccountItem = false },
+        { unitPrice = 2000, quantity = 20, containsOwnerItem = true, containsAccountItem = false },
+    })
+    check("owned row is undercut by a cheaper other seller", row and row.marketCode == "undercut", row and row.marketCode)
+    check("owned undercut names lower price", row and row.marketPrice == 1500 and row.marketDetail:find("15s", 1, true) ~= nil)
+
+    commodityResults = savedCommodityResults
+    ns.Manage.marketResults = {}
     ns.Manage:BuildOwnedRows()
     ns.UI:LoadRows(true)
     ns.UI:Refresh()

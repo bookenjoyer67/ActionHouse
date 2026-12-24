@@ -156,6 +156,9 @@ local function finishSession(kind, outcome)
         sessionNotify("Auctionator " .. labelFor(state.kind) .. " failed.", true)
     end
     state.subtle = false
+    if ns.Manage and type(ns.Manage.ScheduleMarketCheck) == "function" then
+        pcall(ns.Manage.ScheduleMarketCheck, ns.Manage, 1)
+    end
     return true
 end
 
@@ -496,6 +499,9 @@ function Scan:Start(mode, opts)
     end
     if not ns.Compat or not ns.Compat:IsAuctionHouseOpen() then
         return false, "Open the auction house first."
+    end
+    if ns.Manage and type(ns.Manage.IsMarketQueryPending) == "function" and ns.Manage:IsMarketQueryPending() then
+        return false, "Market check in progress; try again."
     end
 
     local scanning, runningKind = self:IsScanning()

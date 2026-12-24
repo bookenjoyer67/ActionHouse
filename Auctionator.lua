@@ -308,25 +308,6 @@ function Auctionator:Price(itemID, opts)
     return info
 end
 
-function Auctionator:MarketStatus(ownPrice, info, ownPrices)
-    ownPrice = positiveNumber(ownPrice)
-    local lowPrice = info and positiveNumber(info.price)
-    if not ownPrice or not lowPrice then
-        return nil
-    end
-
-    local code = "best"
-    if lowPrice < ownPrice then
-        code = ownPrices and ownPrices[lowPrice] and "competitive" or "undercut"
-    end
-
-    return {
-        code = code,
-        price = lowPrice,
-        age = tonumber(info.age),
-    }
-end
-
 function Auctionator:FormatAge(age)
     age = tonumber(age)
     if not age then
