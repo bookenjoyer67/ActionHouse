@@ -2681,8 +2681,9 @@ check("i over hovered filter level opens editor", filtersPanel:IsEditingText())
 ns.Keymap:OnKey("Esc", "ESCAPE")
 filtersPanel.hoveredIndex = 1
 ns.Keymap:OnKey("4", "4")
+flushTimers()
 check(
-    "number over hovered filter level opens editor with digit",
+    "number over hovered filter level opens editor with one digit",
     filtersPanel:IsEditingText() and filtersPanel.editorBox:GetText() == "4",
     tostring(filtersPanel.editorBox:GetText())
 )
@@ -10519,8 +10520,9 @@ local function RunSettingsAndPluginsTests()
     check("i over hovered settings value opens numeric editor", corePage:IsEditingText())
     press("Esc")
     press("6")
+    flushTimers()
     check(
-        "number over hovered settings value opens editor with digit",
+        "number over hovered settings value opens editor with one digit",
         corePage:IsEditingText() and corePage.editorBox:GetText() == "6",
         tostring(corePage.editorBox:GetText())
     )
