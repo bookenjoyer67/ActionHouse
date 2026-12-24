@@ -1,4 +1,4 @@
-local ADDON_NAME, ns = ...
+local ADDON_NAME = ...
 
 local Upgrades = {}
 
@@ -413,21 +413,126 @@ local VISIBLE_ROWS = 14
 local Page = {}
 Page.__index = Page
 
-local function S(value)
-    return ns.Fonts:Scale(value)
+local function setColor(text, color)
+    if not text or not color then
+        return
+    end
+    text:SetTextColor(color[1], color[2], color[3])
 end
 
-local function theme()
-    return ns.Theme:Current()
+local function formatMoneyShort(copper)
+    copper = math.max(0, math.floor(tonumber(copper) or 0))
+    local gold = math.floor(copper / 10000)
+    local silver = math.floor((copper % 10000) / 100)
+    local rest = copper % 100
+    if gold > 0 then
+        if rest > 0 and silver == 0 then
+            return gold .. "g " .. rest .. "c"
+        end
+        if silver > 0 then
+            return gold .. "g " .. silver .. "s"
+        end
+        return gold .. "g"
+    end
+    if silver > 0 then
+        if rest > 0 then
+            return silver .. "s " .. rest .. "c"
+        end
+        return silver .. "s"
+    end
+    return rest .. "c"
 end
 
-local setColor = ns.SetTextColor
+local function usableIcon(value)
+    if type(value) == "number" then
+        return value > 0 and value or nil
+    end
+    if type(value) == "string" then
+        return value ~= "" and value or nil
+    end
+    return nil
+end
+
+local function itemIcon(itemID, itemLink)
+    local cItem = rawget(_G, "C_Item")
+    if type(itemID) == "number" and cItem and type(cItem.GetItemIconByID) == "function" then
+        local ok, icon = pcall(cItem.GetItemIconByID, itemID)
+        local value = ok and usableIcon(icon) or nil
+        if value then
+            return value
+        end
+    end
+    local instant = (cItem and cItem.GetItemInfoInstant) or rawget(_G, "GetItemInfoInstant")
+    if type(instant) == "function" and itemID ~= nil then
+        local ok, _first, _second, _third, _fourth, icon = pcall(instant, itemID)
+        local value = ok and usableIcon(icon) or nil
+        if value then
+            return value
+        end
+    end
+    local getIcon = rawget(_G, "GetItemIcon")
+    if type(getIcon) == "function" then
+        local ok, icon = pcall(getIcon, itemLink or itemID)
+        if ok then
+            return usableIcon(icon)
+        end
+    end
+    return nil
+end
+
+local function shiftDown()
+    local isShiftKeyDown = rawget(_G, "IsShiftKeyDown")
+    if type(isShiftKeyDown) ~= "function" then
+        return false
+    end
+    local ok, down = pcall(isShiftKeyDown)
+    return ok and down == true
+end
+
+local function setItemComparison(tooltip, compare)
+    if compare then
+        local show = rawget(_G, "GameTooltip_ShowCompareItem")
+        if type(show) == "function" then
+            pcall(show, tooltip)
+        end
+    else
+        local hide = rawget(_G, "GameTooltip_HideShoppingTooltips")
+        if type(hide) == "function" then
+            pcall(hide, tooltip)
+        end
+    end
+end
+
+local function showItemTooltip(row, owner, compare)
+    local tooltip = rawget(_G, "GameTooltip")
+    if not tooltip or not row or not row.itemLink then
+        return
+    end
+    if compare == nil then
+        compare = shiftDown()
+    end
+    tooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    local linked = pcall(tooltip.SetHyperlink, tooltip, row.itemLink)
+    if not linked then
+        tooltip:AddLine(tostring(row.name or "?"))
+    end
+    tooltip:Show()
+    setItemComparison(tooltip, compare == true)
+end
+
+function Page:Scale(value)
+    return self.context.scale(value)
+end
+
+function Page:Theme()
+    return self.context.colors()
+end
 
 local function cellValue(row, key)
     if key == "index" or key == "rank" then
         return tostring(row.rank or "")
     elseif key == "price" then
-        return ns.Money.FormatShort(tonumber(row.price) or 0)
+        return formatMoneyShort(tonumber(row.price) or 0)
     elseif key == "upgrade" then
         return tostring(row.upgradeText or "")
     elseif key == "replaces" then
@@ -470,20 +575,20 @@ function Page:New(context)
         self:Move(delta > 0 and -3 or 3)
     end)
 
-    self.note = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
-    self.note:SetPoint("TOPLEFT", S(10), -S(4))
-    self.note:SetPoint("TOPRIGHT", -S(10), -S(4))
+    self.note = self.context.createFont(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.note:SetPoint("TOPLEFT", self:Scale(10), -self:Scale(4))
+    self.note:SetPoint("TOPRIGHT", -self:Scale(10), -self:Scale(4))
     self.note:SetJustifyH("LEFT")
     self.note:SetWordWrap(false)
 
-    self.detail = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
-    self.detail:SetPoint("BOTTOMLEFT", S(10), S(4))
-    self.detail:SetPoint("BOTTOMRIGHT", -S(10), S(4))
-    self.detail:SetHeight(S(18))
+    self.detail = self.context.createFont(self.frame, "ARTWORK", "GameFontHighlightSmall")
+    self.detail:SetPoint("BOTTOMLEFT", self:Scale(10), self:Scale(4))
+    self.detail:SetPoint("BOTTOMRIGHT", -self:Scale(10), self:Scale(4))
+    self.detail:SetHeight(self:Scale(18))
     self.detail:SetJustifyH("LEFT")
     self.detail:SetWordWrap(false)
 
-    self.empty = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlight")
+    self.empty = self.context.createFont(self.frame, "ARTWORK", "GameFontHighlight")
     self.empty:SetPoint("CENTER", 0, 0)
     self.empty:SetText("No Cheap Upgrades suggestions. Scan or refresh in Cheap Upgrades, then press r.")
     self.empty:Hide()
@@ -492,8 +597,8 @@ function Page:New(context)
     self.headerButtons = {}
     for index, column in ipairs(COLUMNS) do
         local button = CreateFrame("Button", nil, self.frame)
-        button:SetHeight(S(20))
-        button.text = ns.Fonts:Create(button, "ARTWORK", "GameFontNormalSmall")
+        button:SetHeight(self:Scale(20))
+        button.text = self.context.createFont(button, "ARTWORK", "GameFontNormalSmall")
         button.text:SetAllPoints()
         button.text:SetJustifyH(column.align)
         button.text:SetText(column.label)
@@ -507,7 +612,7 @@ function Page:New(context)
     self.rows = {}
     for index = 1, VISIBLE_ROWS do
         local row = CreateFrame("Frame", nil, self.frame)
-        row:SetHeight(S(24))
+        row:SetHeight(self:Scale(24))
         row:EnableMouse(true)
         row:EnableMouseWheel(true)
         row.bg = row:CreateTexture(nil, "BACKGROUND")
@@ -516,17 +621,17 @@ function Page:New(context)
         row.bar:SetPoint("TOPLEFT")
         row.bar:SetPoint("BOTTOMLEFT")
         row.bar:SetWidth(3)
-        row.gutter = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
-        row.gutter:SetPoint("LEFT", S(7), 0)
-        row.gutter:SetWidth(S(24))
+        row.gutter = self.context.createFont(row, "ARTWORK", "GameFontHighlightSmall")
+        row.gutter:SetPoint("LEFT", self:Scale(7), 0)
+        row.gutter:SetWidth(self:Scale(24))
         row.gutter:SetJustifyH("RIGHT")
         row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(S(16), S(16))
+        row.icon:SetSize(self:Scale(16), self:Scale(16))
         row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         row.icon:Hide()
         row.cells = {}
         for columnIndex = 1, #COLUMNS do
-            local cell = ns.Fonts:Create(row, "ARTWORK", "GameFontHighlightSmall")
+            local cell = self.context.createFont(row, "ARTWORK", "GameFontHighlightSmall")
             cell:SetJustifyH(COLUMNS[columnIndex].align)
             cell:SetJustifyV("MIDDLE")
             cell:SetWordWrap(false)
@@ -549,7 +654,7 @@ function Page:New(context)
             local rowData = row.dataIndex and self.data[row.dataIndex]
             self.hoverData = rowData
             self.hoverFrame = row
-            if rowData and not self.shiftCompare and ns.UI and ns.UI.ShowUpgradeTooltip then
+            if rowData and not self.shiftCompare then
                 self:ShowTooltip(rowData, row, false)
             end
         end)
@@ -589,7 +694,7 @@ function Page:New(context)
 end
 
 function Page:ApplyTheme()
-    local c = theme()
+    local c = self:Theme()
     setColor(self.note, c.dim)
     setColor(self.detail, c.dim)
     setColor(self.empty, c.dim)
@@ -611,10 +716,10 @@ end
 function Page:ColumnLayout()
     local width = self.frame:GetWidth() or 0
     if not width or width <= 0 then
-        width = S(640)
+        width = self:Scale(640)
     end
-    local margin = S(34)
-    local usable = math.max(S(100), width - margin - S(8))
+    local margin = self:Scale(34)
+    local usable = math.max(self:Scale(100), width - margin - self:Scale(8))
     local result = {}
     local x = 0
     for _, column in ipairs(COLUMNS) do
@@ -626,7 +731,7 @@ end
 
 function Page:Layout()
     local height = self.frame:GetHeight() or 0
-    self.visibleRows = math.max(1, math.min(VISIBLE_ROWS, math.floor((height - S(54)) / S(24))))
+    self.visibleRows = math.max(1, math.min(VISIBLE_ROWS, math.floor((height - self:Scale(54)) / self:Scale(24))))
     if self.cursor < self.top then
         self.top = self.cursor
     elseif self.cursor >= self.top + self.visibleRows then
@@ -642,16 +747,16 @@ function Page:Layout()
     local columns = self:ColumnLayout()
     for index, button in ipairs(self.headerButtons) do
         button:ClearAllPoints()
-        button:SetPoint("TOPLEFT", columns[index].x, -S(26))
+        button:SetPoint("TOPLEFT", columns[index].x, -self:Scale(26))
         button:SetWidth(columns[index].width)
     end
     for _, row in ipairs(self.rows) do
         row:ClearAllPoints()
-        row:SetPoint("LEFT", S(2), 0)
-        row:SetPoint("RIGHT", -S(2), 0)
+        row:SetPoint("LEFT", self:Scale(2), 0)
+        row:SetPoint("RIGHT", -self:Scale(2), 0)
         for index, cell in ipairs(row.cells) do
             cell:ClearAllPoints()
-            cell:SetPoint("LEFT", columns[index].x - S(2), 0)
+            cell:SetPoint("LEFT", columns[index].x - self:Scale(2), 0)
             cell:SetWidth(columns[index].width)
         end
     end
@@ -730,11 +835,11 @@ function Page:HideTooltip()
 end
 
 function Page:ShowTooltip(rowData, rowFrame, compare)
-    if not rowData or not ns.UI or not ns.UI.ShowUpgradeTooltip then
+    if not rowData then
         return
     end
     self:HideTooltip()
-    ns.UI:ShowUpgradeTooltip(rowData, rowFrame or self.frame, compare)
+    showItemTooltip(rowData, rowFrame or self.frame, compare)
     self.tooltipData = rowData
     self.tooltipFrame = rowFrame or self.frame
 end
@@ -794,8 +899,8 @@ end
 function Page:Render()
     self:LoadRows()
     self:Layout()
-    local c = theme()
-    local rowHeight = S(24)
+    local c = self:Theme()
+    local rowHeight = self:Scale(24)
     local filterText = self.filter ~= "" and ("  ·  filter: " .. self.filter) or ""
     self.note:SetText(
         string.format(
@@ -810,21 +915,21 @@ function Page:Render()
         local marker = self.sortField == COLUMNS[index].key and (self.sortAsc and " ^" or " v") or ""
         button.text:SetText(COLUMNS[index].label .. marker)
     end
-    local bodyHeight = math.max(rowHeight, (self.frame:GetHeight() or 0) - S(78))
+    local bodyHeight = math.max(rowHeight, (self.frame:GetHeight() or 0) - self:Scale(78))
     for index, row in ipairs(self.rows) do
         local dataIndex = self.top + index - 1
         local data = self.data[dataIndex]
         if data and (index - 1) * rowHeight < bodyHeight then
             row.dataIndex = dataIndex
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", S(2), -(S(48) + (index - 1) * rowHeight))
-            row:SetPoint("TOPRIGHT", -S(2), -(S(48) + (index - 1) * rowHeight))
-            row:SetHeight(rowHeight - S(2))
+            row:SetPoint("TOPLEFT", self:Scale(2), -(self:Scale(48) + (index - 1) * rowHeight))
+            row:SetPoint("TOPRIGHT", -self:Scale(2), -(self:Scale(48) + (index - 1) * rowHeight))
+            row:SetHeight(rowHeight - self:Scale(2))
             row:Show()
             local distance = dataIndex - self.cursor
             row.gutter:SetText(distance == 0 and tostring(self.cursor) or tostring(math.abs(distance)))
             setColor(row.gutter, dataIndex == self.cursor and c.gold or c.dim)
-            local icon = ns.ItemIcon and ns.ItemIcon(data.itemID, data.itemLink) or nil
+            local icon = itemIcon(data.itemID, data.itemLink)
             if icon then
                 row.icon:SetTexture(icon)
                 row.icon:Show()
@@ -837,8 +942,8 @@ function Page:Render()
                 if COLUMNS[columnIndex].key == "name" then
                     cell:ClearAllPoints()
                     local columns = self:ColumnLayout()
-                    cell:SetPoint("LEFT", columns[columnIndex].x + (icon and S(20) or 0), 0)
-                    cell:SetWidth(columns[columnIndex].width - (icon and S(20) or 0))
+                    cell:SetPoint("LEFT", columns[columnIndex].x + (icon and self:Scale(20) or 0), 0)
+                    cell:SetWidth(columns[columnIndex].width - (icon and self:Scale(20) or 0))
                     if icon then
                         row.icon:ClearAllPoints()
                         row.icon:SetPoint("LEFT", columns[columnIndex].x, 0)
@@ -880,10 +985,10 @@ function Page:Render()
             parts[#parts + 1] = "REQ: " .. tostring(selected.reqLevel)
         end
         if selected.cost then
-            parts[#parts + 1] = "COST: " .. ns.Money.FormatShort(tonumber(selected.cost) or 0)
+            parts[#parts + 1] = "COST: " .. formatMoneyShort(tonumber(selected.cost) or 0)
         end
         if selected.sell then
-            parts[#parts + 1] = "SELL: " .. ns.Money.FormatShort(tonumber(selected.sell) or 0)
+            parts[#parts + 1] = "SELL: " .. formatMoneyShort(tonumber(selected.sell) or 0)
         end
         if selected.itemID then
             parts[#parts + 1] = "ITEM: " .. tostring(selected.itemID)
@@ -946,16 +1051,15 @@ function Page:Key(token, isRepeat)
         return true
     end
     if token == "/" then
-        local ui = ns.UI
-        if ui and ui.prompt then
-            ui.prompt:Open("/", self.filter, "search", function(text)
-                self.filter = string.gsub(tostring(text or ""), "^%s+", ""):gsub("%s+$", "")
-                self:ApplyFilter()
-                if ui.FocusKeys then
-                    ui:FocusKeys()
-                end
-            end, nil, true)
-        end
+        self.context.openPrompt({
+            prefix = "/",
+            text = self.filter,
+            historyKey = "search",
+            selectAll = true,
+        }, function(text)
+            self.filter = string.gsub(tostring(text or ""), "^%s+", ""):gsub("%s+$", "")
+            self:ApplyFilter()
+        end)
     elseif token == "j" or token == "Down" then
         self:Move(1)
     elseif token == "k" or token == "Up" then
@@ -1008,15 +1112,27 @@ function Page:Key(token, isRepeat)
     return true
 end
 
+local function addonVersion()
+    local cAddons = rawget(_G, "C_AddOns")
+    local get = cAddons and cAddons.GetAddOnMetadata or rawget(_G, "GetAddOnMetadata")
+    if type(get) == "function" then
+        local ok, value = pcall(get, ADDON_NAME, "Version")
+        if ok and type(value) == "string" and value ~= "" then
+            return value
+        end
+    end
+    return "1"
+end
+
 local function registerPlugin()
     local api = rawget(_G, "ActionHouseAPI")
-    if type(api) ~= "table" or type(api.RegisterPlugin) ~= "function" then
+    if type(api) ~= "table" or api.APIVersion ~= 1 or type(api.RegisterPlugin) ~= "function" then
         return
     end
     api.RegisterPlugin({
         id = "actionhouse.cheap-upgrades",
         name = "Cheap Upgrades",
-        version = "1",
+        version = addonVersion(),
         apiVersion = api.APIVersion,
         description = "Cheap Upgrades suggestions and comparisons.",
         available = function()

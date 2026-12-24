@@ -953,7 +953,6 @@ local files = {
     "UI/Panel.lua",
     "UI/Tutorial.lua",
     "UI/Frame.lua",
-    "Plugins/CheapUpgrades.lua",
     "Keymap.lua",
     "Memory.lua",
     "UpdateCheck.lua",
@@ -7546,6 +7545,24 @@ do
     }
     ns.UI:ShowReal({ favorites = false })
     calls.browse = nil
+    check(
+        "cheap upgrades plugin is a separate addon",
+        ns.Plugins:Get("actionhouse.cheap-upgrades") == nil
+    )
+    ns.Commands:Run("upgrades")
+    check(
+        "upgrades command reports disabled or missing plugin addon",
+        ns.UI.messageText:find("disabled in the AddOns list", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+    local pluginNamespace = {}
+    local pluginChunk, pluginErr = loadfile("ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.lua")
+    assert(pluginChunk, "ActionHouse_CheapUpgrades.lua: " .. tostring(pluginErr))
+    pluginChunk("ActionHouse_CheapUpgrades", pluginNamespace)
+    check(
+        "standalone cheap upgrades plugin registers through ActionHouseAPI",
+        ns.Plugins:Get("actionhouse.cheap-upgrades") ~= nil
+    )
     ns.UI:OpenPlugins("actionhouse.cheap-upgrades")
     check(
         "cheap upgrades opens as a tools plugin",
@@ -7569,9 +7586,18 @@ do
     pluginData.page.filter = "no-such-upgrade"
     pluginData.page:ApplyFilter()
     check("cheap upgrades local filter hides non-matches", #pluginData.page.data == 0)
-    pluginData.page.filter = "Upgrade Test"
+    pluginData.page.filter = ""
     pluginData.page:ApplyFilter()
-    check("cheap upgrades local filter restores matches", #pluginData.page.data == 1)
+    keyDown(catcher, "/")
+    check(
+        "cheap upgrades plugin opens ActionHouse filter prompt",
+        ns.UI.prompt:IsShown() and pluginData.page.filter == "",
+        tostring(ns.UI.prompt:IsShown())
+    )
+    ns.UI.prompt.edit:SetText("Upgrade Test")
+    ns.UI.prompt:Submit()
+    flushTimers()
+    check("cheap upgrades prompt filter restores matches", #pluginData.page.data == 1)
     keyDown(catcher, "Enter")
     check(
         "plugin Enter searches Buy and closes tools",
@@ -11075,19 +11101,19 @@ local function RunSettingsAndPluginsTests()
     ns.UI:OpenPlugins()
     ns.Commands:Run("plugins disable actionhouse.cheap-upgrades")
     check(
-        "bundled Cheap Upgrades plugin can be disabled",
+        "separate Cheap Upgrades plugin can be disabled in ActionHouse",
         ns.db.disabledPlugins["actionhouse.cheap-upgrades"] == true
             and not ns.Plugins:IsEnabled("actionhouse.cheap-upgrades")
     )
     ns.Commands:Run("upgrades")
     check(
-        "upgrades command reports disabled bundled plugin",
+        "upgrades command reports disabled Cheap Upgrades plugin",
         ns.UI.pluginsPanel.messageText:find("is disabled", 1, true) ~= nil,
         tostring(ns.UI.pluginsPanel.messageText)
     )
     ns.Commands:Run("plugins enable actionhouse.cheap-upgrades")
     check(
-        "bundled Cheap Upgrades plugin can be re-enabled",
+        "separate Cheap Upgrades plugin can be re-enabled",
         ns.db.disabledPlugins["actionhouse.cheap-upgrades"] == nil
             and ns.Plugins:IsEnabled("actionhouse.cheap-upgrades")
     )

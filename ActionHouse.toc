@@ -8,7 +8,7 @@
 ## X-Website: https://www.curseforge.com/wow/addons/actionhouse
 ## SavedVariables: ActionHouseDB
 ## SavedVariablesPerCharacter: ActionHouseCharDB
-## OptionalDeps: CheapUpgrades, Auctionator
+## OptionalDeps: Auctionator
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## Category: Auction House
 ## X-Category: Auctions
@@ -57,7 +57,6 @@ UI/PluginManager.lua
 UI/Panel.lua
 UI/Tutorial.lua
 UI/Frame.lua
-Plugins/CheapUpgrades.lua
 Keymap.lua
 Memory.lua
 UpdateCheck.lua

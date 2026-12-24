@@ -2283,6 +2283,30 @@ do
     ns.Fonts, ns.Theme, ns.db, ns.UI, ns.UpdateCheck = oldFonts, oldTheme, oldDB, oldUI, oldUpdateCheck
 end
 
+do
+    local function readFile(path)
+        local handle = assert(io.open(path, "rb"))
+        local contents = handle:read("*a")
+        handle:close()
+        return (contents:gsub("\r", ""))
+    end
+
+    local pluginToc = readFile("ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc")
+    check(
+        "cheap upgrades plugin addon requires actionhouse and cheap upgrades",
+        pluginToc:find("\n## Dependencies: ActionHouse, CheapUpgrades\n", 1, true) ~= nil
+    )
+    local actionToc = readFile("ActionHouse.toc")
+    check(
+        "actionhouse no longer lists the cheap upgrades plugin file",
+        actionToc:find("Plugins/CheapUpgrades.lua", 1, true) == nil
+    )
+    check(
+        "actionhouse no longer optionally depends on cheap upgrades",
+        actionToc:find("\n## OptionalDeps: CheapUpgrades", 1, true) == nil
+    )
+end
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
     os.exit(1)
