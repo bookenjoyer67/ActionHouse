@@ -20,6 +20,8 @@
 
 ## 1.0.0
 
+- Never undercut from stale owned data when auto-pricing: refresh owned listings before applying the competitive self-undercut rule, and fall back to not undercutting if freshness cannot be confirmed.
+- Refresh Owned market checks after listing changes, shorten result freshness to 30 seconds, and show **checking** instead of leaving stale competitive/undercut labels on screen.
 - When auto-pricing a new stack, undercut an own listing by 1 copper if another seller is also at that exact price; untouched manual prices and uncontested own prices stay unchanged.
 - Start a subtle background incremental Auctionator scan when the Owned tab opens, with a low-key title progress badge, no overlay/lock/notification, and `:set ownedscan=on|off` (default on).
 - Show an Owned **MARKET** column from live price buckets after subtracting your own listings: competitive when another seller matches your price, undercut when another seller is cheaper, or best deals anywhere, with price and check age in row details.

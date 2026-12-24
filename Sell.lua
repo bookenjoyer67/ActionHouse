@@ -85,7 +85,7 @@ function Sell:DurationLabel(value)
 end
 local COPPER_PER_SILVER = 100
 local PRICE_QUERY_TIMEOUT = 5
-local PRICE_QUERY_RETRY = 1
+local PRICE_QUERY_RETRY = 5
 local PRICE_QUERY_RETRY_DELAY = 1
 
 local function getAPI()
@@ -235,6 +235,9 @@ end
 local function bucketHasOtherSeller(form, bucket, price)
     local quantity = tonumber(bucket and bucket.quantity) or 0
     if quantity <= 0 or not ns.Manage or type(ns.Manage.GetOwnedRows) ~= "function" then
+        return false
+    end
+    if type(ns.Manage.OwnedDataIsFresh) == "function" and not ns.Manage:OwnedDataIsFresh(15) then
         return false
     end
     local own = 0
@@ -779,6 +782,23 @@ function Sell:RefreshPrice()
     return self:RequestPrice(form, false)
 end
 
+function Sell:OwnedFreshForPricing(form)
+    if not ns.Manage or type(ns.Manage.OwnedDataIsFresh) ~= "function" then
+        return true
+    end
+    if ns.Manage:OwnedDataIsFresh(15) then
+        return true
+    end
+    if (form.priceRetryCount or 0) >= PRICE_QUERY_RETRY then
+        return true
+    end
+    if ns.Manage.pendingKind ~= "owned" and type(ns.Manage.RefreshOwned) == "function" then
+        ns.Manage:RefreshOwned(true)
+    end
+    self:SchedulePriceRetry(form)
+    return false
+end
+
 function Sell:HandleCommodityPrice(itemID)
     local form = self.form
     if not form or not form.commodity or not form.priceQueryToken then
@@ -857,6 +877,9 @@ function Sell:HandleCommodityPrice(itemID)
     end
 
     local ownListing = best.containsOwnerItem or best.containsAccountItem
+    if ownListing and not self:OwnedFreshForPricing(form) then
+        return
+    end
     local competitive = ownListing and bucketHasOtherSeller(form, best, tonumber(best.unitPrice) or 0)
     local unitPrice = undercutPrice(best.unitPrice, ownListing and not competitive)
     if unitPrice < 1 then
@@ -944,6 +967,9 @@ function Sell:HandleItemPrice(itemKey)
     end
 
     local ownListing = best.containsOwnerItem or best.containsAccountItem
+    if ownListing and not self:OwnedFreshForPricing(form) then
+        return
+    end
     local bid = tonumber(best.bidAmount) or 0
     local buyout = tonumber(best.buyoutAmount) or 0
     local competitive = ownListing and buyout > 0 and bucketHasOtherSeller(form, best, buyout)

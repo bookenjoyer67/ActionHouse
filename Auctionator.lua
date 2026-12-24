@@ -158,6 +158,9 @@ end
 
 function Auctionator:OnDatabaseUpdate()
     self:Invalidate(false)
+    if ns.Manage and type(ns.Manage.InvalidateMarketResults) == "function" then
+        pcall(ns.Manage.InvalidateMarketResults, ns.Manage)
+    end
     if ns.ItemIndex then
         ns.ItemIndex:RefreshFromAuctionator()
     end
