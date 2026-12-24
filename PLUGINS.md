@@ -9,7 +9,7 @@ Plugins can contribute independent capabilities:
 - **Market data / scan providers** — integration services such as Auctionator's fallback prices and scanner.
 - **Status lines** — diagnostics shown by `:probe`.
 
-None of the UI contributions appear in the main Buy, Sell, Owned, and Bids strip or in `h`/`l`, `gt`/`gT`, and `:tab`. The separate `ActionHouse_Auctionator` and `ActionHouse_CheapUpgrades` addons ship in the ActionHouse release zip and use this same interface.
+None of the UI contributions appear in the main Buy, Sell, Owned, and Bids strip or in `h`/`l`, `gt`/`gT`, and `:tab`. The separate `ActionHouse_Auctionator`, `ActionHouse_CheapUpgrades`, and `ActionHouse_DealJournal` addons ship in the ActionHouse release zip and use this same interface.
 
 ## Requirements
 
@@ -117,6 +117,7 @@ Disabling is an ActionHouse integration control, not an addon unload. A plugin's
 - `ActionHouseAPI.GetPlugin(id)` — metadata for one plugin, or `nil`.
 - `ActionHouseAPI.IsPluginEnabled(id)` — whether a plugin is enabled.
 - `ActionHouseAPI.IsPluginAvailable(id)` — whether a plugin is registered and available.
+- `ActionHouseAPI.OpenPluginPage(id)` — open an enabled, available plugin's page in the Plugins panel; returns `true` or `false, message`.
 - `ActionHouseAPI.GetStatusLines()` — enabled plugin status lines.
 
 ## Commands
@@ -222,4 +223,4 @@ Plugin pages must not register global key bindings or call auction functions dir
 
 A page receives key tokens such as `j`, `k`, `Enter`, `Space`, `Left`, `Right`, `Up`, and `Down`. `Esc` closes the panel, and `h`/`l` switch panel tabs, so pages should use arrow keys for internal left/right movement. Route mouse clicks and wheel events on your own controls; ActionHouse does not interpret them for plugin content. See `INPUT.md` for the shared input and navigation contract.
 
-The separate `ActionHouse_CheapUpgrades` addon is the reference implementation for a scrollable page, sorting, selection, mouse controls, prompts, tooltips, and the `searchBuy` and `toggleFavorite` requests. The separate `ActionHouse_Auctionator` addon contributes settings, commands/status, and market/scan providers without a page.
+The separate `ActionHouse_CheapUpgrades` addon is the reference implementation for a scrollable page, sorting, selection, mouse controls, prompts, tooltips, and the `searchBuy` and `toggleFavorite` requests. The separate `ActionHouse_DealJournal` addon shows a page with account-wide storage, a settings tab, commands, event subscriptions, status lines, prompts, deleting/clearing, and opening its own page through `OpenPluginPage`. The separate `ActionHouse_Auctionator` addon contributes settings, commands/status, and market/scan providers without a page.

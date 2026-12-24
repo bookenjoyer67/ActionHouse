@@ -12,6 +12,7 @@ cd "$(git rev-parse --show-toplevel)"
 
 auctionator_toc="ActionHouse_Auctionator/ActionHouse_Auctionator.toc"
 cheap_upgrades_toc="ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc"
+deal_journal_toc="ActionHouse_DealJournal/ActionHouse_DealJournal.toc"
 if [[ "$(grep -c '^## Version:' ActionHouse.toc)" -ne 1 ]]; then
     echo "Expected exactly one '## Version:' line in ActionHouse.toc" >&2
     exit 1
@@ -24,16 +25,21 @@ if [[ "$(grep -c '^## Version:' "$cheap_upgrades_toc")" -ne 1 ]]; then
     echo "Expected exactly one '## Version:' line in $cheap_upgrades_toc" >&2
     exit 1
 fi
+if [[ "$(grep -c '^## Version:' "$deal_journal_toc")" -ne 1 ]]; then
+    echo "Expected exactly one '## Version:' line in $deal_journal_toc" >&2
+    exit 1
+fi
 if [[ "$(grep -c '^ns\.version = ' Core.lua)" -ne 1 ]]; then
     echo "Expected exactly one 'ns.version =' assignment in Core.lua" >&2
     exit 1
 fi
 
-sed -i -E "s/^## Version:.*/## Version: ${version}/" ActionHouse.toc "$auctionator_toc" "$cheap_upgrades_toc"
+sed -i -E "s/^## Version:.*/## Version: ${version}/" ActionHouse.toc "$auctionator_toc" "$cheap_upgrades_toc" "$deal_journal_toc"
 sed -i -E "s/^ns\.version = .*/ns.version = \"${version}\"/" Core.lua
 
 grep -qx "## Version: ${version}" ActionHouse.toc
 grep -qx "## Version: ${version}" "$auctionator_toc"
 grep -qx "## Version: ${version}" "$cheap_upgrades_toc"
+grep -qx "## Version: ${version}" "$deal_journal_toc"
 grep -qx "ns.version = \"${version}\"" Core.lua
-echo "Stamped ActionHouse ${version} into ActionHouse.toc, $auctionator_toc, $cheap_upgrades_toc, and Core.lua"
+echo "Stamped ActionHouse ${version} into ActionHouse.toc, $auctionator_toc, $cheap_upgrades_toc, $deal_journal_toc, and Core.lua"

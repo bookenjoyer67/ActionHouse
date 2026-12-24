@@ -7711,6 +7711,405 @@ do
     ns.UI:Hide()
 end
 
+function RunDealJournalTests()
+    local function contains(list, value)
+        for _, item in ipairs(list or {}) do
+            if item == value then
+                return true
+            end
+        end
+        return false
+    end
+
+    local savedDB = _G.ActionHouseDealJournalDB
+    local savedDisabled = ns.db.disabledPlugins and ns.db.disabledPlugins["actionhouse.deal-journal"]
+    local savedAHOpen = ns.Compat.ahOpen
+    local savedFavorite = favoriteItemID
+    local savedRows = ns.UI.state.rows
+    local savedCursor = ns.UI.state.cursor
+    local savedTop = ns.UI.state.top
+    local savedTab = ns.UI.state.tab
+    _G.ActionHouseDealJournalDB = nil
+
+    local journalNamespace = {}
+    local journalChunk = assert(loadfile("ActionHouse_DealJournal/Journal.lua"))
+    journalChunk("ActionHouse_DealJournal", journalNamespace)
+    local mainChunk = assert(loadfile("ActionHouse_DealJournal/ActionHouse_DealJournal.lua"))
+    mainChunk("ActionHouse_DealJournal", journalNamespace)
+    check(
+        "deal journal addon registers through ActionHouseAPI",
+        ns.Plugins:Get("actionhouse.deal-journal") ~= nil
+    )
+    check(
+        "deal journal command completion includes journal and status",
+        contains(ns.Commands:Complete("jour"), "journal")
+            and contains(ns.Commands:Complete("journal "), "journal status")
+            and ns.Plugins:FindCommand("deals") ~= nil
+    )
+
+    ns.UI:ShowReal({ favorites = false })
+    ns.UI.state.rows = {
+        {
+            name = "Copper Ore",
+            itemID = 2770,
+            itemLink = "|cffffffff|Hitem:2770::::::::1:::::::|h[Copper Ore]|h|r",
+            quality = 1,
+            icon = "Interface\\Icons\\INV_Ore_Copper_01",
+            price = 450,
+            qty = 20,
+        },
+    }
+    ns.UI.state.cursor = 1
+    ns.UI.state.top = 1
+    ns.Commands:Run("journal")
+    flushTimers()
+    local pluginsPanel = ns.UI.pluginsPanel
+    local pageData = pluginsPanel.pluginPages["actionhouse.deal-journal"]
+    local page = pageData and pageData.page
+    check(
+        "journal command opens the Deal Journal page via the public plugin API",
+        pluginsPanel:IsShown()
+            and pluginsPanel.activeId == "actionhouse.deal-journal"
+            and page ~= nil
+            and ns.UI.state.mode == "PLUGINS",
+        tostring(pluginsPanel.activeId)
+    )
+    ns.Commands:Run("journal status")
+    check(
+        "journal status command reports count and no last item",
+        pluginsPanel.messageText:find("0 entries", 1, true) ~= nil
+            and pluginsPanel.messageText:find("last: none", 1, true) ~= nil,
+        tostring(pluginsPanel.messageText)
+    )
+
+    InputSim.pressKey("n")
+    flushTimers()
+    check(
+        "n opens the optional note prompt before logging",
+        ns.UI.prompt:IsShown() and journalNamespace.Journal:Count() == 0
+    )
+    ns.UI.prompt.edit:SetText("first note")
+    ns.UI.prompt:Submit()
+    flushTimers()
+    local logged = journalNamespace.Journal:Last()
+    check(
+        "journal logs a snapshot of the main selection with its note",
+        journalNamespace.Journal:Count() == 1
+            and logged
+            and logged.name == "Copper Ore"
+            and logged.itemID == 2770
+            and logged.unitPrice == 450
+            and logged.quantity == 20
+            and logged.quality == 1
+            and logged.note == "first note"
+            and type(logged.timestamp) == "number"
+    )
+    ns.UI.state.rows[1].name = "Changed Selection Later"
+    ns.UI.state.rows[1].price = 999
+    check(
+        "journal snapshot stays independent of the main selection",
+        journalNamespace.Journal:Last().name == "Copper Ore"
+            and journalNamespace.Journal:Last().unitPrice == 450
+    )
+
+    InputSim.pressKey("/")
+    flushTimers()
+    check("journal / opens the local filter prompt", ns.UI.prompt:IsShown())
+    ns.UI.prompt.edit:SetText("first")
+    ns.UI.prompt:Submit()
+    flushTimers()
+    check(
+        "journal local filter matches item notes",
+        #page.data == 1 and page.data[1].entry.name == "Copper Ore"
+    )
+    local probeLines = _G.ActionHouseAPI.GetStatusLines()
+    local probeFilter
+    for _, line in ipairs(probeLines) do
+        if line:find("Deal Journal: filter: first", 1, true) then
+            probeFilter = line
+            break
+        end
+    end
+    check("journal probe status reports active filter", probeFilter ~= nil, tostring(probeFilter))
+    InputSim.pressKey("/")
+    flushTimers()
+    ns.UI.prompt.edit:SetText("")
+    ns.UI.prompt:Submit()
+    flushTimers()
+    check("journal local filter clears with an empty prompt", #page.data == 1)
+
+    InputSim.pressKey("e")
+    flushTimers()
+    check(
+        "e opens the selected note prefilled for editing",
+        ns.UI.prompt:IsShown() and ns.UI.prompt.edit:GetText() == "first note",
+        tostring(ns.UI.prompt.edit:GetText())
+    )
+    ns.UI.prompt.edit:SetText("edited note")
+    ns.UI.prompt:Submit()
+    flushTimers()
+    check(
+        "journal updates the selected note",
+        journalNamespace.Journal:Last().note == "edited note"
+            and page.data[1].entry.note == "edited note"
+    )
+
+    calls.setFavorite = nil
+    InputSim.pressKey("f")
+    flushTimers()
+    check(
+        "f requests a favorite toggle for the selected journal item",
+        calls.setFavorite
+            and calls.setFavorite.itemKey.itemID == 2770
+            and type(calls.setFavorite.setFavorite) == "boolean",
+        calls.setFavorite and calls.setFavorite.itemKey and calls.setFavorite.itemKey.itemID
+    )
+
+    for index = 1, 30 do
+        journalNamespace.Journal:Add({
+            name = "Journal Filler " .. index,
+            itemID = 2000 + index,
+            unitPrice = index * 10,
+            quantity = 1,
+            timestamp = 1000 + index,
+        }, index == 30 and "near top note" or nil)
+    end
+    page:Render()
+    page.cursor = 1
+    page.top = 1
+    page:Render()
+    check("journal has enough rows for scrolling", #page.data == 31)
+
+    InputSim.pressKey("j")
+    check("journal j moves down", page.cursor == 2, tostring(page.cursor))
+    InputSim.pressKey("s")
+    check("journal s moves down through panel translation", page.cursor == 3, tostring(page.cursor))
+    InputSim.pressKey("Down")
+    check("journal Down moves down", page.cursor == 4, tostring(page.cursor))
+    InputSim.pressKey("k")
+    check("journal k moves up", page.cursor == 3, tostring(page.cursor))
+    InputSim.pressKey("w")
+    check("journal w moves up through panel translation", page.cursor == 2, tostring(page.cursor))
+    InputSim.pressKey("Up")
+    check("journal Up moves up", page.cursor == 1, tostring(page.cursor))
+    shiftDown = true
+    InputSim.pressKey("G")
+    shiftDown = false
+    check("journal G jumps to the bottom", page.cursor == #page.data, tostring(page.cursor))
+    InputSim.pressKey("g")
+    check("journal g jumps to the top", page.cursor == 1 and page.top == 1)
+
+    local beforeClick = journalNamespace.Journal:Count()
+    InputSim.simulateClick(page.rows[3], 1)
+    check(
+        "left click selects one journal row without changing entries",
+        page.cursor == 3 and journalNamespace.Journal:Count() == beforeClick
+    )
+    page.top = 1
+    page.cursor = 3
+    page:Render()
+    InputSim.simulateWheel(page.frame, -1)
+    check(
+        "journal wheel scrolls the viewport once without changing selection",
+        page.top == 4 and page.cursor == 3,
+        tostring(page.top) .. "/" .. tostring(page.cursor)
+    )
+    InputSim.simulateWheel(page.frame, 1)
+    check("journal wheel scrolls back", page.top == 1, tostring(page.top))
+    InputSim.simulatePointer(nil)
+
+    ns.Commands:Run("set maxentries=25")
+    check(
+        "set maxentries updates the plugin setting and trims oldest entries",
+        journalNamespace.Journal:GetMaxEntries() == 25
+            and journalNamespace.Journal:Count() == 25
+            and #_G.ActionHouseDealJournalDB.entries == 25
+            and _G.ActionHouseDealJournalDB.maxentries == 25
+    )
+    journalNamespace.Journal:Init()
+    check(
+        "journal entries persist in the account saved variable",
+        journalNamespace.Journal:Count() == 25
+            and _G.ActionHouseDealJournalDB.entries[1].name == "Journal Filler 30"
+    )
+
+    ns.UI:OpenSettings()
+    local settingsPanel = ns.UI.settingsPanel
+    local pluginTabId = "plugin-settings:actionhouse.deal-journal"
+    check(
+        "journal settings tab is registered",
+        settingsPanel:FindTab(pluginTabId) ~= nil
+            and settingsPanel:FindTab(pluginTabId).name == "Deal Journal",
+        tostring(settingsPanel:FindTab(pluginTabId) and settingsPanel:FindTab(pluginTabId).name)
+    )
+    ns.UI:OpenSettings(pluginTabId)
+    check(
+        "journal settings page shows maxentries and shownotes",
+        settingsPanel.activeId == pluginTabId
+            and #settingsPanel:GetSettingsPage(settingsPanel:FindTab(pluginTabId)).provider:Definitions() == 2
+    )
+    ns.Commands:Run("set shownotes=off")
+    check(
+        "set shownotes updates the journal setting",
+        journalNamespace.Journal:GetShowNotes() == false
+            and _G.ActionHouseDealJournalDB.shownotes == false
+    )
+    ns.Commands:Run("set shownotes=on")
+    check("set shownotes restores note display", journalNamespace.Journal:GetShowNotes() == true)
+
+    ns.Commands:Run("deals")
+    flushTimers()
+    check(
+        "deals alias reopens the journal page",
+        pluginsPanel:IsShown() and pluginsPanel.activeId == "actionhouse.deal-journal"
+    )
+    calls.browse = nil
+    InputSim.pressKey("g")
+    InputSim.pressKey("Enter")
+    flushTimers()
+    check(
+        "Enter searches Buy for the selected journal item",
+        not pluginsPanel:IsShown()
+            and ns.UI.state.tab == "buy"
+            and calls.browse ~= nil
+            and calls.browse.searchString == "Journal Filler 30",
+        tostring(calls.browse and calls.browse.searchString)
+    )
+    ns.Auction:ClearPending()
+    ns.Auction:ResetBrowseRequests()
+
+    ns.Commands:Run("journal")
+    flushTimers()
+    calls.browse = nil
+    InputSim.simulateClick(page.rows[2], "RightButton")
+    flushTimers()
+    check(
+        "right-click selects a row and searches Buy",
+        page.cursor == 2
+            and not pluginsPanel:IsShown()
+            and calls.browse ~= nil
+            and calls.browse.searchString == "Journal Filler 29",
+        tostring(calls.browse and calls.browse.searchString)
+    )
+    ns.Auction:ClearPending()
+    ns.Auction:ResetBrowseRequests()
+
+    ns.Commands:Run("journal")
+    flushTimers()
+    calls.browse = nil
+    InputSim.simulateClick(page.rows[1], 2)
+    flushTimers()
+    check(
+        "numeric right-click also searches the selected row",
+        not pluginsPanel:IsShown() and calls.browse ~= nil
+    )
+    ns.Auction:ClearPending()
+    ns.Auction:ResetBrowseRequests()
+
+    ns.Commands:Run("journal")
+    flushTimers()
+    local beforeDelete = journalNamespace.Journal:Count()
+    InputSim.pressKey("x")
+    flushTimers()
+    check(
+        "x deletes the selected journal entry",
+        journalNamespace.Journal:Count() == beforeDelete - 1
+    )
+    ns.Commands:Run("journal status")
+    check(
+        "journal status reports the remaining count and last item",
+        pluginsPanel.messageText:find(tostring(beforeDelete - 1) .. " entries", 1, true) ~= nil
+            and pluginsPanel.messageText:find("last:", 1, true) ~= nil,
+        tostring(pluginsPanel.messageText)
+    )
+
+    ns.Compat.ahOpen = true
+    ns.Plugins:Emit("auction_house_show", { open = true })
+    page:Render()
+    check(
+        "journal footer shows open auction-house state",
+        page.footer:GetText():find("AH open", 1, true) ~= nil,
+        page.footer:GetText()
+    )
+    ns.Compat.ahOpen = false
+    ns.Plugins:Emit("auction_house_closed", { open = false })
+    page:Render()
+    check(
+        "journal footer shows closed auction-house state",
+        page.footer:GetText():find("AH closed", 1, true) ~= nil,
+        page.footer:GetText()
+    )
+
+    local beforeClear = journalNamespace.Journal:Count()
+    InputSim.pressKey("c")
+    flushTimers()
+    check(
+        "first c arms inline journal clear without deleting entries",
+        journalNamespace.Journal:Count() == beforeClear
+            and page.detail:GetText():find("Press c again", 1, true) ~= nil,
+        tostring(page.detail:GetText())
+    )
+    InputSim.pressKey("c")
+    flushTimers()
+    check(
+        "second c clears the journal",
+        journalNamespace.Journal:Count() == 0 and page.filter == ""
+    )
+
+    ns.Commands:Run("plugins disable actionhouse.deal-journal")
+    check(
+        "deal journal plugin can be disabled",
+        not ns.Plugins:IsEnabled("actionhouse.deal-journal")
+            and pluginsPanel:FindTab("actionhouse.deal-journal") == nil
+            and settingsPanel:FindTab(pluginTabId) == nil
+    )
+    check(
+        "disabled deal journal removes command completion",
+        not contains(ns.Commands:Complete("jour"), "journal")
+            and not contains(ns.Commands:Complete("dea"), "deals")
+            and ns.Commands:Complete("journal ")[1] == nil
+    )
+    local openOk, openMessage = _G.ActionHouseAPI.OpenPluginPage("actionhouse.deal-journal")
+    check(
+        "disabled deal journal cannot open its page through the API",
+        openOk == false and tostring(openMessage):find("disabled", 1, true) ~= nil,
+        tostring(openMessage)
+    )
+    ns.Commands:Run("journal")
+    check(
+        "disabled deal journal command reports disabled state",
+        pluginsPanel.messageText:find("Plugin Deal Journal is disabled.", 1, true) ~= nil,
+        tostring(pluginsPanel.messageText)
+    )
+    ns.Commands:Run("plugins enable actionhouse.deal-journal")
+    check(
+        "deal journal plugin can be re-enabled",
+        ns.Plugins:IsEnabled("actionhouse.deal-journal")
+            and contains(ns.Commands:Complete("jour"), "journal")
+    )
+
+    _G.ActionHouseAPI.UnregisterPlugin("actionhouse.deal-journal")
+    _G.ActionHouseDealJournalDB = savedDB
+    ns.Compat.ahOpen = savedAHOpen
+    favoriteItemID = savedFavorite
+    if savedDisabled ~= nil then
+        ns.db.disabledPlugins = ns.db.disabledPlugins or {}
+        ns.db.disabledPlugins["actionhouse.deal-journal"] = savedDisabled
+    else
+        if ns.db.disabledPlugins then
+            ns.db.disabledPlugins["actionhouse.deal-journal"] = nil
+        end
+    end
+    ns.UI.state.rows = savedRows
+    ns.UI.state.cursor = savedCursor
+    ns.UI.state.top = savedTop
+    ns.UI.state.tab = savedTab
+    ns.Auction:ClearPending()
+    ns.Auction:ResetBrowseRequests()
+    ns.UI:Hide()
+end
+RunDealJournalTests()
+
 do
     local panel = ns.UI.historyPanel
     local oldWidth, oldHeight = UIParent.__width, UIParent.__height
