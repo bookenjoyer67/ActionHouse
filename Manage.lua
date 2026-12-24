@@ -1072,6 +1072,9 @@ function Manage:FinishMarketProbe()
     if ns.Memory and type(ns.Memory.MaybeIdleGC) == "function" then
         pcall(ns.Memory.MaybeIdleGC, ns.Memory)
     end
+    if ns.Sell and type(ns.Sell.ResumePriceAfterMarket) == "function" then
+        pcall(ns.Sell.ResumePriceAfterMarket, ns.Sell)
+    end
     self:ScheduleMarketCheck(1)
 end
 
@@ -1082,6 +1085,9 @@ function Manage:OnMarketResults(event, ...)
     end
     if probe.ignore then
         self.marketProbe = nil
+        if ns.Sell and type(ns.Sell.ResumePriceAfterMarket) == "function" then
+            pcall(ns.Sell.ResumePriceAfterMarket, ns.Sell)
+        end
         self:ScheduleMarketCheck(0)
         return
     end
@@ -1230,6 +1236,9 @@ function Manage:StartMarketProbe(row)
                 self:AdvanceMarketScan()
                 self:ScheduleMarketCheck(1)
             else
+                if ns.Sell and type(ns.Sell.ResumePriceAfterMarket) == "function" then
+                    pcall(ns.Sell.ResumePriceAfterMarket, ns.Sell)
+                end
                 self:ScheduleMarketCheck(0)
             end
         end
