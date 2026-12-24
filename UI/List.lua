@@ -106,6 +106,8 @@ local ROW_SIGNATURE_FIELDS = {
     "vendor",
     "profit",
     "typical",
+    "net",
+    "source",
 }
 
 local function qualityColor(quality)
@@ -246,8 +248,10 @@ local function cellText(key, row, slot, cursor)
         return shortText(row.replacesText, 36)
     elseif key == "upgrade" then
         return shortText(row.upgradeText, 14)
-    elseif key == "buy" or key == "vendor" or key == "profit" or key == "typical" then
+    elseif key == "buy" or key == "vendor" or key == "profit" or key == "typical" or key == "net" then
         return moneyText(row[key])
+    elseif key == "source" then
+        return tostring(row.source or "")
     end
     return tostring(row[key] or "")
 end
@@ -287,11 +291,13 @@ local function cellColor(key, row, highlighted)
         return COLORS.red[1], COLORS.red[2], COLORS.red[3]
     elseif key == "buy" or key == "vendor" or key == "typical" then
         return COLORS.gold[1], COLORS.gold[2], COLORS.gold[3]
-    elseif key == "profit" then
-        if (tonumber(row.profit) or 0) > 0 then
+    elseif key == "profit" or key == "net" then
+        if (tonumber(row[key]) or 0) > 0 then
             return COLORS.green[1], COLORS.green[2], COLORS.green[3]
         end
         return COLORS.red[1], COLORS.red[2], COLORS.red[3]
+    elseif key == "source" then
+        return COLORS.dim[1], COLORS.dim[2], COLORS.dim[3]
     elseif key == "status" then
         local status = row.status
         if status == "sold" or status == "winning" or status == "ready" then

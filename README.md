@@ -100,10 +100,10 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 ### Deal Finder plugin
 
 - The plugin is the separate **ActionHouse: Deal Finder** addon (`ActionHouse_DealFinder`) included in the ActionHouse release zip. It requires only ActionHouse and adds **Flip** and **Vendor** tabs to the right of the core main tabs.
-- Both tabs use the current Buy results only; they do not run extra scans or auction queries. Search Buy first. Enter or right-click on a deal row opens that item in the normal Buy search/detail flow; the plugin never buys, bids, posts, or vendors automatically.
-- **Flip** lists confident 30-day value-lens rows at least `30%` below their typical price (configurable with `:set flipdiscount=5-90`). Estimated profit is calculated after the 5% auction-house cut and sorted by total estimated profit: `net/unit = typical × 0.95 − buy price`.
-- **Vendor** lists rows whose unit auction price is below the NPC vendor sell price, sorted by estimated vendor profit. Items without a positive vendor price are excluded.
-- Commands: `:flip` (alias `:flips`) opens Flip and `:vendor` opens Vendor. `r` refreshes the active deal tab. Missing history or vendor prices produce a clear empty state; estimates are based on historical or vendor values and do not guarantee a resale price.
+- Both tabs use a read-only deal universe combining current Buy results, Auctionator scan prices, and ActionHouse price history. Each row is labeled with its source and age: live Buy is preferred, then Auctionator scans, then history. They do not run extra scans or auction queries. Enter or right-click opens the item in the normal Buy flow; the plugin never buys, bids, posts, or vendors automatically.
+- **Flip** requires recent history (at least 3 samples in 7 days), excludes falling markets by default, and compares buy price against a conservative recent resale (`min(recent median, recent current)`). Net profit uses a 1c undercut plus the 5% auction-house cut. Total profit uses capped quantity (`flipqty`, default 20), while available quantity is shown separately. Configure with `:set flipdiscount=5-90`, `:set flipmaxage=1-30`, `:set flipqty=1-1000`, and `:set flipfalling=on|off`.
+- **Vendor** lists rows whose unit quote is below the NPC vendor sell price, sorted by estimated vendor profit. Live Buy rows use their available quantity; non-live Auctionator/history quotes use a conservative 1-unit estimate until verified in Buy. Items without a positive vendor price are excluded.
+- Commands: `:flip` (alias `:flips`) opens Flip and `:vendor` opens Vendor. `r` refreshes the active deal tab. Estimates are based on recent historical, scan, or vendor values and do not guarantee resale.
 
 ### Price history
 
@@ -298,6 +298,9 @@ Plugin pages live behind the separate **Plugins** button or `:plugins`; `:upgrad
 :set scaninterval=5-1440  minutes between periodic scans (default 60)
 :set ownedscan=on|off     auto-check Owned market prices when Owned opens (default on)
 :set flipdiscount=5-90    Deal Finder minimum Flip discount (default 30)
+:set flipmaxage=1-30      maximum quote age in days for deal tabs (default 7)
+:set flipqty=1-1000       Flip quantity cap for total profit estimate (default 20)
+:set flipfalling=on|off   allow falling-market Flip candidates (default off)
 :set theme=<name>         switch theme, including WoW, joke, Gosling, and custom themes
 :set text=50-200          scale ActionHouse text and controls
 :theme                    open the theme picker

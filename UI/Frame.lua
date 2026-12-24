@@ -43,6 +43,9 @@ local DETAIL_FIELDS = {
     "itemKey",
 }
 
+local DEAL_UNIVERSE_LIMIT = 1500
+local dealUniverseBaseCache = nil
+
 local MODE_COLORS = {
     NORMAL = COLORS.text,
     VISUAL = COLORS.purple,
@@ -1479,9 +1482,6 @@ function UI:SetTab(tab)
     }
     local pluginTab = self:GetPluginTab(tab)
     local hint = hints[tab] or (pluginTab and pluginTab.hint) or ("Tab: " .. self:TabLabel(self.state.tab))
-    if pluginTab and #self.state.rows == 0 and pluginTab.emptyText ~= "" then
-        hint = pluginTab.emptyText
-    end
     self:SetMessage(hint)
     self:Refresh()
 
@@ -1612,6 +1612,341 @@ function UI:GetBuyRowsSnapshot()
                 copy.valueText = compare.label
             end
             result[#result + 1] = copy
+        end
+    end
+    return result
+end
+
+local function copySimpleTable(source)
+    if type(source) ~= "table" then
+        return nil
+    end
+    local copy = {}
+    for key, value in pairs(source) do
+        if type(value) ~= "table" and type(value) ~= "function" then
+            copy[key] = value
+        end
+    end
+    return copy
+end
+
+local function summarySnapshot(summary)
+    if not summary then
+        return nil
+    end
+    local points = summary.points or {}
+    local first = points[1]
+    local last = points[#points]
+    return {
+        current = summary.current,
+        median = summary.median,
+        min = summary.min,
+        max = summary.max,
+        average = summary.average,
+        count = summary.count,
+        trend = summary.trend,
+        slopePct = summary.slopePct,
+        changePct = summary.changePct,
+        volatility = summary.volatility,
+        firstTime = first and first.t or nil,
+        lastTime = last and last.t or nil,
+        lastQty = last and last.qty or nil,
+        firstPrice = first and first.min or nil,
+        lastPrice = last and last.min or nil,
+    }
+end
+
+local function summarizeSamples(samples, windowSeconds, now)
+    if type(samples) ~= "table" or #samples == 0 then
+        return nil
+    end
+    local summary = ns.History:SummarizeSamples(samples, {
+        windowSeconds = windowSeconds,
+        field = "min",
+        now = now,
+    })
+    return summarySnapshot(summary)
+end
+
+local function auctionatorSamples(entries, now)
+    local samples = {}
+    for _, entry in ipairs(entries or {}) do
+        local dayStart = tonumber(entry.dayStart)
+        local price = tonumber(entry.min or entry.minSeen)
+        if dayStart and price and price > 0 then
+            local stamp = dayStart + 43200
+            if stamp > now then
+                stamp = now
+            end
+            samples[#samples + 1] = {
+                t = stamp,
+                min = price,
+                market = price,
+                qty = tonumber(entry.qty) or 0,
+                count = 1,
+                src = "auctionator",
+            }
+        end
+    end
+    table.sort(samples, function(left, right)
+        return left.t < right.t
+    end)
+    return samples
+end
+
+local function auctionatorQuote(itemID, itemKey, dbKey)
+    if not ns.Market or type(ns.Market.Price) ~= "function" or not ns.Market:Available() then
+        return nil
+    end
+    local info = ns.Market:Price(itemID, {
+        itemKey = itemKey,
+        dbKey = dbKey,
+    })
+    if type(info) ~= "table" or not tonumber(info.price) then
+        return nil
+    end
+    local ageDays = tonumber(info.age)
+    return {
+        price = tonumber(info.price),
+        age = ageDays and ageDays * 86400 or 0,
+        source = "auctionator",
+        timestamp = nil,
+    }
+end
+
+local function historyEntryFor(key, record, now)
+    if not record then
+        return nil
+    end
+    local itemID = tonumber(record.itemID)
+    if not itemID then
+        return nil
+    end
+    local recentSummary = ns.History:SummarizeKey(key, 7 * 86400, "min")
+    local thirtySummary = ns.History:SummarizeKey(key, 30 * 86400, "min")
+    local recent = summarySnapshot(recentSummary)
+    local thirty = summarySnapshot(thirtySummary)
+    if not recent and not thirty then
+        return nil
+    end
+    local series = ns.History:SeriesForKey(key, 0, "min")
+    local last = series[#series]
+    local quote = auctionatorQuote(itemID, record.itemKey or nil, nil)
+    if not quote and last then
+        quote = {
+            price = tonumber(last.min) or tonumber(last.market),
+            qty = tonumber(last.qty) or 0,
+            age = math.max(0, now - (tonumber(last.t) or now)),
+            source = "history",
+            timestamp = tonumber(last.t) or now,
+        }
+    end
+    return {
+        name = record.name or ("Item " .. tostring(itemID)),
+        itemID = itemID,
+        itemKey = copySimpleTable(record.itemKey),
+        itemLink = nil,
+        quality = nil,
+        icon = nil,
+        level = 0,
+        kind = "item",
+        status = "active",
+        seller = "",
+        vendorPrice = 0,
+        quote = quote,
+        history = {
+            recent = recent,
+            thirty = thirty,
+            thirtyTypical = thirty and thirty.median or nil,
+        },
+    }
+end
+
+local function buildDealUniverseBase()
+    local History = ns.History
+    local Market = ns.Market
+    if not History then
+        return {}
+    end
+    local store = History:EnsureDB()
+    local provider = Market and type(Market.Provider) == "function" and Market:Provider() or nil
+    local marketRevision = Market and type(Market.Revision) == "function" and Market:Revision() or 0
+    local cacheKey = string.format(
+        "%s|%s|%s|%s",
+        tostring(store),
+        tostring(History:Revision()),
+        tostring(provider),
+        tostring(marketRevision)
+    )
+    if dealUniverseBaseCache and dealUniverseBaseCache.key == cacheKey then
+        return dealUniverseBaseCache.map
+    end
+    local now = History:Now()
+    local map = {}
+    local count = 0
+    if store and type(store.items) == "table" then
+        for key in pairs(store.items) do
+            if count >= DEAL_UNIVERSE_LIMIT then
+                break
+            end
+            local record = History:GetRecordByKey(key)
+            local entry = historyEntryFor(key, record, now)
+            if entry then
+                map[key] = entry
+                count = count + 1
+            end
+        end
+    end
+    if Market and type(Market.AllHistoryKeys) == "function" and Market:Available() then
+        for _, info in ipairs(Market:AllHistoryKeys(true) or {}) do
+            if count >= DEAL_UNIVERSE_LIMIT then
+                break
+            end
+            local itemID = tonumber(info and info.itemID)
+            if itemID then
+                local dbKey = type(info.dbKey) == "string" and info.dbKey or nil
+                local itemKey
+                local levelID, level = tostring(dbKey or ""):match("^g:(%d+):(%d+)")
+                if levelID then
+                    itemKey = {
+                        itemID = tonumber(levelID) or itemID,
+                        itemLevel = tonumber(level) or 0,
+                        itemSuffix = 0,
+                        battlePetSpeciesID = 0,
+                    }
+                end
+                local key = History:KeyFor(itemID, itemKey) or tostring(itemID)
+                if not map[key] then
+                    local entries = Market:History(itemID, { dbKey = dbKey, itemKey = itemKey })
+                    local samples = auctionatorSamples(entries, now)
+                    local recent = summarizeSamples(samples, 7 * 86400, now)
+                    local thirty = summarizeSamples(samples, 30 * 86400, now)
+                    if recent or thirty then
+                        local last = samples[#samples]
+                        local quote = auctionatorQuote(itemID, itemKey, dbKey)
+                        if not quote and last then
+                            quote = {
+                                price = tonumber(last.min) or tonumber(last.market),
+                                qty = tonumber(last.qty) or 0,
+                                age = math.max(0, now - (tonumber(last.t) or now)),
+                                source = "history",
+                                timestamp = tonumber(last.t) or now,
+                            }
+                        end
+                        map[key] = {
+                            name = "Item " .. tostring(itemID),
+                            itemID = itemID,
+                            itemKey = itemKey,
+                            itemLink = nil,
+                            quality = nil,
+                            icon = nil,
+                            level = 0,
+                            kind = "item",
+                            status = "active",
+                            seller = "",
+                            vendorPrice = 0,
+                            quote = quote,
+                            history = {
+                                recent = recent,
+                                thirty = thirty,
+                                thirtyTypical = thirty and thirty.median or nil,
+                            },
+                        }
+                        count = count + 1
+                    end
+                end
+            end
+        end
+    end
+    dealUniverseBaseCache = { key = cacheKey, map = map }
+    return map
+end
+
+function UI:GetDealUniverseSnapshot()
+    local History = ns.History
+    local now = History and History:Now() or 0
+    local base = buildDealUniverseBase()
+    local result = {}
+    local byKey = {}
+    local function copyEntry(source)
+        local entry = {}
+        for key, value in pairs(source) do
+            if key == "itemKey" then
+                entry.itemKey = copySimpleTable(value)
+            elseif key ~= "quote" and key ~= "history" then
+                entry[key] = value
+            end
+        end
+        entry.quote = copySimpleTable(source.quote)
+        if source.history then
+            entry.history = {
+                recent = copySimpleTable(source.history.recent),
+                thirty = copySimpleTable(source.history.thirty),
+                thirtyTypical = source.history.thirtyTypical,
+            }
+        end
+        return entry
+    end
+    for key, source in pairs(base) do
+        local entry = copyEntry(source)
+        local meta = ns.Auction and type(ns.Auction.GetItemMeta) == "function"
+                and ns.Auction:GetItemMeta(tonumber(entry.itemID))
+            or nil
+        if meta then
+            entry.name = meta.name or entry.name
+            entry.itemLink = meta.link or entry.itemLink
+            entry.quality = meta.quality or entry.quality or 1
+            entry.icon = meta.icon or entry.icon
+            entry.vendorPrice = tonumber(meta.vendorPrice) or 0
+        else
+            entry.vendorPrice = tonumber(entry.vendorPrice) or 0
+        end
+        result[#result + 1] = entry
+        byKey[key] = entry
+    end
+    local live = self:GetBuyRowsSnapshot()
+    for _, row in ipairs(live) do
+        if row.itemID then
+            local key = History and History:KeyFor(row.itemID, row.itemKey) or tostring(row.itemID)
+            local entry = byKey[key]
+            if not entry then
+                entry = {
+                    name = row.name,
+                    itemID = row.itemID,
+                    itemKey = copySimpleTable(row.itemKey),
+                    itemLink = row.itemLink,
+                    quality = row.quality,
+                    icon = row.icon,
+                    level = row.level,
+                    kind = row.kind,
+                    status = row.status,
+                    seller = row.seller,
+                    vendorPrice = tonumber(row.vendorPrice) or 0,
+                    history = nil,
+                }
+                result[#result + 1] = entry
+                byKey[key] = entry
+            else
+                entry.name = row.name or entry.name
+                entry.itemKey = copySimpleTable(row.itemKey) or entry.itemKey
+                entry.itemLink = row.itemLink or entry.itemLink
+                entry.quality = row.quality or entry.quality
+                entry.icon = row.icon or entry.icon
+                entry.level = row.level or entry.level
+                entry.kind = row.kind or entry.kind
+                entry.status = row.status or entry.status
+                entry.seller = row.seller or entry.seller
+                if tonumber(row.vendorPrice) and tonumber(row.vendorPrice) > 0 then
+                    entry.vendorPrice = tonumber(row.vendorPrice)
+                end
+            end
+            entry.quote = {
+                price = tonumber(row.unitPrice) or 0,
+                qty = tonumber(row.qty or row.quantity) or 0,
+                source = "buy",
+                age = 0,
+                timestamp = now,
+            }
         end
     end
     return result

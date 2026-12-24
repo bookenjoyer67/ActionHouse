@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- Add the ActionHouse: Deal Finder companion addon with Flip and Vendor main tabs built from current Buy results
-- Add public plugin main-tab registration, read-only Buy row snapshots (including vendor price and value summaries), and `ActionHouseAPI.OpenMainTab`
+- Add the ActionHouse: Deal Finder companion addon with Flip and Vendor main tabs
+- Expand Deal Finder to merge live Buy, Auctionator scan, and ActionHouse history candidates with source/age labels
+- Score Flip against conservative recent resale after undercut/cut, exclude falling and stale markets by default, and cap quantity for total estimates
+- Expand Vendor candidates across fresh history/Auctionator quotes and conservatively estimate non-live quantities
+- Add public plugin main-tab registration, read-only Buy/deal-universe snapshots (including vendor price, recent history, and source/age), and `ActionHouseAPI.OpenMainTab`
 
 ## 1.1.1
 

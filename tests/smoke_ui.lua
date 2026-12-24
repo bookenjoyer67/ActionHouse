@@ -8257,6 +8257,34 @@ function RunDealFinderTests()
         "plugin Buy snapshot is isolated from live rows",
         ns.Auction:GetRows()[1].name == "Copper Ore" and ns.Auction:GetRows()[1].itemKey.itemID == 2770
     )
+    local universeSnapshot = ns.UI:GetDealUniverseSnapshot()
+    local universeSample
+    for _, entry in ipairs(universeSnapshot) do
+        if entry.itemID == 2770 then
+            universeSample = entry
+            break
+        end
+    end
+    universeSample.quote.price = 1
+    universeSample.itemKey.itemID = 1
+    if universeSample.history and universeSample.history.recent then
+        universeSample.history.recent.median = 1
+    end
+    local freshUniverse = ns.UI:GetDealUniverseSnapshot()
+    local freshSample
+    for _, entry in ipairs(freshUniverse) do
+        if entry.itemID == 2770 then
+            freshSample = entry
+            break
+        end
+    end
+    check(
+        "plugin deal universe snapshot is isolated",
+        freshSample
+            and freshSample.quote.price == 500
+            and freshSample.itemKey.itemID == 2770
+            and (not freshSample.history or not freshSample.history.recent or freshSample.history.recent.median == 1000)
+    )
 
     local pluginNamespace = {}
     local dealsChunk = assert(loadfile("ActionHouse_DealFinder/Deals.lua"))
@@ -8280,24 +8308,35 @@ function RunDealFinderTests()
     ns.Commands:Run("flip")
     flushTimers()
     check(
-        "flip command opens Flip tab with computed candidate",
+        "flip command opens Flip tab with conservative recent candidate",
         ns.UI.state.tab == "flip"
             and #ns.UI.state.rows == 1
             and ns.UI.state.rows[1].name == "Copper Ore"
             and ns.UI.state.rows[1].buy == 500
             and ns.UI.state.rows[1].typical == 1000
-            and ns.UI.state.rows[1].profit == 13500
-            and ns.UI.state.rows[1].pct == -50,
+            and ns.UI.state.rows[1].net == 449
+            and ns.UI.state.rows[1].profit == 8980
+            and ns.UI.state.rows[1].qty == 30
+            and ns.UI.state.rows[1].estimateQty == 20
+            and ns.UI.state.rows[1].pct == -50
+            and ns.UI.state.rows[1].source == "Buy",
         tostring(#ns.UI.state.rows)
     )
     local flipColumns = columnKeys(ns.UI.list.columns)
     check(
-        "flip tab uses deal columns",
-        flipColumns.index and flipColumns.name and flipColumns.buy and flipColumns.typical and flipColumns.pct and flipColumns.profit
+        "flip tab uses source and conservative deal columns",
+        flipColumns.index
+            and flipColumns.name
+            and flipColumns.buy
+            and flipColumns.typical
+            and flipColumns.pct
+            and flipColumns.net
+            and flipColumns.profit
+            and flipColumns.source
     )
     check(
-        "flip row detail explains post-cut profit",
-        tostring(ns.UI.detail:GetText()):find("after 5% cut", 1, true) ~= nil,
+        "flip row detail explains undercut and post-cut profit",
+        tostring(ns.UI.detail:GetText()):find("after 1c undercut + 5% cut", 1, true) ~= nil,
         tostring(ns.UI.detail:GetText())
     )
     check(
@@ -8307,14 +8346,26 @@ function RunDealFinderTests()
 
     ns.Commands:Run("set flipdiscount=60")
     check(
-        "flipdiscount setting raises threshold and empties Flip tab",
+        "flipdiscount setting raises threshold and empties Flip tab once",
         _G.ActionHouseDealFinderDB.flipdiscount == 60
             and #ns.UI.state.rows == 0
-            and tostring(ns.UI.detail:GetText()):find("No Flip candidates", 1, true) ~= nil,
-        tostring(#ns.UI.state.rows) .. " / " .. tostring(ns.UI.detail:GetText())
+            and tostring(ns.UI.detail:GetText()):find("No Flip candidates", 1, true) ~= nil
+            and tostring(ns.UI.messageText):find("No Flip candidates", 1, true) == nil,
+        tostring(#ns.UI.state.rows) .. " / " .. tostring(ns.UI.detail:GetText()) .. " / " .. tostring(ns.UI.messageText)
     )
     ns.Commands:Run("set flipdiscount=30")
     check("flipdiscount setting restores Flip candidates", #ns.UI.state.rows == 1)
+    ns.Commands:Run("set flipqty=5")
+    check(
+        "flipqty setting caps Flip estimated quantity",
+        _G.ActionHouseDealFinderDB.flipqty == 5
+            and ns.UI.state.rows[1].estimateQty == 5
+            and ns.UI.state.rows[1].profit == 2245
+    )
+    ns.Commands:Run("set flipqty=20")
+    ns.Commands:Run("set flipmaxage=1")
+    check("flipmaxage setting stores the freshness limit", _G.ActionHouseDealFinderDB.flipmaxage == 1)
+    ns.Commands:Run("set flipmaxage=7")
 
     ns.Commands:Run("vendor")
     check(
@@ -8324,6 +8375,7 @@ function RunDealFinderTests()
             and ns.UI.state.rows[1].name == "Copper Ore"
             and ns.UI.state.rows[1].vendor == 700
             and ns.UI.state.rows[1].profit == 6000
+            and ns.UI.state.rows[1].source == "Buy"
             and ns.UI.state.rows[2].name == "Test Item"
             and ns.UI.state.rows[2].buy == 1200
             and ns.UI.state.rows[2].vendor == 1500
@@ -8332,8 +8384,13 @@ function RunDealFinderTests()
     )
     local vendorColumns = columnKeys(ns.UI.list.columns)
     check(
-        "vendor tab uses vendor profit columns",
-        vendorColumns.index and vendorColumns.name and vendorColumns.buy and vendorColumns.vendor and vendorColumns.profit
+        "vendor tab uses vendor profit and source columns",
+        vendorColumns.index
+            and vendorColumns.name
+            and vendorColumns.buy
+            and vendorColumns.vendor
+            and vendorColumns.profit
+            and vendorColumns.source
     )
     check(
         "vendor row detail explains vendor profit",
@@ -8448,6 +8505,72 @@ function RunDealFinderTests()
             and ns.UI.state.rows[1].profit == 5000,
         tostring(#ns.UI.state.rows)
     )
+    ns.UI:SetTab("buy")
+    browseResults = {}
+    ns.Auction:SetBrowseResults({}, false)
+    ns.Auction:Changed(true)
+    ns.History:ClearKey(ns.History:KeyFor(2770, itemKey))
+    local historySamples = {
+        { days = 6, price = 1000 },
+        { days = 4, price = 1000 },
+        { days = 2, price = 1000 },
+        { days = 1, price = 1000 },
+        { days = 0, price = 600 },
+    }
+    for _, sample in ipairs(historySamples) do
+        ns.History:Record(2770, {
+            min = sample.price,
+            market = sample.price,
+            qty = sample.days == 0 and 25 or 100,
+            t = now - sample.days * 86400,
+            src = "scan",
+        }, { coalesce = 0, itemKey = itemKey, name = "Copper Ore" })
+    end
+    ns.Value:ClearCache()
+    ns.Commands:Run("set flipfalling=on")
+    ns.Commands:Run("flip")
+    check(
+        "Flip discovers history candidate without live Buy results",
+        ns.UI.state.tab == "flip"
+            and #ns.UI.state.rows == 1
+            and ns.UI.state.rows[1].name == "Copper Ore"
+            and ns.UI.state.rows[1].buy == 600
+            and ns.UI.state.rows[1].typical == 1000
+            and ns.UI.state.rows[1].net == 349
+            and ns.UI.state.rows[1].qty == 25
+            and ns.UI.state.rows[1].estimateQty == 20
+            and ns.UI.state.rows[1].profit == 6980
+            and ns.UI.state.rows[1].source == "History now",
+        tostring(#ns.UI.state.rows)
+            .. " / "
+            .. tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].source)
+            .. " / "
+            .. tostring(ns.UI.state.rows[1] and ns.UI.state.rows[1].profit)
+    )
+    ns.Commands:Run("vendor")
+    local broadVendorRow
+    for _, row in ipairs(ns.UI.state.rows) do
+        if row.name == "Copper Ore" then
+            broadVendorRow = row
+            break
+        end
+    end
+    check(
+        "Vendor discovers history candidate without live Buy results",
+        ns.UI.state.tab == "vendor"
+            and #ns.UI.state.rows >= 1
+            and broadVendorRow ~= nil
+            and broadVendorRow.buy == 600
+            and broadVendorRow.vendor == 700
+            and broadVendorRow.qty == 1
+            and broadVendorRow.profit == 100
+            and broadVendorRow.source == "History now",
+        tostring(#ns.UI.state.rows)
+            .. " / "
+            .. tostring(broadVendorRow and broadVendorRow.source)
+    )
+    ns.Commands:Run("set flipfalling=off")
+
     ns.Commands:Run("journal")
     check(
         "unknown journal command stays removed after revert",

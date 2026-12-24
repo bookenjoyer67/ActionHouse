@@ -663,6 +663,13 @@ function Plugins:MakeMainTabContext(tab)
             end
             return {}
         end,
+        getDealUniverse = function()
+            local current = ui()
+            if current and type(current.GetDealUniverseSnapshot) == "function" then
+                return current:GetDealUniverseSnapshot()
+            end
+            return {}
+        end,
         getTab = function()
             local current = ui()
             return current and current.state and current.state.tab or nil
