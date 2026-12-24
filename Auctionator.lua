@@ -142,6 +142,8 @@ function Auctionator:Invalidate(refresh)
     self.revision = (tonumber(self.revision) or 0) + 1
     self.priceCache = {}
     self.cacheCount = 0
+    self.priceKeyCache = {}
+    self.priceKeyCount = 0
     if ns.Value and type(ns.Value.ClearCache) == "function" then
         pcall(ns.Value.ClearCache, ns.Value)
     end
@@ -246,6 +248,10 @@ local function putPriceCache(auctionator, cacheKey, value)
     auctionator.cacheCount = count
 end
 
+function Auctionator:PriceKey(itemID, itemLink, itemKey)
+    return tostring(tonumber(itemID) or 0) .. "|" .. tostring(itemLink or "") .. "|" .. itemKeySuffix(itemKey)
+end
+
 function Auctionator:Price(itemID, opts)
     opts = opts or {}
     if not self:ShouldUsePrices() or not self:Available() then
@@ -258,7 +264,31 @@ function Auctionator:Price(itemID, opts)
         return nil
     end
 
-    local cacheKey = tostring(itemID or 0) .. "|" .. tostring(itemLink or "") .. "|" .. itemKeySuffix(itemKey)
+    local cacheKey = opts.cacheKey
+    if type(cacheKey) ~= "string" then
+        if not itemLink and not itemKey and itemID then
+            local keyCache = self.priceKeyCache
+            if not keyCache then
+                keyCache = {}
+                self.priceKeyCache = keyCache
+                self.priceKeyCount = 0
+            end
+            cacheKey = keyCache[itemID]
+            if not cacheKey then
+                local keyCount = tonumber(self.priceKeyCount) or 0
+                if keyCount >= CACHE_LIMIT then
+                    keyCache = {}
+                    self.priceKeyCache = keyCache
+                    keyCount = 0
+                end
+                cacheKey = self:PriceKey(itemID, nil, nil)
+                keyCache[itemID] = cacheKey
+                self.priceKeyCount = keyCount + 1
+            end
+        else
+            cacheKey = self:PriceKey(itemID, itemLink, itemKey)
+        end
+    end
     self.priceCache = self.priceCache or {}
     local cached = self.priceCache[cacheKey]
     if cached ~= nil then
@@ -807,7 +837,7 @@ function Auctionator:MultiSearch(terms, exact)
     if #cleaned == 0 then
         return false, "No search terms."
     end
-    if ns.Compat and not ns.Compat:IsAuctionHouseOpen() then
+    if not ns.Compat:IsAuctionHouseOpen() then
         return false, "Open the auction house first."
     end
     local api = getAPI()

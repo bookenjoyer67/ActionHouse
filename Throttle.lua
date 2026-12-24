@@ -93,10 +93,7 @@ function Throttle:NoteDown()
 end
 
 function Throttle:RefreshReady()
-    local ready
-    if ns.Compat then
-        ready = ns.Compat:IsThrottled()
-    end
+    local ready = ns.Compat:IsThrottled()
     if ready == nil then
         self.ready = nil
         return nil

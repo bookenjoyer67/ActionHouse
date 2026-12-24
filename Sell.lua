@@ -330,10 +330,16 @@ function Sell:GetAuctionatorPrice(form)
     if not Auctionator or type(Auctionator.Price) ~= "function" then
         return nil
     end
+    local cacheKey = form.__atorPriceKey
+    if not cacheKey then
+        cacheKey = Auctionator:PriceKey(form.itemID, form.itemLink, form.itemKey)
+        form.__atorPriceKey = cacheKey
+    end
     return Auctionator:Price(form.itemID, {
         itemLink = form.itemLink,
         itemKey = form.itemKey,
         name = form.name,
+        cacheKey = cacheKey,
     })
 end
 

@@ -22,6 +22,14 @@ local function eq(name, actual, expected)
 end
 
 loadModule("Compat.lua")
+_G.GetNormalizedRealmName = function()
+    return nil
+end
+_G.GetRealmName = function()
+    return "TestRealm"
+end
+eq("compat realm falls back to GetRealmName", ns.Compat.RealmName(), "TestRealm")
+_G.GetNormalizedRealmName = nil
 ns.Compat.ahOpen = true
 loadModule("Util/Money.lua")
 loadModule("Util/Keys.lua")

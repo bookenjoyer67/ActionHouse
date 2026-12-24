@@ -63,7 +63,7 @@ function Memory:OnAuctionHouseClosed()
         if closeToken ~= token then
             return
         end
-        if ns.Compat and ns.Compat:IsAuctionHouseOpen() then
+        if ns.Compat:IsAuctionHouseOpen() then
             return
         end
         collect("close")
@@ -260,6 +260,4 @@ function Memory:Format(snapshot)
     }
 end
 
-function Memory:ResetBaseline()
-    baseline = nil
-end
+
