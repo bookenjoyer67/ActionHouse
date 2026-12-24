@@ -1253,7 +1253,6 @@ end
 function Sell:OnShow()
     self:Init()
     self.active = true
-    self:RefreshBags()
 end
 
 function Sell:OnClose()
@@ -1356,14 +1355,23 @@ function Sell:RefreshBags(reset)
     self:Changed(shouldReset)
 end
 
+local function sellTabVisible()
+    local UI = ns.UI
+    if not UI or type(UI.IsShown) ~= "function" or not UI:IsShown() then
+        return false
+    end
+    local state = UI.state
+    return state ~= nil and state.tab == "sell" and not state.demo
+end
+
 function Sell:ScheduleBagRefresh()
-    if not self.active or self.posting then
+    if not self.active or self.posting or not sellTabVisible() then
         return
     end
     self.bagRefreshToken = (self.bagRefreshToken or 0) + 1
     local token = self.bagRefreshToken
     C_Timer.After(0.15, function()
-        if self.bagRefreshToken == token and self.active and not self.posting then
+        if self.bagRefreshToken == token and self.active and not self.posting and sellTabVisible() then
             self:RefreshBags(false)
         end
     end)
@@ -2476,14 +2484,14 @@ end
 
 function Sell:OnEvent(event, ...)
     if event == "BAG_UPDATE_DELAYED" then
-        if self.active then
+        if self.active and sellTabVisible() then
             self:ScheduleBagRefresh()
         end
         return
     end
 
     if event == "ITEM_LOCK_CHANGED" then
-        if self.active and not self.form then
+        if self.active and not self.form and sellTabVisible() then
             self:ScheduleBagRefresh()
         end
         return

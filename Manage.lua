@@ -245,6 +245,8 @@ local function escapePattern(text)
     return (text:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"))
 end
 
+local noticePatternCache = {}
+
 local function noticePattern(format)
     if type(format) ~= "string" then
         return nil
@@ -254,6 +256,19 @@ local function noticePattern(format)
         return nil
     end
     return "^" .. escapePattern(prefix) .. "(.+)" .. escapePattern(suffix) .. "$"
+end
+
+local function cachedNoticePattern(status, format)
+    if type(format) ~= "string" then
+        return nil
+    end
+    local cached = noticePatternCache[status]
+    if cached and cached.format == format then
+        return cached.pattern
+    end
+    local pattern = noticePattern(format)
+    noticePatternCache[status] = { format = format, pattern = pattern }
+    return pattern
 end
 
 local function currentClock()
@@ -402,31 +417,38 @@ function Manage:HookChat()
     end
 end
 
+local function matchNotice(status, format, line)
+    local pattern = cachedNoticePattern(status, format)
+    if not pattern then
+        return nil
+    end
+    local captured = line:match(pattern)
+    if not captured then
+        return nil
+    end
+    local name = normalizeNoticeText(captured)
+    if name then
+        return status, name
+    end
+    return nil
+end
+
 function Manage:MatchChatNotice(message)
     if type(message) ~= "string" then
         return nil
     end
     local line = stripColorCodes(message)
-    local formats = {
-        { status = "sold", format = rawget(_G, "ERR_AUCTION_SOLD_S") },
-        { status = "expired", format = rawget(_G, "ERR_AUCTION_EXPIRED_S") },
-    }
-    for _, entry in ipairs(formats) do
-        local pattern = noticePattern(entry.format)
-        if pattern then
-            local captured = line:match(pattern)
-            if captured then
-                local name = normalizeNoticeText(captured)
-                if name then
-                    return entry.status, name
-                end
-            end
-        end
+    local status, name = matchNotice("sold", rawget(_G, "ERR_AUCTION_SOLD_S"), line)
+    if status then
+        return status, name
     end
-    return nil
+    return matchNotice("expired", rawget(_G, "ERR_AUCTION_EXPIRED_S"), line)
 end
 
 function Manage:OnChatLine(message)
+    if not self.active then
+        return
+    end
     local status, name = self:MatchChatNotice(message)
     if not status or not name then
         return
