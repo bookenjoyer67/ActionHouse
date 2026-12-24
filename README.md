@@ -16,7 +16,7 @@ This build is for Forever only. It does not target retail or other Classic clien
 ## Install
 
 1. Download the latest release zip.
-2. Extract it into `Interface/AddOns` so the folders sit at `Interface/AddOns/ActionHouse`, `Interface/AddOns/ActionHouse_Auctionator`, and `Interface/AddOns/ActionHouse_CheapUpgrades`.
+2. Extract it into `Interface/AddOns` so the folders sit at `Interface/AddOns/ActionHouse`, `Interface/AddOns/ActionHouse_Auctionator`, `Interface/AddOns/ActionHouse_CheapUpgrades`, and `Interface/AddOns/ActionHouse_DealJournal`.
 3. `/reload` — the client rescans `AddOns` on a UI reload and picks the new folders up. If they are still missing, tick **ActionHouse** and its companion addons in the AddOns list at character select.
 4. Open the auction house, or type `/ahv`.
 
@@ -96,6 +96,13 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 - Results are read from Cheap Upgrades; ActionHouse does not start scans or send extra auction house queries.
 - The page keeps the original Upgrades list presentation: item icons, relative line numbers, `# ITEM SLOT SPEC REPLACES UPGRADE PRICE` columns, sortable headers, hover item tooltips, and a DETAIL strip for the selected suggestion. Use `j`/`k` or `w`/`s` to select, `/` to filter locally, `Enter` or right-click to search Buy, `f` to toggle its favorite, `r` to re-read results, and `>`/`<` to cycle or reverse the sort. Scan from `/cu` first if the list is empty.
 - Plugin pages register through the public plugin interface described in [PLUGINS.md](PLUGINS.md). They never appear in the main tab cycle, `h`/`l`, `gt`/`gT`, or `:tab`.
+
+### Deal Journal plugin
+
+- The plugin is the separate **ActionHouse: Deal Journal** addon (`ActionHouse_DealJournal`) included in the ActionHouse release zip. It requires only ActionHouse. When enabled, the **Plugins** panel includes a **Deal Journal** tab and the **Settings** panel includes a **Deal Journal** tab.
+- Press `:journal` (alias `:deals`) to open the journal page. Select an item in the main window, then press `n` on the journal page to log a snapshot of it with an optional note. Snapshots keep the timestamp, item name/link/ID, quality/icon, unit price, quantity, and note even if the main selection later changes. New entries appear first; the oldest entries are trimmed past the configured cap.
+- Journal controls: `j`/`k` or `w`/`s` and arrow keys move, `g`/`G` jump to the top or bottom, `n` logs the current main selection, `e` edits the selected note, `Enter`/`Space` or right-click searches the selected item in Buy, `f` toggles its favorite, `/` filters by item or note, `x` deletes the selected entry, `c` twice clears the journal after an inline confirmation step, and `r` refreshes. Left-click selects a row and the mouse wheel scrolls.
+- Settings: `:set maxentries=25-1000` limits stored entries (default 200, 25-step control) and `:set shownotes=on|off` controls note display. `:journal status` reports the entry count and last logged item; `:probe` includes count, last item/time, and filter state. The page footer shows the count, active filter, and auction-house state.
 
 ### Price history
 
@@ -260,6 +267,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:settings` | open the Settings panel |
 | `:plugins [id\|name]` | open the Plugins panel, optionally selecting a plugin page; `:plugins enable\|disable <id\|name>` changes state, and `:plugins list` reports state |
 | `:upgrades` | open the Cheap Upgrades page in the Plugins panel (when its plugin addon is enabled) |
+| `:journal [status]` / `:deals` | open the Deal Journal page, or report its entry count and last logged item |
 | `:tab <name>` | switch among the main Buy, Sell, Owned, and Bids tabs |
 | `:b` / `:blizzard` | return to Blizzard's auction house |
 | `:q` | close ActionHouse and the auction house |
@@ -270,7 +278,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 
 Open **Settings** with its button beside the main tabs or with `:settings`. The **ActionHouse** tab groups the preferences below, the **Plugins** tab enables or disables installed plugins, and enabled plugins that declare settings add their own tab to this Settings panel. Disabled plugins keep their management row so they can be enabled again without reloading. Use `[`/`]` or `Tab`/`Shift-Tab` to switch settings tabs. In each tab, `j`/`k` moves, `Enter`/`Space` toggles or cycles, and `Left`/`Right` changes choices and numbers. Numeric rows also have clickable `-`/`+` controls, and `Enter` opens an exact-entry prompt. The Theme row opens the existing theme picker. Changes apply immediately and persist. `Esc` closes the panel without changing the main tab. Commands remain available for ActionHouse settings and use the same validation and effects.
 
-Plugin pages live behind the separate **Plugins** button or `:plugins`; `:upgrades` opens the Cheap Upgrades page there when the **ActionHouse: Cheap Upgrades** addon is enabled. A plugin with both pages and settings appears in each panel independently.
+Plugin pages live behind the separate **Plugins** button or `:plugins`; `:upgrades` opens the Cheap Upgrades page there when the **ActionHouse: Cheap Upgrades** addon is enabled, and `:journal` opens the Deal Journal page when the **ActionHouse: Deal Journal** addon is enabled. A plugin with both pages and settings appears in each panel independently.
 
 ```
 :set auto=on|off          open ActionHouse when the auction house opens
@@ -287,6 +295,8 @@ Plugin pages live behind the separate **Plugins** button or `:plugins`; `:upgrad
 :set periodicscan=on|off  scan periodically while the AH is open (default off)
 :set scaninterval=5-1440  minutes between periodic scans (default 60)
 :set ownedscan=on|off     auto-check Owned market prices when Owned opens (default on)
+:set maxentries=25-1000   maximum Deal Journal entries (default 200)
+:set shownotes=on|off     show Deal Journal notes (default on)
 :set theme=<name>         switch theme, including WoW, joke, Gosling, and custom themes
 :set text=50-200          scale ActionHouse text and controls
 :theme                    open the theme picker

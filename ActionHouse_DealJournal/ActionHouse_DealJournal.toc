@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: ActionHouse: Deal Journal
+## Notes: Log selected auction items and notes inside ActionHouse's Plugins panel.
+## Author: Argus
+## Version: 1.1.1
+## X-License: MIT
+## Dependencies: ActionHouse
+## SavedVariables: ActionHouseDealJournalDB
+## Category: Auction House
+## X-Category: Auctions
+## AllowLoadGameType: camelot
+## X-Compatible-With: forever
+
+Journal.lua
+ActionHouse_DealJournal.lua

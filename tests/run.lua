@@ -2701,6 +2701,279 @@ do
     _G.ActionHouseAPI = savedAPI
 end
 
+do
+    local function readFile(path)
+        local handle = assert(io.open(path, "rb"))
+        local contents = handle:read("*a")
+        handle:close()
+        return (contents:gsub("\r", ""))
+    end
+
+    local toc = readFile("ActionHouse_DealJournal/ActionHouse_DealJournal.toc")
+    local mainToc = readFile("ActionHouse.toc")
+    local mainVersion = mainToc:match("\n## Version:%s*([^\n]+)")
+    check(
+        "deal journal toc declares dependency and saved variables",
+        toc:find("\n## Dependencies: ActionHouse\n", 1, true) ~= nil
+            and toc:find("\n## SavedVariables: ActionHouseDealJournalDB\n", 1, true) ~= nil
+    )
+    check(
+        "deal journal toc version matches actionhouse",
+        mainVersion ~= nil
+            and toc:find("\n## Version: " .. mainVersion .. "\n", 1, true) ~= nil,
+        tostring(mainVersion)
+    )
+
+    local savedDB = _G.ActionHouseDealJournalDB
+    local savedTime = rawget(_G, "time")
+    local savedAPI = _G.ActionHouseAPI
+    _G.ActionHouseDealJournalDB = nil
+    _G.time = function()
+        return 1234
+    end
+
+    local pluginNs = {}
+    local journalChunk, journalErr = loadfile("ActionHouse_DealJournal/Journal.lua")
+    assert(journalChunk, journalErr)
+    journalChunk("ActionHouse_DealJournal", pluginNs)
+    local Journal = pluginNs.Journal
+    local db = Journal:Init()
+    check(
+        "deal journal initializes account database defaults",
+        db.version == 1
+            and type(db.entries) == "table"
+            and #db.entries == 0
+            and db.maxentries == 200
+            and db.shownotes == true
+            and _G.ActionHouseDealJournalDB == db
+    )
+
+    local source = {
+        name = "Copper Ore",
+        itemLink = "|cffffffff|Hitem:2770::::::::1:::::::|h[Copper Ore]|h|r",
+        itemID = 2770,
+        quality = 1,
+        icon = "Interface\\Icons\\INV_Ore_Copper_01",
+        unitPrice = 450,
+        quantity = 20,
+    }
+    local first = Journal:Add(source, "  stack for bags  ")
+    check(
+        "deal journal snapshots selection fields and note",
+        first
+            and first.timestamp == 1234
+            and first.name == "Copper Ore"
+            and first.itemID == 2770
+            and first.quality == 1
+            and first.unitPrice == 450
+            and first.quantity == 20
+            and first.note == "stack for bags"
+    )
+    source.name = "Changed Later"
+    source.unitPrice = 9999
+    source.quantity = 1
+    check(
+        "deal journal copies snapshots without retaining source references",
+        Journal:Count() == 1
+            and Journal:Last().name == "Copper Ore"
+            and Journal:Last().unitPrice == 450
+            and Journal:Last().quantity == 20
+    )
+    local second = Journal:Add({
+        name = "Linen Cloth",
+        itemLink = "|cffffffff|Hitem:2589::::::::1:::::::|h[Linen Cloth]|h|r",
+        itemID = 2589,
+        quality = 1,
+        icon = "Interface\\Icons\\INV_Fabric_Linen_01",
+        unitPrice = 90,
+        quantity = 5,
+        timestamp = 99,
+    }, "cloth")
+    check(
+        "deal journal prepends new entries",
+        Journal:Count() == 2 and Journal:Entries()[1] == second and Journal:Entries()[2] == first
+    )
+
+    for index = 1, 205 do
+        Journal:Add({
+            name = "Filler " .. index,
+            itemID = index,
+            unitPrice = index,
+            quantity = 1,
+        })
+    end
+    check(
+        "deal journal trims oldest entries at the default cap",
+        Journal:Count() == 200 and Journal:Last().name ~= "Copper Ore"
+    )
+    local clamped, clampMessage = Journal:SetMaxEntries(24)
+    check(
+        "deal journal rejects maxentries below the minimum",
+        clamped == false and tostring(clampMessage):find("25-1000", 1, true) ~= nil
+    )
+    local accepted = Journal:SetMaxEntries(25)
+    check(
+        "deal journal lowers maxentries and trims oldest entries",
+        accepted == true
+            and Journal:GetMaxEntries() == 25
+            and Journal:Count() == 25
+            and Journal:Entries()[1].name == "Filler 205"
+    )
+    local fractional = Journal:SetMaxEntries(30.5)
+    check("deal journal rejects fractional maxentries", fractional == false)
+    local tooHigh = Journal:SetMaxEntries(1001)
+    check("deal journal rejects maxentries above the maximum", tooHigh == false)
+
+    Journal:SetNote(Journal:Entries()[1], "updated note")
+    check("deal journal edits a snapshot note", Journal:Entries()[1].note == "updated note")
+    Journal:SetNote(Journal:Entries()[1], "   ")
+    check("deal journal clears a blank note", Journal:Entries()[1].note == nil)
+
+    Journal:Add({ name = "Filtered Target", note = "keep for raid", unitPrice = 12, quantity = 1 }, "keep for raid")
+    local byNote = Journal:Filtered("RAID")
+    check(
+        "deal journal filters entries by note case-insensitively",
+        #byNote == 1 and byNote[1].entry.name == "Filtered Target"
+    )
+    local byName = Journal:Filtered("filtered")
+    check("deal journal filters entries by item name", #byName == 1)
+    check("deal journal filter hides non-matches", #Journal:Filtered("no-such-entry") == 0)
+
+    local beforeDelete = Journal:Count()
+    local target = Journal:Entries()[1]
+    check("deal journal deletes selected entry", Journal:Delete(target) and Journal:Count() == beforeDelete - 1)
+    check("deal journal delete rejects stale entries", Journal:Delete(target) == false)
+
+    Journal:SetShowNotes(false)
+    check("deal journal stores shownotes setting", Journal:GetShowNotes() == false)
+    Journal:SetShowNotes(true)
+    check("deal journal toggles shownotes back on", Journal:GetShowNotes() == true)
+
+    local persisted = Journal:Count()
+    Journal:Init()
+    check("deal journal initializes existing saved entries", Journal:Count() == persisted)
+    local cleared = Journal:Clear()
+    check("deal journal clears all entries", cleared == persisted and Journal:Count() == 0)
+
+    local malformed = _G.ActionHouseDealJournalDB
+    malformed.maxentries = 9999
+    malformed.shownotes = "yes"
+    malformed.entries = {
+        { name = "Loaded Item", timestamp = 55, unitPrice = 10, quantity = 2 },
+        { nope = true },
+    }
+    Journal:Normalize()
+    check(
+        "deal journal normalizes persisted entries and settings",
+        Journal:Count() == 1
+            and Journal:Last().name == "Loaded Item"
+            and Journal:Last().timestamp == 55
+            and Journal:GetMaxEntries() == 1000
+            and Journal:GetShowNotes() == false
+    )
+
+    local registered
+    local commands = {}
+    local events = {}
+    local statusCallbacks = {}
+    local notifications = {}
+    local openedPage
+    _G.ActionHouseDealJournalDB = nil
+    _G.ActionHouseAPI = {
+        APIVersion = 2,
+        RegisterPlugin = function(descriptor)
+            registered = descriptor
+            return {
+                AddCommand = function(_, command)
+                    commands[command.name] = command
+                    return true
+                end,
+                On = function(_, eventName, callback)
+                    events[eventName] = callback
+                end,
+                AddStatusLines = function(_, callback)
+                    statusCallbacks[#statusCallbacks + 1] = callback
+                    return true
+                end,
+            }
+        end,
+        Notify = function(text, isError)
+            notifications[#notifications + 1] = { text = text, isError = isError }
+        end,
+        OpenPluginPage = function(id)
+            openedPage = id
+            return true
+        end,
+    }
+    local mainChunk, mainErr = loadfile("ActionHouse_DealJournal/ActionHouse_DealJournal.lua")
+    assert(mainChunk, mainErr)
+    mainChunk("ActionHouse_DealJournal", pluginNs)
+    check(
+        "deal journal plugin registers public descriptor",
+        registered
+            and registered.id == "actionhouse.deal-journal"
+            and registered.name == "Deal Journal"
+            and registered.apiVersion == 2
+            and type(registered.create) == "function"
+            and type(registered.settings) == "table"
+            and #registered.settings.items == 2
+    )
+    local maxEntrySetting = registered.settings.items[1]
+    local showNotesSetting = registered.settings.items[2]
+    check(
+        "deal journal settings expose maxentries and shownotes",
+        maxEntrySetting.id == "maxentries"
+            and maxEntrySetting.kind == "number"
+            and maxEntrySetting.min == 25
+            and maxEntrySetting.max == 1000
+            and maxEntrySetting.step == 25
+            and maxEntrySetting.get() == 200
+            and showNotesSetting.id == "shownotes"
+            and showNotesSetting.kind == "switch"
+            and showNotesSetting.get() == true
+    )
+    maxEntrySetting.set(25)
+    showNotesSetting.set(false)
+    check(
+        "deal journal settings persist through the plugin",
+        Journal:GetMaxEntries() == 25 and Journal:GetShowNotes() == false
+    )
+    check(
+        "deal journal registers journal/deals command, events, and status",
+        commands.journal ~= nil
+            and commands.journal.aliases[1] == "deals"
+            and commands.journal.complete()[1] == "status"
+            and type(events.auction_house_show) == "function"
+            and type(events.auction_house_closed) == "function"
+            and #statusCallbacks == 1
+    )
+    commands.journal.run("")
+    check("deal journal command opens its plugin page", openedPage == "actionhouse.deal-journal")
+    commands.journal.run("status")
+    check(
+        "deal journal status command reports count and last item",
+        #notifications >= 1
+            and notifications[1].text:find("0 entries", 1, true) ~= nil
+            and notifications[1].text:find("last: none", 1, true) ~= nil
+    )
+    Journal:Add({ name = "Status Item", unitPrice = 5, quantity = 1 })
+    local lines = statusCallbacks[1]()
+    check(
+        "deal journal status callback reports count, last item/time, and filter",
+        lines[1] == "entries: 1"
+            and lines[2]:find("Status Item", 1, true) ~= nil
+            and lines[3] == "filter: none"
+    )
+
+    _G.ActionHouseDealJournalDB = savedDB
+    if savedTime == nil then
+        _G.time = nil
+    else
+        _G.time = savedTime
+    end
+    _G.ActionHouseAPI = savedAPI
+end
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
     os.exit(1)

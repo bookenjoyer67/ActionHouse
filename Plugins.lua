@@ -960,6 +960,31 @@ function API.InvalidateMarket(refresh)
     end
 end
 
+function API.OpenPluginPage(first, second)
+    local id = constStringArg(first, second)
+    if type(id) ~= "string" then
+        return false, "plugin id is required"
+    end
+    local entry = Plugins:Get(id)
+    if not entry then
+        return false, "Unknown plugin: " .. id
+    end
+    if not Plugins:IsEnabled(entry) then
+        return false, entry.name .. " is disabled. Enable it in Settings > Plugins."
+    end
+    if not Plugins:HasPage(entry) then
+        return false, entry.name .. " has no plugin page. Its settings are in Settings."
+    end
+    if not Plugins:IsAvailable(entry) then
+        return false, entry.name .. " is unavailable."
+    end
+    if ns.UI and type(ns.UI.OpenPlugins) == "function" then
+        ns.UI:OpenPlugins(entry.id)
+        return true
+    end
+    return false, "plugin pages are unavailable"
+end
+
 function API.RefreshUI()
     if ns.UI and type(ns.UI.Refresh) == "function" then
         pcall(ns.UI.Refresh, ns.UI)
