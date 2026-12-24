@@ -6973,6 +6973,19 @@ do
     ns.UI:ShowDemo("buy")
     flushTimers()
     check("buy price header is BID", ns.UI.listHeader.texts[5]:GetText() == "BID", ns.UI.listHeader.texts[5]:GetText())
+    ;(function()
+        local firstHeader = ns.UI.listHeader
+        ns.UI:SetTab("sell")
+        local sellHeader = ns.UI.listHeader
+        ns.UI:SetTab("buy")
+        check(
+            "list headers are reused across tab switches",
+            ns.UI.listHeader == firstHeader
+                and sellHeader ~= firstHeader
+                and ns.UI.listHeader.texts[5]:GetText() == "BID",
+            tostring(ns.UI.listHeader == firstHeader) .. "/" .. tostring(sellHeader ~= firstHeader)
+        )
+    end)()
     local commodityFrame = rowFrameFor(function(data)
         return data.kind == "commodity" and data.name == "Copper Ore" and data.price == 1200
     end)

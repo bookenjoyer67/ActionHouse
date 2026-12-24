@@ -13,6 +13,8 @@ local THEME_GAGS = {
 
 local SCAN_SPINNER = { "|", "/", "-", "\\" }
 local SCAN_BAR_WIDTH = 420
+local textColorCache = setmetatable({}, { __mode = "k" })
+local buttonStyleCache = setmetatable({}, { __mode = "k" })
 
 local MODE_COLORS = {
     NORMAL = COLORS.text,
@@ -39,7 +41,45 @@ local function S(value)
 end
 
 local function setColor(text, color)
-    text:SetTextColor(color[1], color[2], color[3])
+    local red, green, blue = color[1], color[2], color[3]
+    local cache = textColorCache[text]
+    if not cache then
+        cache = {}
+        textColorCache[text] = cache
+    end
+    if cache[1] ~= red or cache[2] ~= green or cache[3] ~= blue then
+        cache[1], cache[2], cache[3] = red, green, blue
+        text:SetTextColor(red, green, blue)
+    end
+end
+
+local function styleToggleButton(button, active)
+    if not button or not button.bg or not button.text then
+        return
+    end
+    local bg = active and COLORS.tabActiveBg or COLORS.tabInactiveBg
+    local textColor = active and COLORS.gold or COLORS.dim
+    local cache = buttonStyleCache[button]
+    if not cache then
+        cache = {}
+        buttonStyleCache[button] = cache
+    end
+    if
+        cache.active ~= active
+        or cache[1] ~= bg[1]
+        or cache[2] ~= bg[2]
+        or cache[3] ~= bg[3]
+        or cache[4] ~= bg[4]
+        or cache.tr ~= textColor[1]
+        or cache.tg ~= textColor[2]
+        or cache.tb ~= textColor[3]
+    then
+        button.bg:SetColorTexture(bg[1], bg[2], bg[3], bg[4])
+        setColor(button.text, textColor)
+        cache.active = active
+        cache[1], cache[2], cache[3], cache[4] = bg[1], bg[2], bg[3], bg[4]
+        cache.tr, cache.tg, cache.tb = textColor[1], textColor[2], textColor[3]
+    end
 end
 
 local function scanNow()
@@ -990,9 +1030,6 @@ function UI:SetTextScale(percent)
     if self.historyPanel and self.historyPanel:IsShown() and self.historyPanel.Render then
         self.historyPanel:Render()
     end
-    if self.board and self.board:IsShown() then
-        self.board:Render()
-    end
     if self.sellForm and self.sellForm:IsShown() and self.sellForm.form and self.sellForm.Render then
         self.sellForm:Render()
     end
@@ -1604,35 +1641,27 @@ function UI:Refresh()
     end
 
     for tab, button in pairs(self.tabButtons) do
-        if tab == self.state.tab then
-            button.bg:SetColorTexture(
-                COLORS.tabActiveBg[1],
-                COLORS.tabActiveBg[2],
-                COLORS.tabActiveBg[3],
-                COLORS.tabActiveBg[4]
-            )
-            setColor(button.text, COLORS.gold)
-        else
-            button.bg:SetColorTexture(
-                COLORS.tabInactiveBg[1],
-                COLORS.tabInactiveBg[2],
-                COLORS.tabInactiveBg[3],
-                COLORS.tabInactiveBg[4]
-            )
-            setColor(button.text, COLORS.dim)
-        end
+        styleToggleButton(button, tab == self.state.tab)
     end
 
     local spec = self:ColumnsForTab()
     if self.columnTab ~= self.state.tab then
         self.columnTab = self.state.tab
+        self.listHeaders = self.listHeaders or {}
         if self.listHeader then
             self.listHeader:Hide()
         end
-        self.listHeader = ns.UI.List.CreateHeader(self.content, spec)
-        self.listHeader:SetPoint("TOPLEFT", self.content, "TOPLEFT", 0, 0)
-        self.listHeader:SetPoint("TOPRIGHT", self.content, "TOPRIGHT", 0, 0)
+        local header = self.listHeaders[self.state.tab]
+        if not header then
+            header = ns.UI.List.CreateHeader(self.content, spec)
+            header:SetPoint("TOPLEFT", self.content, "TOPLEFT", 0, 0)
+            header:SetPoint("TOPRIGHT", self.content, "TOPRIGHT", 0, 0)
+            self.listHeaders[self.state.tab] = header
+        end
+        self.listHeader = header
+        self.listHeader:Show()
         self.listHeader:SetHeight(S(18))
+        self.listHeader:Layout()
 
         self.listArea:ClearAllPoints()
         self.listArea:SetPoint("TOPLEFT", self.listHeader, "BOTTOMLEFT", 0, -S(2))
@@ -1640,9 +1669,6 @@ function UI:Refresh()
         self.list:SetColumns(spec)
     end
 
-    if self.listHeader then
-        self.listHeader:Layout()
-    end
     self.list:Refresh()
     if self.searchBar and self.searchBar.resultsTab then
         local showBuyViews = self.state.tab == "buy" and not self.state.demo
@@ -1650,27 +1676,8 @@ function UI:Refresh()
         self.searchBar.filtersTab:SetShown(showBuyViews)
         if showBuyViews then
             local filtersShown = self.filtersPanel and self.filtersPanel:IsShown()
-            local function styleView(button, active)
-                if active then
-                    button.bg:SetColorTexture(
-                        COLORS.tabActiveBg[1],
-                        COLORS.tabActiveBg[2],
-                        COLORS.tabActiveBg[3],
-                        COLORS.tabActiveBg[4]
-                    )
-                    setColor(button.text, COLORS.gold)
-                else
-                    button.bg:SetColorTexture(
-                        COLORS.tabInactiveBg[1],
-                        COLORS.tabInactiveBg[2],
-                        COLORS.tabInactiveBg[3],
-                        COLORS.tabInactiveBg[4]
-                    )
-                    setColor(button.text, COLORS.dim)
-                end
-            end
-            styleView(self.searchBar.resultsTab, not filtersShown)
-            styleView(self.searchBar.filtersTab, filtersShown)
+            styleToggleButton(self.searchBar.resultsTab, not filtersShown)
+            styleToggleButton(self.searchBar.filtersTab, filtersShown)
         end
     end
     if self.filtersPanel and self.filtersPanel:IsShown() then
@@ -1786,13 +1793,19 @@ function UI:RefreshDetails()
         and ns.Auctionator
         and type(ns.Auctionator.Price) == "function"
     then
-        local info = ns.Auctionator:Price(row.itemID, {
-            itemKey = row.itemKey,
-            itemLink = row.itemLink,
-            name = row.name,
-        })
-        if info then
-            bits[#bits + 1] = ns.Auctionator:Label(info)
+        local revision = ns.Auctionator.revision or 0
+        if row.__detailAuctionatorRevision ~= revision then
+            local info = ns.Auctionator:Price(row.itemID, {
+                itemKey = row.itemKey,
+                itemLink = row.itemLink,
+                name = row.name,
+            })
+            row.__detailAuctionatorLabel = info and ns.Auctionator:Label(info) or false
+            row.__detailAuctionatorRevision = revision
+        end
+        local label = row.__detailAuctionatorLabel
+        if label then
+            bits[#bits + 1] = label
         end
     end
     local detailText = table.concat(bits, "  ·  ")
@@ -1924,7 +1937,12 @@ function UI:UpdateStatus()
     then
         throttle = "thr: STUCK"
     end
-    local right = string.format("%s   %s", throttle, ns.Money.FormatShort(safeMoney()))
+    local money = safeMoney()
+    if self.statusMoneyRaw ~= money then
+        self.statusMoneyRaw = money
+        self.statusMoneyText = ns.Money.FormatShort(money)
+    end
+    local right = string.format("%s   %s", throttle, self.statusMoneyText or "")
     if self.state.demo then
         right = "demo   " .. right
     end
