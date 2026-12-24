@@ -143,9 +143,16 @@ function Keymap:OnKey(token, raw, isRepeat)
         return true
     end
 
-    if state.mode == "TOOLS" then
-        if ui.tools then
-            return ui.tools:Key(token, isRepeat)
+    if state.mode == "SETTINGS" then
+        if ui.settingsPanel then
+            return ui.settingsPanel:Key(token, isRepeat)
+        end
+        return true
+    end
+
+    if state.mode == "PLUGINS" then
+        if ui.pluginsPanel then
+            return ui.pluginsPanel:Key(token, isRepeat)
         end
         return true
     end

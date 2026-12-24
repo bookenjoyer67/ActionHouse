@@ -19,9 +19,10 @@ end
 
 local setColor = ns.SetTextColor
 
-function SettingsPage:New(tools, parent)
+function SettingsPage:New(tools, parent, provider)
     local self = setmetatable({}, SettingsPage)
     self.tools = tools
+    self.provider = provider or ns.Settings
     self.frame = CreateFrame("Frame", nil, parent)
     self.frame:SetAllPoints(parent)
     self.frame:EnableMouse(true)
@@ -155,7 +156,7 @@ end
 function SettingsPage:BuildItems()
     local items = {}
     local lastGroup
-    for _, definition in ipairs(ns.Settings:Definitions()) do
+    for _, definition in ipairs(self.provider:Definitions()) do
         if definition.group ~= lastGroup then
             lastGroup = definition.group
             items[#items + 1] = { heading = definition.group }
@@ -218,7 +219,7 @@ end
 
 function SettingsPage:Change(id, rawValue, direction)
     local definition
-    for _, candidate in ipairs(ns.Settings:Definitions()) do
+    for _, candidate in ipairs(self.provider:Definitions()) do
         if candidate.id == id then
             definition = candidate
             break
@@ -229,9 +230,9 @@ function SettingsPage:Change(id, rawValue, direction)
     end
     local ok, message
     if direction then
-        ok, message = ns.Settings:Step(id, direction)
+        ok, message = self.provider:Step(id, direction)
     else
-        ok, message = ns.Settings:Set(id, rawValue)
+        ok, message = self.provider:Set(id, rawValue)
     end
     self:Render()
     self:SetMessage(message or "", not ok)
@@ -245,7 +246,7 @@ function SettingsPage:OpenNumberPrompt(definition)
     if not ui or not ui.prompt then
         return
     end
-    ui.prompt:Open(definition.key .. " = ", tostring(ns.Settings:Get(definition.id) or ""), nil, function(text)
+    ui.prompt:Open(definition.key .. " = ", tostring(self.provider:Get(definition.id) or ""), nil, function(text)
         self:Change(definition.id, text)
     end, function()
         return {}
@@ -327,12 +328,14 @@ function SettingsPage:Render()
                 row.bg:SetColorTexture(0, 0, 0, 0)
             else
                 local definition = item.definition
-                local unavailable = ns.Settings:Unavailable(definition)
+                local unavailable = self.provider:Unavailable(definition)
+                local display = self.provider:Display(definition.id)
+                local readError = self.provider.ErrorFor and self.provider:ErrorFor(definition.id) or nil
                 row.label:SetText(definition.label)
-                setColor(row.label, selected and theme.text or (unavailable and theme.dim or theme.text))
-                row.value:SetText(ns.Settings:Display(definition.id))
-                setColor(row.value, unavailable and theme.dim or theme.gold)
-                row.note:SetText(unavailable and "Auctionator needed" or "")
+                setColor(row.label, selected and theme.text or ((unavailable or readError) and theme.dim or theme.text))
+                row.value:SetText(display)
+                setColor(row.value, (unavailable or readError) and theme.dim or theme.gold)
+                row.note:SetText(readError and "Plugin error" or (unavailable and "Auctionator needed" or ""))
                 setColor(row.note, theme.dim)
 
                 local numeric = definition.kind == "number"
@@ -383,8 +386,13 @@ function SettingsPage:Render()
     end
     local selected = self.items[self.cursor]
     local definition = selected and selected.definition
-    self.description:SetText(definition and definition.description or "")
-    setColor(self.description, theme.dim)
+    local readError = definition and self.provider.ErrorFor and self.provider:ErrorFor(definition.id) or nil
+    if definition and readError then
+        self.description:SetText("Plugin setting failed to load: " .. tostring(readError))
+    else
+        self.description:SetText(definition and definition.description or "")
+    end
+    setColor(self.description, readError and theme.red or theme.dim)
 end
 
 function SettingsPage:Key(token, isRepeat)

@@ -2042,6 +2042,169 @@ do
     unavailable.Unregister()
     broken.Unregister()
 
+    local noContent = Plugins:Register({
+        id = "test.empty",
+        name = "Empty",
+        apiVersion = Plugins.API_VERSION,
+    })
+    check("plugin requires a page or settings", noContent == nil)
+
+    local store = { enabled = true, mode = "alpha", level = 4 }
+    local settingsOnly = Plugins:Register({
+        id = "test.settings-only",
+        name = "Settings Only",
+        apiVersion = Plugins.API_VERSION,
+        settings = {
+            items = {
+                {
+                    id = "enabled",
+                    label = "Enabled",
+                    kind = "switch",
+                    get = function()
+                        return store.enabled
+                    end,
+                    set = function(value)
+                        store.enabled = value
+                    end,
+                },
+                {
+                    id = "mode",
+                    label = "Mode",
+                    kind = "choice",
+                    choices = {
+                        { value = "alpha", label = "Alpha" },
+                        { value = "beta", label = "Beta" },
+                    },
+                    get = function()
+                        return store.mode
+                    end,
+                    set = function(value)
+                        store.mode = value
+                    end,
+                },
+                {
+                    id = "level",
+                    label = "Level",
+                    kind = "number",
+                    min = 1,
+                    max = 6,
+                    get = function()
+                        return store.level
+                    end,
+                    set = function(value)
+                        store.level = value
+                    end,
+                },
+                {
+                    id = "reject",
+                    label = "Reject",
+                    kind = "switch",
+                    get = function()
+                        return false
+                    end,
+                    set = function()
+                        return false, "blocked"
+                    end,
+                },
+                {
+                    id = "broken-read",
+                    label = "Broken Read",
+                    kind = "switch",
+                    get = function()
+                        error("read failed")
+                    end,
+                    set = function() end,
+                },
+                {
+                    id = "broken-write",
+                    label = "Broken Write",
+                    kind = "switch",
+                    get = function()
+                        return false
+                    end,
+                    set = function()
+                        error("write failed")
+                    end,
+                },
+            },
+        },
+    })
+    local entry = settingsOnly and Plugins:Get("test.settings-only")
+    check(
+        "settings-only plugin registers without page",
+        entry ~= nil and not Plugins:HasPage(entry) and Plugins:HasSettings(entry)
+    )
+    local provider = Plugins:SettingsFor(entry)
+    check("plugin settings use plugin name as default title", Plugins:SettingsTitle(entry) == "Settings Only")
+    check("plugin settings provider reads values", provider:Get("enabled") == true and provider:Display("mode") == "Alpha")
+    local ok, message = provider:Set("enabled", "off")
+    check("plugin settings switch calls setter", ok and store.enabled == false and message == "enabled = off")
+    ok = provider:Set("mode", "beta")
+    check("plugin settings choice validates and applies", ok and store.mode == "beta")
+    ok = provider:Set("mode", "gamma")
+    check("plugin settings choice rejects unknown values", not ok and store.mode == "beta")
+    ok = provider:Set("level", "7")
+    check("plugin settings number rejects above range", not ok and store.level == 4)
+    ok = provider:Set("level", "5")
+    check("plugin settings number applies", ok and store.level == 5)
+    provider:Step("level", 1)
+    check("plugin settings number step clamps", store.level == 6)
+    provider:Step("level", -1)
+    check("plugin settings number step decrements", store.level == 5)
+    local rejectOk, rejectMessage = provider:Set("reject", "on")
+    check(
+        "plugin settings setter rejection is returned",
+        not rejectOk and rejectMessage:find("Plugin rejected Reject: blocked", 1, true) ~= nil
+    )
+    local writeOk, writeMessage = provider:Set("broken-write", "on")
+    check(
+        "plugin settings setter errors are contained",
+        not writeOk
+            and writeMessage:find("Plugin setting failed:", 1, true) ~= nil
+            and writeMessage:find("write failed", 1, true) ~= nil
+    )
+    provider:Get("broken-read")
+    check(
+        "plugin settings getter errors are contained and shown",
+        provider:ErrorFor("broken-read") ~= nil and provider:Display("broken-read") == "Error"
+    )
+
+    local badSchema = Plugins:Register({
+        id = "test.bad-settings",
+        name = "Bad Settings",
+        apiVersion = Plugins.API_VERSION,
+        settings = {
+            items = {
+                { id = "x", label = "X", kind = "unknown", get = function() end, set = function() end },
+            },
+        },
+    })
+    check("plugin rejects unsupported setting kind", badSchema == nil)
+    local duplicateSetting = Plugins:Register({
+        id = "test.duplicate-settings",
+        name = "Duplicate Settings",
+        apiVersion = Plugins.API_VERSION,
+        settings = {
+            items = {
+                { id = "x", label = "X", kind = "switch", get = function() end, set = function() end },
+                { id = "x", label = "Y", kind = "switch", get = function() end, set = function() end },
+            },
+        },
+    })
+    check("plugin rejects duplicate setting ids", duplicateSetting == nil)
+    local badRange = Plugins:Register({
+        id = "test.bad-range",
+        name = "Bad Range",
+        apiVersion = Plugins.API_VERSION,
+        settings = {
+            items = {
+                { id = "x", label = "X", kind = "number", min = 5, max = 1, get = function() end, set = function() end },
+            },
+        },
+    })
+    check("plugin rejects inverted numeric range", badRange == nil)
+    settingsOnly.Unregister()
+
     ns.Fonts, ns.Theme, ns.db, ns.UI, ns.UpdateCheck = oldFonts, oldTheme, oldDB, oldUI, oldUpdateCheck
 end
 

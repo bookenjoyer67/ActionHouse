@@ -53,7 +53,7 @@ UI/History.lua
 UI/Board.lua
 UI/Filters.lua
 UI/Settings.lua
-UI/Tools.lua
+UI/Panel.lua
 UI/Tutorial.lua
 UI/Frame.lua
 Plugins/CheapUpgrades.lua

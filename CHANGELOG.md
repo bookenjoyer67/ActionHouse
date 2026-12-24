@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Add Settings & Plugins panel with keyboard and mouse settings controls, kept outside the main tab cycle
-- Add versioned plugin interface and move Cheap Upgrades into a bundled plugin tab
+- Add separate Settings and Plugins panels with keyboard and mouse controls, kept outside the main tab cycle
+- Let plugins contribute their own settings tabs and move Cheap Upgrades into a bundled plugin page
 
 
 ## 1.0.6
