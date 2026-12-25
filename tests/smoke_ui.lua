@@ -1036,6 +1036,35 @@ check(
 check("rows rendered", #ns.UI.list.rowFrames > 0, #ns.UI.list.rowFrames)
 
 do
+    local expectedWidth = ns.Fonts:Scale(56)
+    local expectedHeight = ns.Fonts:Scale(18)
+    local compact = true
+    local detail = ""
+    for _, tab in ipairs(ns.UI:GetTabs()) do
+        local button = ns.UI.tabButtons[tab]
+        if
+            not button
+            or math.abs(button:GetWidth() - expectedWidth) > 0.01
+            or math.abs(button:GetHeight() - expectedHeight) > 0.01
+        then
+            compact = false
+            detail = tostring(tab)
+                .. ":"
+                .. tostring(button and button:GetWidth())
+                .. "x"
+                .. tostring(button and button:GetHeight())
+            break
+        end
+    end
+    check(
+        "main tabs use compact Results/Filters dimensions by default",
+        compact
+            and ns.UI.tabButtons.buy.text.__font.size == ns.UI.searchBar.resultsTab.text.__font.size,
+        detail
+    )
+end
+
+do
     local renderProbe = {
         row = ns.UI.list.rowFrames[1],
         nameSetCalls = 0,
@@ -1482,6 +1511,23 @@ keyDown(catcher, "-")
 check("off-step scale clamps down to minimum", ns.db.textScale == 50, ns.db.textScale)
 ctrlDown = false
 ns.UI:SetTextScale(100)
+do
+    ns.UI:SetTextScale(200)
+    local scaledWidth = ns.UI.tabButtons.buy:GetWidth()
+    local scaledHeight = ns.UI.tabButtons.buy:GetHeight()
+    check(
+        "main tabs scale compactly with text size",
+        math.abs(scaledWidth - ns.Fonts:Scale(56)) < 0.01
+            and math.abs(scaledHeight - ns.Fonts:Scale(18)) < 0.01,
+        tostring(scaledWidth) .. "x" .. tostring(scaledHeight)
+    )
+    ns.UI:SetTextScale(100)
+    check(
+        "main tabs restore compact dimensions at 100% text size",
+        math.abs(ns.UI.tabButtons.buy:GetWidth() - ns.Fonts:Scale(56)) < 0.01
+            and math.abs(ns.UI.tabButtons.buy:GetHeight() - ns.Fonts:Scale(18)) < 0.01
+    )
+end
 ns.UI:ShowHelp()
 ctrlDown = true
 keyDown(catcher, "=")
@@ -8190,6 +8236,27 @@ function RunDealFinderTests()
         return keys
     end
 
+    local function mainTabsCompact()
+        local expectedWidth = ns.Fonts:Scale(56)
+        local expectedHeight = ns.Fonts:Scale(18)
+        for _, tab in ipairs(ns.UI:GetTabs()) do
+            local button = ns.UI.tabButtons[tab]
+            if
+                not button
+                or math.abs(button:GetWidth() - expectedWidth) > 0.01
+                or math.abs(button:GetHeight() - expectedHeight) > 0.01
+            then
+                return false,
+                    tostring(tab)
+                        .. ":"
+                        .. tostring(button and button:GetWidth())
+                        .. "x"
+                        .. tostring(button and button:GetHeight())
+            end
+        end
+        return true
+    end
+
     local savedBrowse = browseResults
     local savedGetItemInfo = C_Item.GetItemInfo
     C_Item.GetItemInfo = function(itemID)
@@ -8363,6 +8430,12 @@ function RunDealFinderTests()
         ns.Plugins:Get("actionhouse.deal-finder") ~= nil
             and table.concat(ns.UI:GetTabs(), ",") == "buy,sell,owned,bids,flip,vendor,disenchant",
         table.concat(ns.UI:GetTabs(), ",")
+    )
+    local compactOk, compactDetail = mainTabsCompact()
+    check(
+        "deal finder tabs keep compact main-tab dimensions",
+        compactOk,
+        compactDetail
     )
     check(
         "deal finder commands appear in completion and open tabs",
@@ -8879,6 +8952,7 @@ function RunDealFinderTests()
     )
 
     ns.Commands:Run("plugins disable actionhouse.deal-finder")
+    local disabledCompactOk, disabledCompactDetail = mainTabsCompact()
     check(
         "disabling Deal Finder removes its main tabs and falls back to Buy",
         not contains(ns.UI:GetTabs(), "flip")
@@ -8886,6 +8960,8 @@ function RunDealFinderTests()
             and not contains(ns.UI:GetTabs(), "disenchant")
             and ns.UI.state.tab == "buy"
             and ns.UI.settingsPanel:FindTab("plugin-settings:actionhouse.deal-finder") == nil
+            and disabledCompactOk,
+        disabledCompactDetail
     )
     check(
         "disabled Deal Finder removes command completion",
@@ -8906,11 +8982,14 @@ function RunDealFinderTests()
         tostring(ns.UI.messageText)
     )
     ns.Commands:Run("plugins enable actionhouse.deal-finder")
+    local restoredCompactOk, restoredCompactDetail = mainTabsCompact()
     check(
-        "re-enabling Deal Finder restores main tabs",
+        "re-enabling Deal Finder restores compact main tabs",
         contains(ns.UI:GetTabs(), "flip")
             and contains(ns.UI:GetTabs(), "vendor")
             and contains(ns.UI:GetTabs(), "disenchant")
+            and restoredCompactOk,
+        restoredCompactDetail
     )
     local beforeReenableRefresh = universeViewCalls
     local beforeReenableSnapshots = universeSnapshotCalls
