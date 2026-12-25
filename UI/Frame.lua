@@ -1437,6 +1437,9 @@ function UI:SetTab(tab)
     if self:BlockScanAction() then
         return
     end
+    if previousTab and previousTab ~= tab and ns.Actions and ns.Actions.buyQueue then
+        ns.Actions:AbortPluginBuyQueue("Bulk buy stopped because you changed tabs.", true)
+    end
     if self.list and self.list.CancelMouseDrag then
         self.list:CancelMouseDrag()
     end
@@ -4530,7 +4533,7 @@ function UI:ShowCommodityQuote(quote)
         ns.Auction:CancelCommodityPurchase(true)
         return
     end
-    if not self:ConfirmRequired() then
+    if not quote.requireConfirm and not self:ConfirmRequired() then
         ns.Auction:ConfirmCommodityPurchase()
         return
     end
@@ -4556,11 +4559,21 @@ function UI:ShowCommodityQuote(quote)
             ns.Money.FormatShort(quote.unitPrice)
         )
     end
+    local meta
+    if quote.pluginBuyQueue then
+        meta = {
+            action = "buyout",
+            visual = true,
+            lots = tonumber(quote.quantity) or 1,
+            source = "plugin-buy-queue",
+            pluginBuyQueue = quote.pluginBuyQueue,
+        }
+    end
     self:OpenConfirm(text, function()
         ns.Auction:ConfirmCommodityPurchase()
     end, function()
         ns.Auction:CancelCommodityPurchase()
-    end)
+    end, nil, meta)
 end
 
 function UI:Back()
@@ -4845,6 +4858,15 @@ function UI:PrimaryAction(action, count)
     local row = self.state:GetSelected()
 
     if self:GetPluginTab(tab) then
+        if self.state.visualAnchor and (action == nil or action == "buy" or action == "buyout") then
+            local selection = self.state:GetSelection()
+            self.state:StopVisual()
+            self:Refresh()
+            if ns.Actions and type(ns.Actions.RequestPluginBuy) == "function" then
+                ns.Actions:RequestPluginBuy(selection)
+            end
+            return
+        end
         if action ~= nil then
             self:SetMessage("Press Enter to open the selected item in Buy.", true)
             return
@@ -5039,6 +5061,15 @@ function UI:MouseContextAction()
     end
     local tab = self.state.tab
     if self:GetPluginTab(tab) then
+        if self.state.visualAnchor then
+            local selection = self.state:GetSelection()
+            self.state:StopVisual()
+            self:Refresh()
+            if ns.Actions and type(ns.Actions.RequestPluginBuy) == "function" then
+                ns.Actions:RequestPluginBuy(selection)
+            end
+            return
+        end
         local row = self.state:GetSelected()
         if row and row.name then
             self:PluginSearchBuy(row.name)

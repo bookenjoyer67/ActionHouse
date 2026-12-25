@@ -450,7 +450,7 @@ local function register()
         name = "Flip",
         columns = FLIP_COLUMNS,
         defaultSort = { field = "profit", asc = false },
-        hint = "Flip: F filter  ·  recent resale after undercut + 5% cut  ·  Enter opens in Buy  ·  r refresh",
+        hint = "Flip: F filter  ·  recent resale after undercut + 5% cut  ·  Enter opens in Buy  ·  visual B buys selected  ·  r refresh",
         emptyText = "No Flip candidates match. Scan with Auctionator or build recent history; press F to adjust filters.",
         filters = filterProvider("flip", "Flip Filters"),
         getFilter = function()
@@ -471,7 +471,7 @@ local function register()
         name = "Vendor",
         columns = VENDOR_COLUMNS,
         defaultSort = { field = "profit", asc = false },
-        hint = "Vendor: F filter  ·  quote below NPC vendor value  ·  Enter opens in Buy  ·  r refresh",
+        hint = "Vendor: F filter  ·  quote below NPC vendor value  ·  Enter opens in Buy  ·  visual B buys selected  ·  r refresh",
         emptyText = "No Vendor candidates match. Scan with Auctionator or search Buy; press F to adjust filters.",
         filters = filterProvider("vendor", "Vendor Filters"),
         getFilter = function()
@@ -492,7 +492,7 @@ local function register()
         name = "Disenchant",
         columns = DISENCHANT_COLUMNS,
         defaultSort = { field = "profit", asc = false },
-        hint = "Disenchant: F filter  ·  conservative material value after 5% cut  ·  Enter opens in Buy  ·  r refresh",
+        hint = "Disenchant: F filter  ·  conservative material value after 5% cut  ·  Enter opens in Buy  ·  visual B buys selected  ·  r refresh",
         emptyText = "No Disenchant candidates match. Auctionator/history needs fresh material prices and eligible armor/weapon quotes; press F to adjust filters.",
         filters = filterProvider("disenchant", "Disenchant Filters"),
         getFilter = function()

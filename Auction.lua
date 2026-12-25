@@ -2243,6 +2243,12 @@ function Auction:FinishItemBuyout(job)
     end
     self:ScheduleDetailRefresh("action")
     self:Touch()
+    if type(job.onComplete) == "function" then
+        local ok, err = pcall(job.onComplete, job)
+        if not ok then
+            self:Notify("Bulk buy queue failed: " .. tostring(err), true)
+        end
+    end
 end
 
 function Auction:AbortItemBuyout(reason, isError, silent)
@@ -2281,6 +2287,12 @@ function Auction:AbortItemBuyout(reason, isError, silent)
         end
     end
     self:Touch()
+    if type(job.onAbort) == "function" then
+        local ok, err = pcall(job.onAbort, job, reason, silent)
+        if not ok then
+            self:Notify("Bulk buy queue failed: " .. tostring(err), true)
+        end
+    end
     return true
 end
 
@@ -2653,6 +2665,9 @@ function Auction:StartItemBuyoutPlan(plan)
         awaitingConfirm = false,
         promptToken = 0,
         token = 0,
+        onComplete = plan.onComplete,
+        onAbort = plan.onAbort,
+        pluginBuyQueue = plan.pluginBuyQueue,
     }
     self.lastError = nil
     self:SendNextItemBuyout()

@@ -332,6 +332,9 @@ function Keymap:OnKey(token, raw, isRepeat)
                     ui:PrimaryAction("cancel", count)
                 end
                 return true
+            elseif ui.GetPluginTab and ui:GetPluginTab(state.tab) and not state.demo then
+                ui:PrimaryAction("buyout")
+                return true
             end
             message("Leave visual mode before buying or opening a row.")
             return true
@@ -346,6 +349,9 @@ function Keymap:OnKey(token, raw, isRepeat)
                 else
                     ui:PrimaryAction("buyout")
                 end
+                return true
+            elseif ui.GetPluginTab and ui:GetPluginTab(state.tab) and not state.demo then
+                ui:PrimaryAction("buyout")
                 return true
             end
             message("Buying is single-target only. Esc leaves visual mode.")
@@ -365,6 +371,9 @@ function Keymap:OnKey(token, raw, isRepeat)
                 else
                     ui:PrimaryAction("buyout")
                 end
+                return true
+            elseif ui.GetPluginTab and ui:GetPluginTab(state.tab) and not state.demo then
+                ui:PrimaryAction("buyout")
                 return true
             end
             message("Buying is single-target only. Esc leaves visual mode.")
