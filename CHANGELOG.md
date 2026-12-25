@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Disable the experimental Deal Finder companion addon by default; enable it in the AddOns list to try it
 - Add the ActionHouse: Deal Finder companion addon with Flip and Vendor main tabs
 - Expand Deal Finder to merge live Buy, Auctionator scan, and ActionHouse history candidates with source/age labels
 - Score Flip against conservative recent resale after undercut/cut, exclude falling and stale markets by default, and cap quantity for total estimates

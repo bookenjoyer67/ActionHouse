@@ -66,4 +66,4 @@ else
     echo "Installed to $dst, $auctionator_dst, $cheap_upgrades_dst, and $deal_finder_dst"
 fi
 
-echo "Then /reload (new folders are picked up by the UI reload) or restart the client, and enable ActionHouse and its companion addons in the AddOns list. Run /ahv status."
+echo "Then /reload (new folders are picked up by the UI reload) or restart the client, and enable ActionHouse and any optional companion addons you want in the AddOns list. ActionHouse: Deal Finder is disabled by default. Run /ahv status."

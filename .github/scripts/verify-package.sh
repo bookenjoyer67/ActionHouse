@@ -96,6 +96,12 @@ cheap_upgrades_entries="$TOC_ENTRY_COUNT"
 verify_toc ActionHouse_DealFinder
 deal_finder_entries="$TOC_ENTRY_COUNT"
 
+deal_finder_default_state="$(unzip -p "$zipfile" ActionHouse_DealFinder/ActionHouse_DealFinder.toc | tr -d '\r' | sed -n -E 's/^## DefaultState:[[:space:]]*//p')"
+if [[ "$deal_finder_default_state" != "disabled" ]]; then
+    echo "ActionHouse_DealFinder must be disabled by default (DefaultState: disabled), got: '$deal_finder_default_state'" >&2
+    exit 1
+fi
+
 toc_version="$(unzip -p "$zipfile" ActionHouse/ActionHouse.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"
 core_version="$(unzip -p "$zipfile" ActionHouse/Core.lua | tr -d '\r' | sed -n -E 's/^ns\.version = "([^"]+)"$/\1/p')"
 auctionator_version="$(unzip -p "$zipfile" ActionHouse_Auctionator/ActionHouse_Auctionator.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"

@@ -17,7 +17,7 @@ This build is for Forever only. It does not target retail or other Classic clien
 
 1. Download the latest release zip.
 2. Extract it into `Interface/AddOns` so the folders sit at `Interface/AddOns/ActionHouse`, `Interface/AddOns/ActionHouse_Auctionator`, `Interface/AddOns/ActionHouse_CheapUpgrades`, and `Interface/AddOns/ActionHouse_DealFinder`.
-3. `/reload` — the client rescans `AddOns` on a UI reload and picks the new folders up. If they are still missing, tick **ActionHouse** and its companion addons in the AddOns list at character select.
+3. `/reload` — the client rescans `AddOns` on a UI reload and picks the new folders up. If they are still missing, tick **ActionHouse** in the AddOns list at character select. Its companion addons are optional; **ActionHouse: Deal Finder** starts disabled and must be enabled there to try it.
 4. Open the auction house, or type `/ahv`.
 
 ## Quick start
@@ -99,7 +99,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 
 ### Deal Finder plugin
 
-- The plugin is the separate **ActionHouse: Deal Finder** addon (`ActionHouse_DealFinder`) included in the ActionHouse release zip. It requires only ActionHouse and adds **Flip**, **Vendor**, and **Disenchant** tabs to the right of the core main tabs.
+- The plugin is the separate **ActionHouse: Deal Finder** addon (`ActionHouse_DealFinder`) included in the ActionHouse release zip, but disabled by default so it costs nothing unless tried. It requires only ActionHouse and adds **Flip**, **Vendor**, and **Disenchant** tabs to the right of the core main tabs. Enable **ActionHouse: Deal Finder** in the client's AddOns list, then reload or restart, to use it. Unchecking it there fully disables it and prevents it from loading. Disabling it under **Settings → Plugins** while loaded only unregisters it there; the addon still loads.
 - All tabs use a read-only, category-agnostic deal universe combining current Buy results, all scanned Auctionator items, and ActionHouse price history. Each row is labeled with its source and age: live Buy is preferred, then Auctionator scans, then history. They do not run extra scans or auction queries. Enter or right-click opens the item in the normal Buy flow; in visual mode, `b`/`B`/`Enter`/`Space` or right-click queues purchases of the selected rows after searching Buy for each item, buying only live listings at or below each row's displayed price, and asking `y` before every purchase. The plugin itself never buys, bids, posts, vendors, or disenchants automatically.
 - **Flip** requires recent history (at least 3 samples in 7 days), excludes falling markets by default, and compares buy price against a conservative recent resale (`min(recent median, recent current)`). Net profit uses a 1c undercut plus the 5% auction-house cut. Total profit uses capped quantity (`flipqty`, default 20), while available quantity is shown separately. Configure with `:set flipdiscount=5-90`, `:set flipmaxage=1-30`, `:set flipqty=1-1000`, and `:set flipfalling=on|off`.
 - **Vendor** lists rows whose unit quote is below the NPC vendor sell price, sorted by estimated vendor profit. Live Buy rows use their available quantity; non-live Auctionator/history quotes use a conservative 1-unit estimate until verified in Buy. Items without a positive vendor price are excluded.
