@@ -618,20 +618,7 @@ function UI:LayoutTextScale()
         self.tabBar:SetPoint("TOPLEFT", 1, tabTop)
         self.tabBar:SetPoint("TOPRIGHT", -1, tabTop)
         self.tabBar:SetHeight(S(24))
-        local previous
-        for _, tab in ipairs(self.tabOrder or {}) do
-            local button = self.tabButtons and self.tabButtons[tab]
-            if button then
-                button:SetSize(S(90), S(22))
-                button:ClearAllPoints()
-                if previous then
-                    button:SetPoint("LEFT", previous, "RIGHT", S(4), 0)
-                else
-                    button:SetPoint("LEFT", S(10), 0)
-                end
-                previous = button
-            end
-        end
+        self:RefreshMainTabButtons()
     end
 
     if self.searchBar then
@@ -1353,15 +1340,16 @@ function UI:RefreshMainTabButtons()
         end
     end
     self.tabButtons = self.tabButtons or {}
-    local gap = 4
-    local leftMargin = 10
+    local gap = S(4)
+    local leftMargin = S(10)
     local rightReserve = 168
     local barWidth = tonumber(self.tabBar:GetWidth()) or 0
-    local available = barWidth > 0 and (barWidth - leftMargin - rightReserve - 8) or 0
-    local buttonWidth = 90
+    local available = barWidth > 0 and (barWidth - leftMargin - rightReserve - S(8)) or 0
+    local buttonWidth = S(56)
+    local buttonHeight = S(18)
     if available > 0 and #tabs > 0 then
-        buttonWidth = math.floor((available - gap * (#tabs - 1)) / #tabs)
-        buttonWidth = math.max(48, math.min(90, buttonWidth))
+        local fitWidth = math.floor((available - gap * (#tabs - 1)) / #tabs)
+        buttonWidth = math.max(1, math.min(buttonWidth, fitWidth))
     end
     local previous
     for _, tab in ipairs(tabs) do
@@ -1381,7 +1369,7 @@ function UI:RefreshMainTabButtons()
             end)
             self.tabButtons[tab] = button
         end
-        button:SetSize(buttonWidth, 22)
+        button:SetSize(buttonWidth, buttonHeight)
         button:ClearAllPoints()
         if previous then
             button:SetPoint("LEFT", previous, "RIGHT", gap, 0)
