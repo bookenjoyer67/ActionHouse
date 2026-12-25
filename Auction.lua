@@ -141,6 +141,7 @@ function Auction:Init()
         "COMMODITY_PURCHASE_FAILED",
         "ITEM_KEY_ITEM_INFO_RECEIVED",
         "GET_ITEM_INFO_RECEIVED",
+        "ITEM_DATA_LOAD_RESULT",
         "BIDS_UPDATED",
         "AUCTION_CANCELED",
         "UI_ERROR_MESSAGE",
@@ -3309,9 +3310,9 @@ function Auction:OnEvent(event, ...)
         return
     end
 
-    if event == "GET_ITEM_INFO_RECEIVED" then
-        local itemID = ...
-        if type(itemID) == "number" then
+    if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
+        local itemID, success = ...
+        if type(itemID) == "number" and success ~= false then
             self:RemoveCache("itemMeta", itemID)
             if ns.UI and type(ns.UI.NoteItemInfoReceived) == "function" then
                 pcall(ns.UI.NoteItemInfoReceived, ns.UI, itemID)
