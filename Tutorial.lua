@@ -127,7 +127,7 @@ local LESSONS = {
             {
                 id = "visual_buy",
                 title = "Extend and buy selected lots",
-                text = "j and k extend the selection. With Buy rows selected, b, B, Enter, o, or Space buys the selected price lots, cheapest first. Normal item buys stay in one price bucket; visual mode can span selected rows, but each auction still gets its own y confirmation. In Sell, p or Enter posts selected stacks together.",
+                text = "j and k extend the selection. With Buy rows selected, b, B, Enter, o, or Space buys all selected price lots, cheapest first. Normal item buys stay in one price bucket; visual item buys skip the quantity prompt and take every available item in the selected rows, but each auction still gets its own y confirmation. In Sell, p or Enter posts selected stacks together.",
                 action = "Press j to select at least two rows, then press b and confirm with y.",
                 hint = "Press j, then b, then y.",
                 target = "list",

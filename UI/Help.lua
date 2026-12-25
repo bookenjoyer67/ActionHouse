@@ -66,6 +66,7 @@ local LINES = {
     "                  commodity defaults to available at that price (buyqty)",
     "                  item defaults to 1 and buys only that buyout price",
     "  v / V then b/B  buy selected commodity lots or item auctions together",
+    "                  item auctions buy all selected quantities without a qty prompt",
     "  f               toggle favorite on the selected Buy/Upgrades item",
     "  :favorites      search your favorite items",
     "  b               bid on an item auction",

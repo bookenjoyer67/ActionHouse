@@ -101,6 +101,10 @@ exercise them through simulated input, not by reading private script tables.
   right-click queues purchases for the selected rows. Each live purchase is
   verified against the row's displayed price and remains confirmation-gated by
   the normal hardware-key prompt.
+- In visual mode on Buy item rows, `b`/`B`/`Enter`/`Space` or right-click buys
+  every available item in the selected rows without opening the quantity
+  prompt, then asks `y` for each individual auction. Normal item buys still
+  open the quantity prompt at `1`.
 - Deal Finder filter panels mirror the Buy Filters panel: staged changes with
   `A` apply / `C` clear / `Esc` cancel, shared numeric money editors with
   deferred focus, and the same mouse/wheel value ownership rules.
