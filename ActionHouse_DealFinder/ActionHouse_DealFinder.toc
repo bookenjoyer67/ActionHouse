@@ -3,7 +3,7 @@
 ## Title: ActionHouse: Deal Finder
 ## Notes: Flip and vendor deal tabs for current ActionHouse Buy results.
 ## Author: Argus
-## Version: 1.1.1
+## Version: 1.1.2
 ## X-License: MIT
 ## Dependencies: ActionHouse
 ## SavedVariables: ActionHouseDealFinderDB
