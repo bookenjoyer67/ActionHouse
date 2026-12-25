@@ -9060,7 +9060,7 @@ function RunDealFinderTests()
             return savedInfo(itemID, ...)
         end
         C_Item.RequestLoadItemDataByID = function(itemID)
-            requested[itemID] = true
+            requested[itemID] = (requested[itemID] or 0) + 1
         end
         local historyKey = ns.History:KeyFor(2772, nil)
         ns.History:ClearKey(historyKey)
@@ -9088,11 +9088,19 @@ function RunDealFinderTests()
             "deal finder shows placeholder item until metadata arrives",
             placeholderRow ~= nil
                 and placeholderRow.name == "Item 2772"
-                and requested[2772] == true,
+                and (requested[2772] or 0) >= 1,
             tostring(placeholderRow and placeholderRow.name) .. "/" .. tostring(requested[2772])
         )
+        local beforeRetry = requested[2772] or 0
+        flushTimers(0.5)
+        check(
+            "missing item data requests retry while pending",
+            (requested[2772] or 0) > beforeRetry,
+            tostring(beforeRetry) .. "->" .. tostring(requested[2772])
+        )
+        local beforeFailedEvent = requested[2772] or 0
         ns.Auction:OnEvent("ITEM_DATA_LOAD_RESULT", 2772, false)
-        flushTimers(0.25)
+        flushTimers(1.0)
         local failedRow
         for _, row in ipairs(ns.UI.state.rows) do
             if row.itemID == 2772 then
@@ -9101,8 +9109,11 @@ function RunDealFinderTests()
             end
         end
         check(
-            "failed item data load leaves the placeholder unchanged",
-            failedRow ~= nil and failedRow.name == "Item 2772"
+            "failed item data load stops retries and leaves the placeholder unchanged",
+            failedRow ~= nil
+                and failedRow.name == "Item 2772"
+                and (requested[2772] or 0) == beforeFailedEvent,
+            tostring(failedRow and failedRow.name) .. "/" .. tostring(requested[2772])
         )
         C_Item.GetItemInfo = function(itemID, ...)
             if itemID == 2772 then

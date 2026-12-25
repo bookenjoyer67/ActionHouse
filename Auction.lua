@@ -393,6 +393,8 @@ function Auction:ClearCache(name)
         self.favoriteRevision = (self.favoriteRevision or 0) + 1
     elseif name == "itemMeta" then
         self.itemMetaRevision = (tonumber(self.itemMetaRevision) or 0) + 1
+        self.failedItemMeta = {}
+        self.pendingItemMetaLoads = {}
     end
 end
 
@@ -406,6 +408,93 @@ end
 function Auction:NoteIgnoredBrowseEvent()
     self.diagnostics = self.diagnostics or {}
     self.diagnostics.ignoredBrowseEvents = (self.diagnostics.ignoredBrowseEvents or 0) + 1
+end
+
+function Auction:ScheduleItemMetaLoadRetry()
+    if self.itemMetaLoadRetryScheduled then
+        return
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) ~= "table" or type(timer.After) ~= "function" then
+        return
+    end
+    self.itemMetaLoadRetryScheduled = true
+    timer.After(0.5, function()
+        self:FlushItemMetaLoadRetries()
+    end)
+end
+
+function Auction:RequestItemMetaLoad(itemID)
+    itemID = tonumber(itemID)
+    if not itemID then
+        return
+    end
+    if self.failedItemMeta and self.failedItemMeta[itemID] then
+        return
+    end
+    local cItem = rawget(_G, "C_Item")
+    if not cItem or type(cItem.RequestLoadItemDataByID) ~= "function" then
+        return
+    end
+    local pending = self.pendingItemMetaLoads
+    if not pending then
+        pending = {}
+        self.pendingItemMetaLoads = pending
+    end
+    if pending[itemID] == nil then
+        pending[itemID] = 0
+    end
+    local ok = pcall(cItem.RequestLoadItemDataByID, itemID)
+    if ok then
+        pending[itemID] = (tonumber(pending[itemID]) or 0) + 1
+        self:ScheduleItemMetaLoadRetry()
+    else
+        pending[itemID] = nil
+    end
+end
+
+function Auction:FlushItemMetaLoadRetries()
+    self.itemMetaLoadRetryScheduled = false
+    local pending = self.pendingItemMetaLoads
+    if not pending or next(pending) == nil then
+        self.pendingItemMetaLoads = {}
+        return
+    end
+    local UI = ns.UI
+    if
+        not self.active
+        or not UI
+        or type(UI.IsShown) ~= "function"
+        or not UI:IsShown()
+        or (UI.state and UI.state.demo)
+    then
+        self.pendingItemMetaLoads = {}
+        return
+    end
+    local cItem = rawget(_G, "C_Item")
+    if not cItem or type(cItem.RequestLoadItemDataByID) ~= "function" then
+        self.pendingItemMetaLoads = {}
+        return
+    end
+    local MAX_ATTEMPTS = 15
+    local failed = {}
+    for itemID, attempts in pairs(pending) do
+        attempts = tonumber(attempts) or 0
+        if attempts >= MAX_ATTEMPTS then
+            failed[#failed + 1] = itemID
+            self.failedItemMeta = self.failedItemMeta or {}
+            self.failedItemMeta[itemID] = true
+        else
+            pcall(cItem.RequestLoadItemDataByID, itemID)
+            pending[itemID] = attempts + 1
+        end
+    end
+    for _, itemID in ipairs(failed) do
+        pending[itemID] = nil
+    end
+    if next(pending) ~= nil then
+        self:ScheduleItemMetaLoadRetry()
+    end
 end
 
 function Auction:GetItemMeta(itemID)
@@ -429,9 +518,7 @@ function Auction:GetItemMeta(itemID)
     local ok, name, link, quality, itemLevel, _minLevel, itemType, itemSubType, _maxStack, equipLoc, icon,
         sellPrice, classID, subclassID = pcall(getInfo, itemID)
     if not ok or not name then
-        if cItem and type(cItem.RequestLoadItemDataByID) == "function" then
-            pcall(cItem.RequestLoadItemDataByID, itemID)
-        end
+        self:RequestItemMetaLoad(itemID)
         self:PutCache("itemMeta", itemID, false)
         return nil
     end
@@ -3312,13 +3399,24 @@ function Auction:OnEvent(event, ...)
 
     if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
         local itemID, success = ...
-        if type(itemID) == "number" and success ~= false then
-            self:RemoveCache("itemMeta", itemID)
-            if ns.UI and type(ns.UI.NoteItemInfoReceived) == "function" then
-                pcall(ns.UI.NoteItemInfoReceived, ns.UI, itemID)
+        if type(itemID) == "number" then
+            if self.pendingItemMetaLoads then
+                self.pendingItemMetaLoads[itemID] = nil
             end
-            if self.active and (self.mode == "browse" or self.mode == "detail") then
-                self:QueueItemInfoRefresh(itemID)
+            if success == false then
+                self.failedItemMeta = self.failedItemMeta or {}
+                self.failedItemMeta[itemID] = true
+            else
+                if self.failedItemMeta then
+                    self.failedItemMeta[itemID] = nil
+                end
+                self:RemoveCache("itemMeta", itemID)
+                if ns.UI and type(ns.UI.NoteItemInfoReceived) == "function" then
+                    pcall(ns.UI.NoteItemInfoReceived, ns.UI, itemID)
+                end
+                if self.active and (self.mode == "browse" or self.mode == "detail") then
+                    self:QueueItemInfoRefresh(itemID)
+                end
             end
         end
         return
