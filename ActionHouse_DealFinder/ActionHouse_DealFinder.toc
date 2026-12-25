@@ -1,4 +1,5 @@
 ## Interface: 16001
+## DefaultState: disabled
 ## Title: ActionHouse: Deal Finder
 ## Notes: Flip and vendor deal tabs for current ActionHouse Buy results.
 ## Author: Argus
