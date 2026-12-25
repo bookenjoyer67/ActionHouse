@@ -240,12 +240,10 @@ local function register()
     end
 
     local candidateCache = {}
-    local universeCache = nil
     local function clearCandidateCache()
         for tabId in pairs(candidateCache) do
             candidateCache[tabId] = nil
         end
-        universeCache = nil
     end
 
     local handle = api.RegisterPlugin({
@@ -351,6 +349,11 @@ local function register()
     if not handle then
         return
     end
+    if type(handle.On) == "function" then
+        handle:On("auction_house_closed", function()
+            clearCandidateCache()
+        end)
+    end
 
     local function filteredRows(tabId, rows)
         rows = Deals:FilterRows(rows, Deals:GetFilter(tabId))
@@ -361,19 +364,7 @@ local function register()
     local function copyCachedRows(rows)
         local copy = {}
         for index, row in ipairs(rows) do
-            local cloned = {}
-            for key, value in pairs(row) do
-                if key == "itemKey" and type(value) == "table" then
-                    local itemKey = {}
-                    for itemKeyField, itemKeyValue in pairs(value) do
-                        itemKey[itemKeyField] = itemKeyValue
-                    end
-                    cloned.itemKey = itemKey
-                else
-                    cloned[key] = value
-                end
-            end
-            copy[index] = cloned
+            copy[index] = row
         end
         return copy
     end
@@ -416,15 +407,16 @@ local function register()
     end
 
     local function getUniverse(context)
-        local key = revisionKey(context)
-        if key and universeCache and universeCache.key == key then
-            return universeCache.rows
+        if type(context.getDealUniverseView) == "function" then
+            return context.getDealUniverseView()
         end
-        local rows = context.getDealUniverse and context.getDealUniverse() or context.getBuyRows()
-        if key then
-            universeCache = { key = revisionKey(context) or key, rows = rows }
+        if type(context.getDealUniverse) == "function" then
+            return context.getDealUniverse()
         end
-        return rows
+        if type(context.getBuyRows) == "function" then
+            return context.getBuyRows()
+        end
+        return {}
     end
 
     local function cachedRows(context, tabId, extra, build)

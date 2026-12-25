@@ -206,9 +206,16 @@ local function matchesFilter(row, tokens, name, seller, specText, replacesText)
 end
 
 function State:FilteredRows()
-    local result = {}
     local needle = lower(self.search)
     local tokens = parseFilter(lower(self.filter))
+    if needle == "" and #tokens == 0 then
+        local copy = {}
+        for index, row in ipairs(self.rawRows) do
+            copy[index] = row
+        end
+        return copy
+    end
+    local result = {}
     local hasTextTokens = needle ~= ""
     if not hasTextTokens then
         for _, token in ipairs(tokens) do
@@ -283,46 +290,53 @@ function State:SortRows(rows)
     local field = self.sort.field or "price"
     local asc = self.sort.asc ~= false
     local ownedTab = self.tab == "owned"
-    local function before(left, right)
-        if ownedTab then
-            local leftSold = left.row.status == "sold"
-            local rightSold = right.row.status == "sold"
-            if leftSold ~= rightSold then
-                return leftSold
-            end
+    local function before(leftKey, leftOrder, leftSold, rightKey, rightOrder, rightSold)
+        if ownedTab and leftSold ~= rightSold then
+            return leftSold
         end
-        local a = left.key
-        local b = right.key
+        local a = leftKey
+        local b = rightKey
         if a == nil and b ~= nil then
             return false
         elseif a ~= nil and b == nil then
             return true
         end
         if a == b then
-            return left.order < right.order
+            return leftOrder < rightOrder
         end
         if asc then
             return a < b
         end
         return a > b
     end
-    local entries = {}
     local sorted = true
+    local previousKey
+    local previousSold
     for index, row in ipairs(rows) do
-        local entry = {
-            row = row,
-            key = sortValue(row, field),
-            order = index,
-        }
-        entries[index] = entry
-        if sorted and index > 1 and before(entry, entries[index - 1]) then
+        local key = sortValue(row, field)
+        local sold = ownedTab and row.status == "sold" or false
+        if index > 1 and before(key, index, sold, previousKey, index - 1, previousSold) then
             sorted = false
+            break
         end
+        previousKey = key
+        previousSold = sold
     end
     if sorted then
         return
     end
-    table.sort(entries, before)
+    local entries = {}
+    for index, row in ipairs(rows) do
+        entries[index] = {
+            row = row,
+            key = sortValue(row, field),
+            order = index,
+            sold = ownedTab and row.status == "sold" or false,
+        }
+    end
+    table.sort(entries, function(left, right)
+        return before(left.key, left.order, left.sold, right.key, right.order, right.sold)
+    end)
     for index = 1, #entries do
         rows[index] = entries[index].row
     end

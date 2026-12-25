@@ -11,6 +11,7 @@
 - Add a shared category/source/profit filter panel for Deal Finder tabs mirroring Buy Filters controls, staged Apply/Clear, numeric money editors, and persistent per-tab state; `:filter` expressions map into the same state
 - Add public plugin main-tab registration, read-only Buy/deal-universe snapshots (including vendor price, item metadata, recent history, and source/age), filter hooks, and `ActionHouseAPI.OpenMainTab`
 - Cache Buy/deal-universe snapshots and Deal Finder candidate rows by data, filter, and settings revisions to reduce tab-switching latency
+- Share one read-only deal-universe view across plugin tabs, lazily lay out list rows on tab switches, and avoid per-switch candidate row cloning to cut memory use and GC stalls
 - Let visual mode on Deal Finder/plugin main tabs queue purchases for selected rows, verifying live prices and keeping per-purchase hardware-key confirmations
 
 ## 1.1.1

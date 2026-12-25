@@ -708,6 +708,13 @@ function Plugins:MakeMainTabContext(tab)
             end
             return {}
         end,
+        getDealUniverseView = function()
+            local current = ui()
+            if current and type(current.GetDealUniverseView) == "function" then
+                return current:GetDealUniverseView()
+            end
+            return {}
+        end,
         getDataRevisions = function()
             local current = ui()
             if current and type(current.SnapshotRevisions) == "function" then

@@ -416,21 +416,10 @@ function List:SetColumns(spec)
         return
     end
     self.columns = spec
-    for _, row in ipairs(self.rowFrames) do
-        local render = rawget(row, "render")
-        if render then
-            render.text = {}
-            render.color = {}
-            render.rowValues = {}
-            render.indexSlot = nil
-            render.indexCursor = nil
-            render.indexValue = nil
-        end
-        self:LayoutRow(row)
-    end
 end
 
 function List:LayoutRow(row)
+    row.__layoutColumns = self.columns
     local total = math.max(1, self.frame:GetWidth())
     local offset = 0
     local height = rowHeight()
@@ -822,6 +811,15 @@ function List:Refresh()
             local data = self.state.rows[dataIndex]
             local render = row.render
             row.dataIndex = dataIndex
+            if row.__layoutColumns ~= self.columns then
+                render.text = {}
+                render.color = {}
+                render.rowValues = {}
+                render.indexSlot = nil
+                render.indexCursor = nil
+                render.indexValue = nil
+                self:LayoutRow(row)
+            end
             if not render.shown then
                 row:Show()
                 render.shown = true

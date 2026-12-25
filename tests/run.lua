@@ -3229,6 +3229,7 @@ local function RunDealFinderUnitTests()
             nowBucket = 1,
         }
         local universeCalls = 0
+        local viewCalls = 0
         local cacheUniverse = {
             {
                 name = "Copper Ore",
@@ -3279,6 +3280,10 @@ local function RunDealFinderUnitTests()
                 universeCalls = universeCalls + 1
                 return cacheUniverse
             end,
+            getDealUniverseView = function()
+                viewCalls = viewCalls + 1
+                return cacheUniverse
+            end,
             getBuyRows = function()
                 return {}
             end,
@@ -3290,61 +3295,61 @@ local function RunDealFinderUnitTests()
         local firstVendor = tabs.vendor.getRows(cacheContext)
         local firstDisenchant = tabs.disenchant.getRows(cacheContext)
         check(
-            "deal finder cached tabs share one deal universe snapshot",
-            universeCalls == 1 and #firstFlip == 1 and #firstVendor == 1 and #firstDisenchant == 1
+            "deal finder tabs read one shared deal universe view",
+            universeCalls == 0 and viewCalls == 3 and #firstFlip == 1 and #firstVendor == 1 and #firstDisenchant == 1
         )
         local cachedAgain = tabs.flip.getRows(cacheContext)
-        cachedAgain[1].name = "Mutated"
-        cachedAgain[1].itemKey = { itemID = 1 }
+        cachedAgain[1] = { name = "Replacement Row" }
         table.remove(cachedAgain, 1)
         local afterMutation = tabs.flip.getRows(cacheContext)
         check(
-            "deal finder cache hit isolates returned rows",
-            universeCalls == 1 and #afterMutation == 1 and afterMutation[1].name == "Copper Ore"
+            "deal finder cache hit returns an isolated row array and reuses view",
+            universeCalls == 0 and viewCalls == 3 and #afterMutation == 1 and afterMutation[1].name == "Copper Ore"
         )
-        local beforeFilter = universeCalls
+        local beforeFilter = viewCalls
         Deals:SetFilter("flip", "cat=armor")
         check(
-            "deal finder filter invalidation refreshes rows without refetching universe",
-            #tabs.flip.getRows(cacheContext) == 0 and universeCalls == beforeFilter
+            "deal finder filter invalidation refreshes rows through read-only view",
+            #tabs.flip.getRows(cacheContext) == 0 and universeCalls == 0 and viewCalls == beforeFilter + 1
         )
         Deals:ClearFilter("flip")
         check(
             "deal finder filter clear refreshes cached candidates",
-            #tabs.flip.getRows(cacheContext) == 1 and universeCalls == beforeFilter
+            #tabs.flip.getRows(cacheContext) == 1 and universeCalls == 0 and viewCalls == beforeFilter + 2
         )
         Deals:SetFlipDiscount(60)
         check(
-            "deal finder setting invalidation refreshes rows without refetching universe",
-            #tabs.flip.getRows(cacheContext) == 0 and universeCalls == beforeFilter
+            "deal finder setting invalidation refreshes rows through read-only view",
+            #tabs.flip.getRows(cacheContext) == 0 and universeCalls == 0 and viewCalls == beforeFilter + 3
         )
         Deals:SetFlipDiscount(30)
-        local beforeBuyRevision = universeCalls
+        local beforeBuyRevision = viewCalls
         cacheRevisions.buyRows = 2
         cacheUniverse[1].quote.price = 450
         local refreshedFlip = tabs.flip.getRows(cacheContext)
         check(
-            "deal finder Buy revision invalidates deal universe and candidate caches",
-            universeCalls == beforeBuyRevision + 1
+            "deal finder Buy revision invalidates candidate and view caches",
+            viewCalls == beforeBuyRevision + 1
+                and universeCalls == 0
                 and #refreshedFlip == 1
                 and refreshedFlip[1].buy == 450
         )
         for _, field in ipairs({ "history", "market", "marketProvider", "itemMeta", "nowBucket" }) do
-            local before = universeCalls
+            local before = viewCalls
             cacheRevisions[field] = "next"
             local rows = tabs.flip.getRows(cacheContext)
             check(
-                "deal finder revision invalidates deal universe: " .. field,
-                universeCalls == before + 1 and #rows == 1
+                "deal finder revision invalidates deal rows: " .. field,
+                viewCalls == before + 1 and universeCalls == 0 and #rows == 1
             )
         end
-        local beforeDisable = universeCalls
+        local beforeDisable = viewCalls
         registered.onEnabledChanged(false)
         registered.onEnabledChanged(true)
         local afterReenable = tabs.flip.getRows(cacheContext)
         check(
-            "deal finder disable/re-enable clears cached universe",
-            universeCalls == beforeDisable + 1 and #afterReenable == 1
+            "deal finder disable/re-enable clears cached candidates",
+            viewCalls == beforeDisable + 1 and universeCalls == 0 and #afterReenable == 1
         )
     end
 
