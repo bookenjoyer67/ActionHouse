@@ -141,6 +141,7 @@ local LINES = {
     "  F                 per-tab filter panel (same controls as Buy Filters; A apply, C clear, Esc close)",
     "  :filter <expr>    shortcut: cat=materials src=buy profit>=1g disc>=25 qty>=20 age<=2",
     "  Enter / right-click opens selected item in Buy; r refreshes the deal tab",
+    "  v / V then b/B/Enter/Space or right-click queues selected rows; y confirms each buy",
     "  :set flipdiscount=5-90  :set flipmaxage=1-30  :set flipqty=1-1000  :set flipfalling=on|off",
     "  Uncheck ActionHouse_DealFinder in the AddOns list to disable it completely.",
     "",

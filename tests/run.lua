@@ -3353,6 +3353,39 @@ local function RunDealFinderUnitTests()
 end
 RunDealFinderUnitTests()
 
+do
+    local sourceKey = { itemID = 2771, itemLevel = 32, itemSuffix = 0, battlePetSpeciesID = 0 }
+    local rows = {
+        { itemID = 2771, itemKey = sourceKey, name = "Test Item", buy = 300000, qty = 4 },
+        { itemID = 2772, name = "Copper Claymore", buy = 150000, qty = 1 },
+        { name = "Broken Row", buy = 0 },
+    }
+    local entries, total, validCount = ns.Actions:PlanPluginBuySelection(rows)
+    check(
+        "plugin buy plan accepts selected item rows and caps total",
+        entries ~= nil
+            and #entries == 3
+            and validCount == 2
+            and total == 450000
+            and entries[1].quantity == 1
+            and entries[1].maxPrice == 300000
+            and entries[3].valid == false
+    )
+    sourceKey.itemLevel = 0
+    check(
+        "plugin buy plan copies selected item keys",
+        entries ~= nil and entries[1].itemKey.itemLevel == 32
+    )
+    local none, noneErr = ns.Actions:PlanPluginBuySelection({
+        { name = "No Price", buy = 0 },
+    })
+    check(
+        "plugin buy plan rejects selections without usable prices",
+        none == nil and tostring(noneErr):find("listed buy price", 1, true) ~= nil,
+        tostring(noneErr)
+    )
+end
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
     os.exit(1)

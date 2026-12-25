@@ -8968,6 +8968,431 @@ function RunDealFinderTests()
 end
 RunDealFinderTests()
 
+-- Plugin visual bulk buying -------------------------------------------------
+;(function()
+    local function copyRow(row)
+        local copy = {}
+        for key, value in pairs(row) do
+            copy[key] = value
+        end
+        return copy
+    end
+
+    local savedBrowse = browseResults
+    local savedCommodity = commodityResults
+    local savedItemResults = {}
+    for index, row in ipairs(itemResults) do
+        savedItemResults[index] = row
+    end
+    local savedRows = ns.UI.state.rows
+    local savedCursor = ns.UI.state.cursor
+    local savedTop = ns.UI.state.top
+    local savedTab = ns.UI.state.tab
+    local savedMode = ns.UI.state.mode
+    local savedConfirm = ns.db.confirm
+    ns.db.confirm = "always"
+
+    ns.UI:Hide()
+    ns.Actions:OnUIHidden()
+    ns.db.autoShow = false
+    ns.UI:OnAuctionHouseShow()
+    ns.UI:ShowReal({ favorites = false })
+    ns.Auction:ClearPending()
+    ns.Auction.mode = "browse"
+    ns.Auction.detail = nil
+    ns.UI:SetTab("buy")
+
+    local probeRows = {}
+    local probeHandle = _G.ActionHouseAPI.RegisterPlugin({
+        id = "test.plugin-buy-queue",
+        name = "Queue Probe",
+        version = "1",
+        apiVersion = _G.ActionHouseAPI.APIVersion,
+    })
+    probeHandle:AddMainTab({
+        id = "queueprobe",
+        name = "Queue Probe",
+        defaultSort = { field = "buy", asc = true },
+        columns = {
+            { key = "index", label = "#", width = 0.1, align = "RIGHT" },
+            { key = "name", label = "ITEM", width = 0.45, align = "LEFT" },
+            { key = "qty", label = "QTY", width = 0.15, align = "RIGHT" },
+            { key = "buy", label = "BUY", width = 0.3, align = "RIGHT" },
+        },
+        getRows = function()
+            return probeRows
+        end,
+    })
+
+    local key1 = { itemID = 2771, itemLevel = 32, itemSuffix = 0, battlePetSpeciesID = 0 }
+    local key2 = { itemID = 2772, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+    local key0 = { itemID = 2770, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+    local function probeRow(name, itemID, itemKey, buy)
+        return {
+            view = "plugin",
+            name = name,
+            itemID = itemID,
+            itemKey = itemKey,
+            buy = buy,
+            qty = 1,
+            source = "Buy",
+            sourceType = "buy",
+        }
+    end
+    local function resetCalls()
+        calls.browse = nil
+        calls.search = nil
+        calls.placeBid = nil
+        calls.placeBids = {}
+        calls.startPurchase = nil
+        calls.confirmPurchase = nil
+        calls.cancelPurchase = nil
+    end
+    local function selectAllProbeRows()
+        ns.UI:SetTab("queueprobe")
+        ns.UI.state:SetCursor(1)
+        ns.UI.state:StartVisual()
+        ns.UI.state:SetCursor(#ns.UI.state.rows)
+        ns.UI:Refresh()
+    end
+    local function itemResult(auctionID, itemKey, buyoutAmount)
+        return {
+            auctionID = auctionID,
+            itemKey = itemKey,
+            itemLink = "item:" .. tostring(itemKey.itemID),
+            quantity = 1,
+            bidAmount = math.max(1, buyoutAmount - 1000),
+            buyoutAmount = buyoutAmount,
+            timeLeft = 2,
+            owners = { "Seller" },
+            containsOwnerItem = false,
+        }
+    end
+
+    probeRows = {
+        probeRow("Test Item", 2771, key1, 300000),
+        probeRow("Copper Claymore", 2772, key2, 150000),
+    }
+    selectAllProbeRows()
+    resetCalls()
+    InputSim.pressKey("B")
+    check(
+        "plugin visual B opens bulk buy summary without purchasing",
+        ns.UI.confirm:IsShown()
+            and ns.UI.state.mode == "CONFIRM"
+            and tostring(ns.UI.confirm.text:GetText()):find("Buy 2 selected items", 1, true) ~= nil
+            and #(calls.placeBids or {}) == 0
+            and not ns.Actions.buyQueue,
+        tostring(ns.UI.confirm.text and ns.UI.confirm.text:GetText())
+    )
+    InputSim.pressKey("n")
+    check(
+        "plugin bulk buy summary cancel starts nothing",
+        not ns.UI.confirm:IsShown() and not ns.Actions.buyQueue and #(calls.placeBids or {}) == 0
+    )
+    selectAllProbeRows()
+    InputSim.pressKey("Enter")
+    check(
+        "plugin visual Enter opens bulk buy summary",
+        ns.UI.confirm:IsShown()
+            and tostring(ns.UI.confirm.text:GetText()):find("Buy 2 selected items", 1, true) ~= nil
+    )
+    InputSim.pressKey("n")
+    probeRows = {
+        probeRow("Test Item", 2771, key1, 300000),
+        probeRow("Copper Claymore", 2772, key2, 150000),
+    }
+    selectAllProbeRows()
+    local probeFrame = rowFrameFor(2)
+    InputSim.simulateClick(probeFrame, 2)
+    check(
+        "plugin visual right click opens bulk buy summary",
+        probeFrame ~= nil
+            and ns.UI.confirm:IsShown()
+            and tostring(ns.UI.confirm.text:GetText()):find("Buy 2 selected items", 1, true) ~= nil
+    )
+    InputSim.pressKey("n")
+
+    -- Buy the first selected item, then cancel the second confirmation.
+    probeRows = {
+        probeRow("Copper Claymore", 2772, key2, 150000),
+        probeRow("Test Item", 2771, key1, 300000),
+    }
+    selectAllProbeRows()
+    resetCalls()
+    InputSim.pressKey("B")
+    InputSim.pressKey("y")
+    check(
+        "plugin bulk buy starts with the first selected search",
+        ns.UI.state.tab == "buy"
+            and calls.browse ~= nil
+            and calls.browse.searchString == "Copper Claymore"
+            and not ns.UI.confirm:IsShown(),
+        tostring(calls.browse and calls.browse.searchString)
+    )
+    browseResults = {
+        {
+            itemKey = key2,
+            minPrice = 100000,
+            totalQuantity = 1,
+            containsOwnerItem = false,
+        },
+    }
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check(
+        "plugin bulk buy opens the matched item detail",
+        ns.Auction.mode == "detail" and calls.search ~= nil and calls.search.itemKey.itemID == 2772
+    )
+    setItemResults({ itemResult(602, key2, 100000) })
+    ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", key2)
+    check(
+        "plugin bulk buy shows a per-item confirmation before buying",
+        ns.UI.confirm:IsShown()
+            and tostring(ns.UI.confirm.text:GetText()):find("Copper Claymore", 1, true) ~= nil
+            and #(calls.placeBids or {}) == 0,
+        tostring(ns.UI.confirm.text and ns.UI.confirm.text:GetText())
+    )
+    InputSim.pressKey("y")
+    check(
+        "plugin bulk buy hardware confirm places the first buyout",
+        #(calls.placeBids or {}) == 1
+            and calls.placeBids[1].auctionID == 602
+            and calls.placeBids[1].amount == 100000,
+        calls.placeBids and calls.placeBids[1] and calls.placeBids[1].amount
+    )
+    ns.Auction:OnEvent("BIDS_UPDATED")
+    check(
+        "plugin bulk buy advances after first purchase settles",
+        calls.browse ~= nil
+            and calls.browse.searchString == "Test Item"
+            and #(calls.placeBids or {}) == 1
+            and not ns.UI.confirm:IsShown()
+            and ns.Actions.buyQueue ~= nil,
+        tostring(calls.browse and calls.browse.searchString)
+    )
+    browseResults = {
+        {
+            itemKey = key1,
+            minPrice = 200000,
+            totalQuantity = 1,
+            containsOwnerItem = false,
+        },
+    }
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    setItemResults({ itemResult(601, key1, 250000) })
+    ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", key1)
+    check(
+        "plugin bulk buy prompts for the second item",
+        ns.UI.confirm:IsShown()
+            and tostring(ns.UI.confirm.text:GetText()):find("Test Item", 1, true) ~= nil
+            and #(calls.placeBids or {}) == 1,
+        tostring(ns.UI.confirm.text and ns.UI.confirm.text:GetText())
+    )
+    InputSim.pressKey("n")
+    check(
+        "plugin bulk buy cancel stops remaining purchases",
+        not ns.UI.confirm:IsShown()
+            and not ns.Actions.buyQueue
+            and #(calls.placeBids or {}) == 1
+            and tostring(ns.UI.messageText):find("Bulk buy cancelled", 1, true) ~= nil
+            and tostring(ns.UI.messageText):find("Bought 1 of 2", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+
+    -- Price-cap and missing-listing failures skip rows without buying.
+    probeRows = {
+        probeRow("Test Item", 2771, key1, 100000),
+        probeRow("Copper Claymore", 2772, key2, 150000),
+    }
+    selectAllProbeRows()
+    resetCalls()
+    InputSim.pressKey("B")
+    InputSim.pressKey("y")
+    browseResults = {
+        {
+            itemKey = key1,
+            minPrice = 250000,
+            totalQuantity = 1,
+            containsOwnerItem = false,
+        },
+    }
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    setItemResults({ itemResult(611, key1, 250000) })
+    ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", key1)
+    flushTimers(0)
+    check(
+        "plugin bulk buy skips rows above the listed price cap",
+        calls.browse ~= nil
+            and calls.browse.searchString == "Copper Claymore"
+            and #(calls.placeBids or {}) == 0
+            and not ns.UI.confirm:IsShown(),
+        tostring(calls.browse and calls.browse.searchString)
+    )
+    browseResults = {
+        {
+            itemKey = key1,
+            minPrice = 250000,
+            totalQuantity = 1,
+            containsOwnerItem = false,
+        },
+    }
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    flushTimers(0)
+    check(
+        "plugin bulk buy skips missing live listings and finishes",
+        not ns.Actions.buyQueue
+            and #(calls.placeBids or {}) == 0
+            and tostring(ns.UI.messageText):find("skipped 2", 1, true) ~= nil
+            and tostring(ns.UI.messageText):find("bought 0", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+
+    -- Commodity rows use the existing quote and hardware-confirm flow.
+    commodityResults = {
+        {
+            auctionID = 101,
+            quantity = 20,
+            unitPrice = 1150,
+            timeLeftSeconds = 3600,
+            owners = { "Seller A" },
+            containsOwnerItem = false,
+        },
+        {
+            auctionID = 102,
+            quantity = 40,
+            unitPrice = 1200,
+            timeLeftSeconds = 7200,
+            owners = { "Seller B" },
+            containsOwnerItem = false,
+        },
+    }
+    probeRows = { probeRow("Copper Ore", 2770, key0, 1200) }
+    ns.UI:SetTab("queueprobe")
+    ns.UI.state:SetCursor(1)
+    ns.UI.state:StartVisual()
+    resetCalls()
+    InputSim.pressKey("B")
+    InputSim.pressKey("y")
+    browseResults = {
+        {
+            itemKey = key0,
+            minPrice = 1150,
+            totalQuantity = 60,
+            containsOwnerItem = false,
+        },
+    }
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    check(
+        "plugin bulk buy confirms commodity rows before requesting a quote",
+        ns.UI.confirm:IsShown()
+            and tostring(ns.UI.confirm.text:GetText()):find("Copper Ore", 1, true) ~= nil
+            and calls.startPurchase == nil
+            and #(calls.placeBids or {}) == 0,
+        tostring(ns.UI.confirm.text and ns.UI.confirm.text:GetText())
+    )
+    InputSim.pressKey("y")
+    check(
+        "plugin bulk buy hardware confirm starts commodity purchase",
+        calls.startPurchase ~= nil and calls.startPurchase.itemID == 2770 and calls.startPurchase.quantity == 1
+    )
+    ns.Auction:OnEvent("COMMODITY_PRICE_UPDATED", 1150, 1150)
+    check(
+        "plugin bulk buy shows commodity quote confirmation",
+        ns.UI.confirm:IsShown()
+            and tostring(ns.UI.confirm.text:GetText()):find("Copper Ore", 1, true) ~= nil
+            and calls.confirmPurchase == nil,
+        tostring(ns.UI.confirm.text and ns.UI.confirm.text:GetText())
+    )
+    InputSim.pressKey("y")
+    check(
+        "plugin bulk buy hardware confirm confirms commodity quote",
+        calls.confirmPurchase ~= nil
+            and calls.confirmPurchase.itemID == 2770
+            and calls.confirmPurchase.quantity == 1
+    )
+    ns.Auction:OnEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    check(
+        "plugin bulk buy completes after commodity purchase",
+        not ns.Actions.buyQueue
+            and tostring(ns.UI.messageText):find("Bulk buy complete: bought 1 item", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+    flushTimers(1)
+
+    -- A quote above the cap skips the item instead of confirming it.
+    commodityResults = {
+        {
+            auctionID = 101,
+            quantity = 20,
+            unitPrice = 1000,
+            timeLeftSeconds = 3600,
+            owners = { "Seller A" },
+            containsOwnerItem = false,
+        },
+    }
+    probeRows = { probeRow("Copper Ore", 2770, key0, 1100) }
+    ns.UI:SetTab("queueprobe")
+    ns.UI.state:SetCursor(1)
+    ns.UI.state:StartVisual()
+    resetCalls()
+    InputSim.pressKey("B")
+    InputSim.pressKey("y")
+    ns.Auction:OnEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    InputSim.pressKey("y")
+    ns.Auction:OnEvent("COMMODITY_PRICE_UPDATED", 1500, 1500)
+    flushTimers(0)
+    check(
+        "plugin bulk buy rejects an over-cap commodity quote without confirming",
+        calls.confirmPurchase == nil
+            and calls.cancelPurchase == true
+            and not ns.UI.confirm:IsShown()
+            and not ns.Actions.buyQueue
+            and tostring(ns.UI.messageText):find("skipped 1", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+
+    -- Esc aborts a pending plugin bulk search without placing any bid.
+    probeRows = { probeRow("Test Item", 2771, key1, 300000) }
+    ns.UI:SetTab("queueprobe")
+    ns.UI.state:SetCursor(1)
+    ns.UI.state:StartVisual()
+    resetCalls()
+    InputSim.pressKey("B")
+    InputSim.pressKey("y")
+    InputSim.pressKey("Esc")
+    check(
+        "plugin bulk buy Esc cancels a pending search",
+        not ns.Actions.buyQueue
+            and #(calls.placeBids or {}) == 0
+            and tostring(ns.UI.messageText):find("Bulk buy cancelled", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+
+    probeHandle:Unregister()
+    browseResults = savedBrowse
+    commodityResults = savedCommodity
+    setItemResults(savedItemResults)
+    ns.db.confirm = savedConfirm
+    if ns.Actions.buyQueue then
+        ns.Actions:AbortPluginBuyQueue("test cleanup", false, true)
+    end
+    if ns.Actions and ns.Actions.OnUIHidden then
+        ns.Actions:OnUIHidden()
+    end
+    ns.UI.state.rows = savedRows
+    ns.UI.state.cursor = savedCursor
+    ns.UI.state.top = savedTop
+    ns.UI.state.tab = savedTab
+    ns.UI.state.mode = savedMode
+    ns.UI.confirm:Close()
+    ns.Auction:ClearPending()
+    ns.Auction:ResetBrowseRequests()
+    flushTimers()
+    ns.UI:Hide()
+end)()
+
 -- Command posting, rules, and repeat -----------------------------------------
 do
     local oldBrowse = browseResults

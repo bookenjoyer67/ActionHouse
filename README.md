@@ -100,7 +100,7 @@ Lesson IDs are `core` (Getting around, including visual mode), `themes`, `histor
 ### Deal Finder plugin
 
 - The plugin is the separate **ActionHouse: Deal Finder** addon (`ActionHouse_DealFinder`) included in the ActionHouse release zip. It requires only ActionHouse and adds **Flip**, **Vendor**, and **Disenchant** tabs to the right of the core main tabs.
-- All tabs use a read-only, category-agnostic deal universe combining current Buy results, all scanned Auctionator items, and ActionHouse price history. Each row is labeled with its source and age: live Buy is preferred, then Auctionator scans, then history. They do not run extra scans or auction queries. Enter or right-click opens the item in the normal Buy flow; the plugin never buys, bids, posts, vendors, or disenchants automatically.
+- All tabs use a read-only, category-agnostic deal universe combining current Buy results, all scanned Auctionator items, and ActionHouse price history. Each row is labeled with its source and age: live Buy is preferred, then Auctionator scans, then history. They do not run extra scans or auction queries. Enter or right-click opens the item in the normal Buy flow; in visual mode, `b`/`B`/`Enter`/`Space` or right-click queues purchases of the selected rows after searching Buy for each item, buying only live listings at or below each row's displayed price, and asking `y` before every purchase. The plugin itself never buys, bids, posts, vendors, or disenchants automatically.
 - **Flip** requires recent history (at least 3 samples in 7 days), excludes falling markets by default, and compares buy price against a conservative recent resale (`min(recent median, recent current)`). Net profit uses a 1c undercut plus the 5% auction-house cut. Total profit uses capped quantity (`flipqty`, default 20), while available quantity is shown separately. Configure with `:set flipdiscount=5-90`, `:set flipmaxage=1-30`, `:set flipqty=1-1000`, and `:set flipfalling=on|off`.
 - **Vendor** lists rows whose unit quote is below the NPC vendor sell price, sorted by estimated vendor profit. Live Buy rows use their available quantity; non-live Auctionator/history quotes use a conservative 1-unit estimate until verified in Buy. Items without a positive vendor price are excluded.
 - **Disenchant** uses standard Classic item-level/quality yield tables, conservative minimum yields, fresh material prices, and the 5% auction-house cut to estimate armor/weapon disenchant value and profit. It warns when Enchanting or the required skill is missing, and does not hide candidates.
@@ -204,7 +204,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 | `p` | post (Sell) |
 | `f` | toggle favorite (Buy or a plugin that supports it) |
 | `A` | search the selected item (or kit components) in Auctionator |
-| `b` / `B` / `Enter` in visual | buy selected commodity lots or non-commodity item auctions together |
+| `b` / `B` / `Enter` in visual | buy selected commodity lots/non-commodity item auctions, or queue selected plugin-tab rows |
 | `x` / `Delete` / `Enter` / `Space` | cancel selected owned auction(s); visual selection cancels all selected, `Nx` cancels `N` from cursor |
 | `v` / `V` | visual mode on the current row (in Sell, select stacks before `p`/`Enter` to batch post) |
 | left click / left drag | select a row / drag across rows to enter visual mode |
