@@ -4922,6 +4922,19 @@ function UI:ConfirmCommoditySelectionPurchase(rows)
     ns.Auction:CancelOwnLotsAndPurchaseSelection(plan)
 end
 
+function UI:ConfirmItemSelectionPurchase(rows)
+    if not rows or #rows == 0 then
+        self:SetMessage("No auctions selected.", true)
+        return
+    end
+    local pool, maxQuantityOrErr = ns.Auction:GetItemBuyoutPool(rows[1], rows)
+    if not pool then
+        self:SetMessage(maxQuantityOrErr or "No buyout auctions are available.", true)
+        return
+    end
+    self:ConfirmItemQuantityPurchase(rows[1], maxQuantityOrErr, rows)
+end
+
 function UI:PrimaryAction(action, count)
     if self:BlockScanAction() then
         return
@@ -4980,7 +4993,7 @@ function UI:PrimaryAction(action, count)
             if ns.Auction.detail and ns.Auction.detail.isCommodity then
                 self:ConfirmCommoditySelectionPurchase(selection)
             else
-                self:PromptItemQuantity(selection[1], selection)
+                self:ConfirmItemSelectionPurchase(selection)
             end
             return
         end

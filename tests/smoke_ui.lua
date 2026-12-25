@@ -5527,18 +5527,12 @@ ns.UI.state:SetCursor(1)
 ns.UI.state:StartVisual()
 ns.UI.state:SetCursor(2)
 ns.UI:Refresh()
-ns.UI:PrimaryAction("buyout")
-check(
-    "visual item quantity prompt starts at one",
-    ns.UI:IsPromptOpen() and ns.UI.prompt.edit:GetText() == "1",
-    ns.UI.prompt.edit and ns.UI.prompt.edit:GetText()
-)
-ns.UI.prompt.edit:SetText("2")
-ns.UI.prompt:Submit()
+InputSim.pressKey("b")
 local visualConfirmText = ns.UI.confirm.text:GetText()
 check(
-    "visual bucket confirmation uses selected prices",
-    ns.UI.confirm:IsShown()
+    "visual item buy skips quantity prompt and selects all rows",
+    not ns.UI:IsPromptOpen()
+        and ns.UI.confirm:IsShown()
         and visualConfirmText:find("Buy 2 Test Item from selected prices for 7s 50c", 1, true) ~= nil,
     visualConfirmText
 )
@@ -5565,6 +5559,39 @@ check("visual bucket buyout completes", ns.Auction.itemBuyout == nil and #calls.
 flushTimers(0.5)
 purchaseItemResultsRefresh()
 ns.UI:Back()
+
+-- Visual item buy includes every available item in the selected buckets.
+do
+    local visualManyLow = copyItemResult(savedItemResult)
+    visualManyLow.auctionID = 322
+    visualManyLow.quantity = 2
+    visualManyLow.buyoutAmount = 250
+    visualManyLow.containsOwnerItem = false
+    local visualManyHigh = copyItemResult(savedItemResult)
+    visualManyHigh.auctionID = 323
+    visualManyHigh.quantity = 1
+    visualManyHigh.buyoutAmount = 500
+    visualManyHigh.containsOwnerItem = false
+    openItemDetail({ visualManyLow, visualManyHigh })
+    calls.placeBids = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI.state:StartVisual()
+    ns.UI.state:SetCursor(2)
+    ns.UI:Refresh()
+    InputSim.pressKey("B")
+    local visualManyText = ns.UI.confirm.text:GetText()
+    check(
+        "visual item buy includes bucket quantities",
+        not ns.UI:IsPromptOpen()
+            and ns.UI.confirm:IsShown()
+            and visualManyText:find("Buy 3 Test Item from selected prices for 10s", 1, true) ~= nil
+            and #calls.placeBids == 0,
+        visualManyText
+    )
+    InputSim.pressKey("n")
+    check("cancelled visual item buy places no bids", #calls.placeBids == 0)
+    ns.UI:Back()
+end
 
 local ownPool, ownErr = ns.Auction:GetItemBuyoutPool(bucket, {
     { view = "item", auctionID = 998, status = "yours", buyout = 250, qty = 1 },
