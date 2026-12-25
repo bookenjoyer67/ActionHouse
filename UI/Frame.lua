@@ -44,7 +44,6 @@ local DETAIL_FIELDS = {
 }
 
 local dealUniverseBaseCache = nil
-local dealUniverseEnrichedCache = nil
 local dealUniverseSnapshotCache = nil
 local buyRowsSnapshotCache = nil
 local itemMetaSnapshotCache = nil
@@ -1869,11 +1868,54 @@ local function historyEntryFor(key, record, now)
     }
 end
 
-local function buildDealUniverseBase()
+local function resetDealEntryMeta(entry, baseName)
+    entry.name = baseName or entry.name
+    entry.itemLink = nil
+    entry.quality = nil
+    entry.icon = nil
+    entry.level = 0
+    entry.itemType = nil
+    entry.itemSubType = nil
+    entry.equipLoc = nil
+    entry.classID = nil
+    entry.subclassID = nil
+    entry.vendorPrice = 0
+end
+
+local function applyDealEntryMeta(entry, meta, baseName)
+    if not meta then
+        resetDealEntryMeta(entry, baseName)
+        return
+    end
+    entry.name = meta.name or baseName or entry.name
+    entry.itemLink = meta.link
+    entry.quality = meta.quality or 1
+    entry.icon = meta.icon
+    entry.level = tonumber(meta.itemLevel) or 0
+    entry.itemType = meta.itemType
+    entry.itemSubType = meta.itemSubType
+    entry.equipLoc = meta.equipLoc
+    entry.classID = meta.classID
+    entry.subclassID = meta.subclassID
+    entry.vendorPrice = tonumber(meta.vendorPrice) or 0
+end
+
+local function syncDealUniverseBaseMeta(base)
+    local revision = currentItemMetaRevision()
+    if base.metaRevision == revision then
+        return
+    end
+    for index, entry in ipairs(base.list) do
+        applyDealEntryMeta(entry, cachedItemMeta(tonumber(entry.itemID)), base.names[index])
+    end
+    base.metaRevision = currentItemMetaRevision()
+end
+
+local function getDealUniverseBase()
     local History = ns.History
     local Market = ns.Market
     if not History then
-        return {}, "no-history"
+        return { key = "no-history", list = {}, keys = {}, names = {}, metaRevision = currentItemMetaRevision() }
     end
     local store = History:EnsureDB()
     local provider = Market and type(Market.Provider) == "function" and Market:Provider() or nil
@@ -1885,8 +1927,10 @@ local function buildDealUniverseBase()
         tostring(provider),
         tostring(marketRevision)
     )
-    if dealUniverseBaseCache and dealUniverseBaseCache.key == cacheKey then
-        return dealUniverseBaseCache.map, dealUniverseBaseCache.key
+    local cached = dealUniverseBaseCache
+    if cached and cached.key == cacheKey then
+        syncDealUniverseBaseMeta(cached)
+        return cached
     end
     local now = History:Now()
     local map = {}
@@ -1956,8 +2000,26 @@ local function buildDealUniverseBase()
             end
         end
     end
-    dealUniverseBaseCache = { key = cacheKey, map = map }
-    return map, cacheKey
+    local list = {}
+    local keys = {}
+    local names = {}
+    local index = 0
+    for key, entry in pairs(map) do
+        index = index + 1
+        list[index] = entry
+        keys[index] = key
+        names[index] = entry.name
+    end
+    cached = {
+        key = cacheKey,
+        list = list,
+        keys = keys,
+        names = names,
+        metaRevision = nil,
+    }
+    dealUniverseBaseCache = cached
+    syncDealUniverseBaseMeta(cached)
+    return cached
 end
 
 local function copyDealUniverseEntry(source)
@@ -1980,157 +2042,132 @@ local function copyDealUniverseEntry(source)
     return entry
 end
 
-local function applyItemMetaToDealEntry(entry, meta)
-    if meta then
-        entry.name = meta.name or entry.name
-        entry.itemLink = meta.link or entry.itemLink
-        entry.quality = meta.quality or entry.quality or 1
-        entry.icon = meta.icon or entry.icon
-        entry.level = tonumber(meta.itemLevel) or entry.level or 0
-        entry.itemType = meta.itemType or entry.itemType
-        entry.itemSubType = meta.itemSubType or entry.itemSubType
-        entry.equipLoc = meta.equipLoc or entry.equipLoc
-        entry.classID = meta.classID or entry.classID
-        entry.subclassID = meta.subclassID or entry.subclassID
-        entry.vendorPrice = tonumber(meta.vendorPrice) or 0
-    else
-        entry.vendorPrice = tonumber(entry.vendorPrice) or 0
+local function shallowCopyDealEntry(source)
+    local copy = {}
+    for key, value in pairs(source) do
+        copy[key] = value
     end
+    return copy
+end
+
+local function setDealEntryBuyQuote(entry, row, now)
+    entry.quote = {
+        price = tonumber(row.unitPrice) or 0,
+        qty = tonumber(row.qty or row.quantity) or 0,
+        source = "buy",
+        age = 0,
+        timestamp = now,
+    }
+end
+
+local function createLiveDealEntry(row, rowMeta, now)
+    local entry = {
+        name = (rowMeta and rowMeta.name) or row.name,
+        itemID = row.itemID,
+        itemKey = copySimpleTable(row.itemKey),
+        itemLink = row.itemLink,
+        quality = row.quality,
+        icon = row.icon,
+        level = rowMeta and tonumber(rowMeta.itemLevel) and tonumber(rowMeta.itemLevel) > 0
+                and tonumber(rowMeta.itemLevel)
+            or row.level,
+        itemType = rowMeta and rowMeta.itemType or nil,
+        itemSubType = rowMeta and rowMeta.itemSubType or nil,
+        equipLoc = rowMeta and rowMeta.equipLoc or nil,
+        classID = rowMeta and rowMeta.classID or nil,
+        subclassID = rowMeta and rowMeta.subclassID or nil,
+        kind = row.kind,
+        status = row.status,
+        seller = row.seller,
+        vendorPrice = tonumber(row.vendorPrice) or 0,
+        history = nil,
+    }
+    setDealEntryBuyQuote(entry, row, now)
     return entry
 end
 
-local function buildDealUniverseEnrichedBase(base, baseKey)
-    local revision = currentItemMetaRevision()
-    local cacheKey = tostring(baseKey) .. "|" .. tostring(revision)
-    local cached = dealUniverseEnrichedCache
-    if cached and cached.key == cacheKey then
-        return cached
+local function updateLiveDealEntry(entry, row, rowMeta, now)
+    entry.name = (rowMeta and rowMeta.name) or row.name or entry.name
+    entry.itemKey = copySimpleTable(row.itemKey) or entry.itemKey
+    entry.itemLink = row.itemLink or entry.itemLink
+    entry.quality = row.quality or entry.quality
+    entry.icon = row.icon or entry.icon
+    if rowMeta and tonumber(rowMeta.itemLevel) and tonumber(rowMeta.itemLevel) > 0 then
+        entry.level = tonumber(rowMeta.itemLevel)
+    else
+        entry.level = row.level or entry.level
     end
-    local list = {}
-    local byKey = {}
-    local positionByKey = {}
-    for key, source in pairs(base) do
-        local entry = copyDealUniverseEntry(source)
-        local meta = cachedItemMeta(tonumber(entry.itemID))
-        applyItemMetaToDealEntry(entry, meta)
-        list[#list + 1] = entry
-        byKey[key] = entry
-        positionByKey[key] = #list
+    entry.kind = row.kind or entry.kind
+    entry.status = row.status or entry.status
+    entry.seller = row.seller or entry.seller
+    if tonumber(row.vendorPrice) and tonumber(row.vendorPrice) > 0 then
+        entry.vendorPrice = tonumber(row.vendorPrice)
     end
-    cached = {
-        key = tostring(baseKey) .. "|" .. tostring(currentItemMetaRevision()),
-        list = list,
-        byKey = byKey,
-        positionByKey = positionByKey,
-    }
-    dealUniverseEnrichedCache = cached
-    return cached
+    setDealEntryBuyQuote(entry, row, now)
+    return entry
 end
 
 local function buildDealUniverseSnapshotTemplate()
     local History = ns.History
     local now = History and type(History.Now) == "function" and History:Now() or 0
-    local base, baseKey = buildDealUniverseBase()
-    local enriched = buildDealUniverseEnrichedBase(base, baseKey)
+    local base = getDealUniverseBase()
     local live, liveKey = getBuyRowsTemplate()
-    local cacheKey = tostring(enriched.key) .. "|" .. tostring(liveKey)
+    local cacheKey = tostring(base.key) .. "|" .. tostring(base.metaRevision) .. "|" .. tostring(liveKey)
     local cached = dealUniverseSnapshotCache
     if cached and cached.key == cacheKey then
         return cached.list
     end
-    local result = {}
-    local byKey = {}
-    for index, entry in ipairs(enriched.list) do
-        result[index] = entry
-    end
-    for key, entry in pairs(enriched.byKey) do
-        byKey[key] = entry
-    end
-    local derived = {}
-    local function ensureDerived(key)
-        local entry = byKey[key]
-        if not entry then
-            return nil
-        end
-        if derived[key] then
-            return entry
-        end
-        local copy = {}
-        for field, value in pairs(entry) do
-            copy[field] = value
-        end
-        derived[key] = true
-        local position = enriched.positionByKey[key]
-        if position then
-            result[position] = copy
-        else
-            result[#result + 1] = copy
-        end
-        byKey[key] = copy
-        return copy
-    end
-    for _, row in ipairs(live) do
-        if row.itemID then
-            local key = History and type(History.KeyFor) == "function"
-                    and History:KeyFor(row.itemID, row.itemKey)
-                or tostring(row.itemID)
-            local rowMeta = cachedItemMeta(tonumber(row.itemID))
-            local entry = byKey[key]
-            if not entry then
-                entry = {
-                    name = (rowMeta and rowMeta.name) or row.name,
-                    itemID = row.itemID,
-                    itemKey = copySimpleTable(row.itemKey),
-                    itemLink = row.itemLink,
-                    quality = row.quality,
-                    icon = row.icon,
-                    level = rowMeta and tonumber(rowMeta.itemLevel) and tonumber(rowMeta.itemLevel) > 0
-                            and tonumber(rowMeta.itemLevel)
-                        or row.level,
-                    itemType = rowMeta and rowMeta.itemType or nil,
-                    itemSubType = rowMeta and rowMeta.itemSubType or nil,
-                    equipLoc = rowMeta and rowMeta.equipLoc or nil,
-                    classID = rowMeta and rowMeta.classID or nil,
-                    subclassID = rowMeta and rowMeta.subclassID or nil,
-                    kind = row.kind,
-                    status = row.status,
-                    seller = row.seller,
-                    vendorPrice = tonumber(row.vendorPrice) or 0,
-                    history = nil,
-                }
-                derived[key] = true
-                result[#result + 1] = entry
-                byKey[key] = entry
-            else
-                entry = ensureDerived(key)
-                entry.name = (rowMeta and rowMeta.name) or row.name or entry.name
-                entry.itemKey = copySimpleTable(row.itemKey) or entry.itemKey
-                entry.itemLink = row.itemLink or entry.itemLink
-                entry.quality = row.quality or entry.quality
-                entry.icon = row.icon or entry.icon
-                if rowMeta and tonumber(rowMeta.itemLevel) and tonumber(rowMeta.itemLevel) > 0 then
-                    entry.level = tonumber(rowMeta.itemLevel)
-                else
-                    entry.level = row.level or entry.level
+    local liveByKey = {}
+    local liveOrder = {}
+    if History then
+        for _, row in ipairs(live) do
+            if row.itemID then
+                local key = type(History.KeyFor) == "function" and History:KeyFor(row.itemID, row.itemKey)
+                    or tostring(row.itemID)
+                local group = liveByKey[key]
+                if not group then
+                    group = {}
+                    liveByKey[key] = group
+                    liveOrder[#liveOrder + 1] = key
                 end
-                entry.kind = row.kind or entry.kind
-                entry.status = row.status or entry.status
-                entry.seller = row.seller or entry.seller
-                if tonumber(row.vendorPrice) and tonumber(row.vendorPrice) > 0 then
-                    entry.vendorPrice = tonumber(row.vendorPrice)
-                end
+                group[#group + 1] = row
             end
-            entry.quote = {
-                price = tonumber(row.unitPrice) or 0,
-                qty = tonumber(row.qty or row.quantity) or 0,
-                source = "buy",
-                age = 0,
-                timestamp = now,
-            }
+        end
+    end
+    local result = {}
+    local matched = {}
+    for index, entry in ipairs(base.list) do
+        local key = base.keys[index]
+        local group = liveByKey[key]
+        if group then
+            local derived = shallowCopyDealEntry(entry)
+            for _, row in ipairs(group) do
+                updateLiveDealEntry(derived, row, cachedItemMeta(tonumber(row.itemID)), now)
+            end
+            result[index] = derived
+            matched[key] = true
+        else
+            result[index] = entry
+        end
+    end
+    for _, key in ipairs(liveOrder) do
+        if not matched[key] then
+            local group = liveByKey[key]
+            local first = group[1]
+            local entry = createLiveDealEntry(first, cachedItemMeta(tonumber(first.itemID)), now)
+            for groupIndex = 2, #group do
+                local row = group[groupIndex]
+                updateLiveDealEntry(entry, row, cachedItemMeta(tonumber(row.itemID)), now)
+            end
+            result[#result + 1] = entry
         end
     end
     dealUniverseSnapshotCache = { key = cacheKey, list = result }
     return result
+end
+
+function UI:GetDealUniverseView()
+    return buildDealUniverseSnapshotTemplate()
 end
 
 function UI:GetDealUniverseSnapshot()
@@ -5396,6 +5433,10 @@ function UI:OnAuctionHouseClosed()
     if ns.Value and type(ns.Value.ClearCache) == "function" then
         ns.Value:ClearCache()
     end
+    dealUniverseBaseCache = nil
+    dealUniverseSnapshotCache = nil
+    buyRowsSnapshotCache = nil
+    itemMetaSnapshotCache = nil
     if self.log then
         self.log = {}
     end

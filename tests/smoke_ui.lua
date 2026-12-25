@@ -8298,6 +8298,13 @@ function RunDealFinderTests()
         "plugin deal universe snapshot cache reuses metadata for unchanged revisions",
         recordedMetaCalls == metaCallsAfterUniverse
     )
+    local universeView = ns.UI:GetDealUniverseView()
+    local repeatedUniverseView = ns.UI:GetDealUniverseView()
+    local copiedUniverse = ns.UI:GetDealUniverseSnapshot()
+    check(
+        "plugin deal universe read-only view reuses one canonical table",
+        universeView == repeatedUniverseView and copiedUniverse ~= universeView
+    )
     local freshSample
     for _, entry in ipairs(freshUniverse) do
         if entry.itemID == 2770 then
@@ -8846,19 +8853,29 @@ function RunDealFinderTests()
     )
 
     local originalGetDealUniverseSnapshot = ns.UI.GetDealUniverseSnapshot
+    local originalGetDealUniverseView = ns.UI.GetDealUniverseView
     local universeSnapshotCalls = 0
+    local universeViewCalls = 0
     ns.UI.GetDealUniverseSnapshot = function(self)
         universeSnapshotCalls = universeSnapshotCalls + 1
         return originalGetDealUniverseSnapshot(self)
     end
+    ns.UI.GetDealUniverseView = function(self)
+        universeViewCalls = universeViewCalls + 1
+        return originalGetDealUniverseView(self)
+    end
     ns.Commands:Run("flip")
-    local cachedCycleStart = universeSnapshotCalls
+    ns.UI:SetTab("vendor")
+    ns.UI:SetTab("disenchant")
+    ns.UI:SetTab("flip")
+    local cachedCycleStart = universeViewCalls
+    local cachedSnapshotStart = universeSnapshotCalls
     ns.UI:SetTab("vendor")
     ns.UI:SetTab("disenchant")
     ns.UI:SetTab("flip")
     check(
-        "revisiting cached Deal Finder tabs reuses a shared universe snapshot",
-        universeSnapshotCalls == cachedCycleStart
+        "revisiting cached Deal Finder tabs reuses the read-only universe view",
+        universeViewCalls == cachedCycleStart and universeSnapshotCalls == cachedSnapshotStart
     )
 
     ns.Commands:Run("plugins disable actionhouse.deal-finder")
@@ -8895,14 +8912,19 @@ function RunDealFinderTests()
             and contains(ns.UI:GetTabs(), "vendor")
             and contains(ns.UI:GetTabs(), "disenchant")
     )
-    local beforeReenableRefresh = universeSnapshotCalls
+    local beforeReenableRefresh = universeViewCalls
+    local beforeReenableSnapshots = universeSnapshotCalls
     ns.Commands:Run("flip")
     check(
-        "re-enabling Deal Finder rebuilds Deal Finder snapshots",
-        universeSnapshotCalls == beforeReenableRefresh + 1 and ns.UI.state.tab == "flip",
+        "re-enabling Deal Finder rebuilds rows through read-only universe view",
+        universeViewCalls == beforeReenableRefresh + 1
+            and universeSnapshotCalls == beforeReenableSnapshots
+            and ns.UI.state.tab == "flip",
         string.format(
-            "calls=%d->%d tab=%s rows=%d",
+            "views=%d->%d snapshots=%d->%d tab=%s rows=%d",
             beforeReenableRefresh,
+            universeViewCalls,
+            beforeReenableSnapshots,
             universeSnapshotCalls,
             tostring(ns.UI.state.tab),
             #ns.UI.state.rows
@@ -8910,6 +8932,7 @@ function RunDealFinderTests()
     )
     ns.UI:SetTab("buy")
     ns.UI.GetDealUniverseSnapshot = originalGetDealUniverseSnapshot
+    ns.UI.GetDealUniverseView = originalGetDealUniverseView
 
     local tempHandle = _G.ActionHouseAPI.RegisterPlugin({
         id = "test.main-tab-validation",
