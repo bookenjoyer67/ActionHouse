@@ -9091,13 +9091,26 @@ function RunDealFinderTests()
                 and requested[2772] == true,
             tostring(placeholderRow and placeholderRow.name) .. "/" .. tostring(requested[2772])
         )
+        ns.Auction:OnEvent("ITEM_DATA_LOAD_RESULT", 2772, false)
+        flushTimers(0.25)
+        local failedRow
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.itemID == 2772 then
+                failedRow = row
+                break
+            end
+        end
+        check(
+            "failed item data load leaves the placeholder unchanged",
+            failedRow ~= nil and failedRow.name == "Item 2772"
+        )
         C_Item.GetItemInfo = function(itemID, ...)
             if itemID == 2772 then
                 return "Copper Claymore", nil, 2, 30, 20, "Weapon", "Sword", 1, "INVTYPE_WEAPON", nil, 1500, 2, 8
             end
             return savedInfo(itemID, ...)
         end
-        ns.Auction:OnEvent("GET_ITEM_INFO_RECEIVED", 2772)
+        ns.Auction:OnEvent("ITEM_DATA_LOAD_RESULT", 2772, true)
         local stillPlaceholder = true
         for _, row in ipairs(ns.UI.state.rows) do
             if row.itemID == 2772 and row.name ~= "Item 2772" then
