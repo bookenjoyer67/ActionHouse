@@ -9049,6 +9049,100 @@ function RunDealFinderTests()
         status
     )
 
+    do
+        local savedInfo = C_Item.GetItemInfo
+        local savedRequestLoad = C_Item.RequestLoadItemDataByID
+        local requested = {}
+        C_Item.GetItemInfo = function(itemID, ...)
+            if itemID == 2772 then
+                return nil
+            end
+            return savedInfo(itemID, ...)
+        end
+        C_Item.RequestLoadItemDataByID = function(itemID)
+            requested[itemID] = true
+        end
+        local historyKey = ns.History:KeyFor(2772, nil)
+        ns.History:ClearKey(historyKey)
+        local metaNow = ns.History:Now()
+        for index = 4, 0, -1 do
+            ns.History:Record(2772, {
+                min = index == 0 and 500 or 1000,
+                market = index == 0 and 500 or 1000,
+                qty = 10,
+                t = metaNow - index * 86400,
+                src = "scan",
+            }, { coalesce = 0 })
+        end
+        ns.Auction:RemoveCache("itemMeta", 2772)
+        ns.Commands:Run("set flipfalling=on")
+        ns.UI:SetTab("flip")
+        local placeholderRow
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.itemID == 2772 then
+                placeholderRow = row
+                break
+            end
+        end
+        check(
+            "deal finder shows placeholder item until metadata arrives",
+            placeholderRow ~= nil
+                and placeholderRow.name == "Item 2772"
+                and requested[2772] == true,
+            tostring(placeholderRow and placeholderRow.name) .. "/" .. tostring(requested[2772])
+        )
+        C_Item.GetItemInfo = function(itemID, ...)
+            if itemID == 2772 then
+                return "Copper Claymore", nil, 2, 30, 20, "Weapon", "Sword", 1, "INVTYPE_WEAPON", nil, 1500, 2, 8
+            end
+            return savedInfo(itemID, ...)
+        end
+        ns.Auction:OnEvent("GET_ITEM_INFO_RECEIVED", 2772)
+        local stillPlaceholder = true
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.itemID == 2772 and row.name ~= "Item 2772" then
+                stillPlaceholder = false
+                break
+            end
+        end
+        flushTimers(0)
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.itemID == 2772 and row.name ~= "Item 2772" then
+                stillPlaceholder = false
+                break
+            end
+        end
+        check(
+            "deal finder waits briefly before refreshing arrived metadata",
+            stillPlaceholder
+        )
+        flushTimers(0.25)
+        local refreshedRow
+        for _, row in ipairs(ns.UI.state.rows) do
+            if row.itemID == 2772 then
+                refreshedRow = row
+                break
+            end
+        end
+        check(
+            "deal finder refreshes item metadata on active plugin tab",
+            refreshedRow ~= nil
+                and refreshedRow.name == "Copper Claymore"
+                and refreshedRow.quality == 2
+                and refreshedRow.level == 30,
+            tostring(refreshedRow and refreshedRow.name)
+                .. "/"
+                .. tostring(refreshedRow and refreshedRow.quality)
+                .. "/"
+                .. tostring(refreshedRow and refreshedRow.level)
+        )
+        C_Item.GetItemInfo = savedInfo
+        C_Item.RequestLoadItemDataByID = savedRequestLoad
+        ns.History:ClearKey(historyKey)
+        ns.Commands:Run("set flipfalling=off")
+        ns.UI:SetTab("buy")
+    end
+
     _G.ActionHouseAPI.UnregisterPlugin("actionhouse.deal-finder")
     C_Item.GetItemInfo = savedGetItemInfo
     ns.Auction:ClearCache("itemMeta")

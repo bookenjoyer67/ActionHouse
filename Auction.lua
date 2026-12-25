@@ -428,6 +428,9 @@ function Auction:GetItemMeta(itemID)
     local ok, name, link, quality, itemLevel, _minLevel, itemType, itemSubType, _maxStack, equipLoc, icon,
         sellPrice, classID, subclassID = pcall(getInfo, itemID)
     if not ok or not name then
+        if cItem and type(cItem.RequestLoadItemDataByID) == "function" then
+            pcall(cItem.RequestLoadItemDataByID, itemID)
+        end
         self:PutCache("itemMeta", itemID, false)
         return nil
     end
@@ -3310,6 +3313,9 @@ function Auction:OnEvent(event, ...)
         local itemID = ...
         if type(itemID) == "number" then
             self:RemoveCache("itemMeta", itemID)
+            if ns.UI and type(ns.UI.NoteItemInfoReceived) == "function" then
+                pcall(ns.UI.NoteItemInfoReceived, ns.UI, itemID)
+            end
             if self.active and (self.mode == "browse" or self.mode == "detail") then
                 self:QueueItemInfoRefresh(itemID)
             end

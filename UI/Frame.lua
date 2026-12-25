@@ -1592,6 +1592,47 @@ function UI:SnapshotRevisions()
     }
 end
 
+function UI:NoteItemInfoReceived(itemID)
+    itemID = tonumber(itemID)
+    if not itemID then
+        return
+    end
+    local base = dealUniverseBaseCache
+    if not base or not base.missingMeta or not base.missingMeta[itemID] then
+        return
+    end
+    if not self.frame or not self:IsShown() or self.state.demo then
+        return
+    end
+    if not self:GetPluginTab(self.state.tab) then
+        return
+    end
+    self.itemInfoRefreshToken = (self.itemInfoRefreshToken or 0) + 1
+    local token = self.itemInfoRefreshToken
+    local function refresh()
+        if self.itemInfoRefreshToken ~= token then
+            return
+        end
+        if not self.frame or not self:IsShown() or self.state.demo then
+            return
+        end
+        if self.state.mode ~= "NORMAL" then
+            return
+        end
+        if not self:GetPluginTab(self.state.tab) then
+            return
+        end
+        self:LoadRows(false)
+        self:Refresh()
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        timer.After(0.25, refresh)
+    else
+        refresh()
+    end
+end
+
 local function cachedItemMeta(itemID)
     itemID = tonumber(itemID)
     if not itemID then
@@ -1893,9 +1934,16 @@ local function syncDealUniverseBaseMeta(base)
     if base.metaRevision == revision then
         return
     end
+    local missingMeta = {}
     for index, entry in ipairs(base.list) do
-        applyDealEntryMeta(entry, cachedItemMeta(tonumber(entry.itemID)), base.names[index])
+        local itemID = tonumber(entry.itemID)
+        local meta = cachedItemMeta(itemID)
+        applyDealEntryMeta(entry, meta, base.names[index])
+        if itemID and not meta then
+            missingMeta[itemID] = true
+        end
     end
+    base.missingMeta = missingMeta
     base.metaRevision = currentItemMetaRevision()
 end
 
@@ -1903,7 +1951,14 @@ local function getDealUniverseBase()
     local History = ns.History
     local Market = ns.Market
     if not History then
-        return { key = "no-history", list = {}, keys = {}, names = {}, metaRevision = currentItemMetaRevision() }
+        return {
+            key = "no-history",
+            list = {},
+            keys = {},
+            names = {},
+            missingMeta = {},
+            metaRevision = currentItemMetaRevision(),
+        }
     end
     local store = History:EnsureDB()
     local provider = Market and type(Market.Provider) == "function" and Market:Provider() or nil
@@ -2003,6 +2058,7 @@ local function getDealUniverseBase()
         list = list,
         keys = keys,
         names = names,
+        missingMeta = {},
         metaRevision = nil,
     }
     dealUniverseBaseCache = cached
@@ -5425,6 +5481,7 @@ function UI:OnAuctionHouseClosed()
     dealUniverseSnapshotCache = nil
     buyRowsSnapshotCache = nil
     itemMetaSnapshotCache = nil
+    self.itemInfoRefreshToken = (self.itemInfoRefreshToken or 0) + 1
     if self.log then
         self.log = {}
     end
