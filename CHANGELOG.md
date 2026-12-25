@@ -13,6 +13,7 @@
 - Cache Buy/deal-universe snapshots and Deal Finder candidate rows by data, filter, and settings revisions to reduce tab-switching latency
 - Share one read-only deal-universe view across plugin tabs, lazily lay out list rows on tab switches, and avoid per-switch candidate row cloning to cut memory use and GC stalls
 - Let visual mode on Deal Finder/plugin main tabs queue purchases for selected rows, verifying live prices and keeping per-purchase hardware-key confirmations
+- Request missing item data and refresh Deal Finder rows as item names/metadata arrive so Flip/Vendor/Disenchant do not stay stuck on `Item <id>` placeholders
 - Use compact Results/Filters-style sizing for main tabs consistently across plugin tab changes and text scaling
 
 ## 1.1.1
