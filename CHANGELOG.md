@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.2
+
+- Buy all selected items from visual mode without quantity prompt
+- Disable Deal Finder by default
+- Retry pending item metadata loads
+- Handle item data load results for Deal Finder metadata
+- Refresh Deal Finder metadata when item info arrives
+- Use compact main tab sizing
+- Reduce tab-switch memory and allocation churn
+- Add visual bulk buying on plugin tabs
+- Reduce tab-switching latency
+- Mirror Buy Filters in Deal Finder filter panels
+- Add Disenchant tab and Deal Finder filters
+- Improve Deal Finder coverage and flip scoring
+- Place plugin tabs to the right of core tabs
+- Add Deal Finder plugin with Flip and Vendor tabs
+- Revert "Add the Deal Journal companion addon"
+- Add the Deal Journal companion addon
+
+
 ## Unreleased
 
 - Buy every available item in selected non-commodity rows from visual mode without a quantity prompt
