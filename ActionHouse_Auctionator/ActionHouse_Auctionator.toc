@@ -2,7 +2,7 @@
 ## Title: ActionHouse: Auctionator
 ## Notes: Auctionator fallback prices, scanning, history, and shopping lists for ActionHouse.
 ## Author: Argus
-## Version: 1.1.2
+## Version: 1.1.3
 ## X-License-Identifier: MIT
 ## Dependencies: ActionHouse, Auctionator
 ## SavedVariables: ActionHouseAuctionatorDB

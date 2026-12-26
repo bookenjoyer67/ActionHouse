@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.3
+
+- Add Back and Exit controls
+- Allow gamepad confirmation of auction cancellations
+- Add gamepad navigation and actions
+
+
 ## 1.1.2
 
 - Buy all selected items from visual mode without quantity prompt
