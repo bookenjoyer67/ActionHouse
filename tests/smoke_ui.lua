@@ -12968,8 +12968,20 @@ function InputSim.runGamepadContractTests()
     check("gamepad: D-pad left returns to the previous tab", ui.state.tab == "buy", tostring(ui.state.tab))
     InputSim.simulateGamepadButton("PAD3")
     check("gamepad: X toggles visual mode", ui.state.mode == "VISUAL", tostring(ui.state.mode))
+    InputSim.simulateGamepadButton("PAD2")
+    check(
+        "gamepad: B goes back from visual mode without exiting",
+        ui.state.mode == "NORMAL" and ui:IsShown(),
+        tostring(ui.state.mode) .. "/" .. tostring(ui:IsShown())
+    )
     InputSim.simulateGamepadButton("PAD3")
-    check("gamepad: X leaves visual mode", ui.state.mode == "NORMAL", tostring(ui.state.mode))
+    check("gamepad: X enters visual mode again", ui.state.mode == "VISUAL", tostring(ui.state.mode))
+    InputSim.simulateGamepadButton("PADBACK")
+    check(
+        "gamepad: View/Back also leaves visual mode without exiting",
+        ui.state.mode == "NORMAL" and ui:IsShown(),
+        tostring(ui.state.mode) .. "/" .. tostring(ui:IsShown())
+    )
 
     local quantity = nil
     ui.prompt:Open("qty", "1", "qty", function(text)
@@ -13043,6 +13055,32 @@ function InputSim.runGamepadContractTests()
         promptShown and protectedCancelled and not ns.ProtectedActions:HasCancelPrompt(),
         tostring(promptShown) .. "/" .. tostring(protectedCancelled) .. "/" .. tostring(ns.ProtectedActions:HasCancelPrompt())
     )
+
+    ui:ShowHelp()
+    flushTimers()
+    InputSim.simulateGamepadButton("PADBACK")
+    check(
+        "gamepad: View/Back closes the active panel without exiting",
+        not ui.help:IsShown() and ui:IsShown(),
+        tostring(ui.help:IsShown()) .. "/" .. tostring(ui:IsShown())
+    )
+
+    ui:ShowHelp()
+    flushTimers()
+    InputSim.simulateClick(ui.backButton, "LeftButton")
+    check(
+        "UI: Back button closes the active panel without exiting",
+        not ui.help:IsShown() and ui:IsShown(),
+        tostring(ui.help:IsShown()) .. "/" .. tostring(ui:IsShown())
+    )
+
+    InputSim.simulateClick(ui.exitButton, "LeftButton")
+    check("UI: Exit button closes ActionHouse", not ui:IsShown(), tostring(ui:IsShown()))
+
+    ui:ShowDemo()
+    flushTimers()
+    InputSim.simulateGamepadButton("PADFORWARD")
+    check("gamepad: Start/Menu exits ActionHouse", not ui:IsShown(), tostring(ui:IsShown()))
 
     gamepad:SetActive(false)
     ui.state:StopVisual()

@@ -16,8 +16,6 @@ local BUTTON_TOKENS = {
     PADDLEFT = "S-Tab",
     PADDRIGHT = "Tab",
     PAD1 = "Enter",
-    PAD2 = "Esc",
-    PADBACK = "Esc",
     PAD3 = "v",
     PAD4 = "b",
     PADLSHOULDER = "S-Tab",
@@ -226,6 +224,15 @@ function Gamepad:OnButton(button, isRepeat)
         if token then
             ns.Keymap:OnKey(token, token, isRepeat)
         end
+        return true
+    end
+
+    if not isRepeat and (button == "PAD2" or button == "PADBACK") then
+        ui:GoBack()
+        return true
+    end
+    if not isRepeat and button == "PADFORWARD" then
+        ui:Exit()
         return true
     end
 

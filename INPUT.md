@@ -38,7 +38,8 @@ keyboard input. Do not add controller-specific navigation to panels.
 | D-pad left/right, LB/RB | `S-Tab`/`Tab` |
 | LT/RT | `PageUp`/`PageDown` |
 | A / Cross | `Enter`; accepts normal prompts and opens/actions rows |
-| B / Circle | `Esc`; back, cancel, and close prompts |
+| B / Circle, View/Back | Back: closes the active panel/prompt or returns from item detail; never exits the window |
+| Start/Menu | Exit: closes ActionHouse and cancels staged operations |
 | X / Square | `v`; toggle visual mode |
 | Y / Triangle | `b`; bid or visual buy |
 
@@ -49,6 +50,9 @@ keyboard input. Do not add controller-specific navigation to panels.
   numeric edits, and visual toggles fire once per physical press.
 - Numeric prompts and numeric editors adjust with left/right; A commits and B
   cancels. Free-text fields still require a keyboard.
+- The title bar exposes clickable Back and Exit buttons using the same actions
+  as controller Back and Start/Menu. Exit is distinct from Back and closes the
+  addon window even when a panel is open.
 - On the Blizzard `CANCEL_AUCTION` popup, A follows the same hardware-event
   confirmation path as keyboard `y`, and B follows the cancel path. Confirming
   is still one press per listing, never repeated, and still subject to the

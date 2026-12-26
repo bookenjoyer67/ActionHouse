@@ -277,29 +277,49 @@ function UI:CreateFrame()
     titleBar.badge:SetPoint("LEFT", titleBar.title, "RIGHT", 12, 0)
     setColor(titleBar.badge, COLORS.dim)
 
+    local exitButton = CreateFrame("Button", nil, titleBar)
+    exitButton:SetSize(46, 20)
+    exitButton:SetPoint("RIGHT", -8, 0)
+    exitButton.text = fs(exitButton, "GameFontNormalSmall")
+    exitButton.text:SetAllPoints()
+    exitButton.text:SetText("Exit")
+    exitButton.text:SetJustifyH("CENTER")
+    setColor(exitButton.text, COLORS.dim)
+    exitButton:SetScript("OnClick", function()
+        self:Exit()
+    end)
+    exitButton:SetScript("OnEnter", function()
+        setColor(exitButton.text, COLORS.red)
+    end)
+    exitButton:SetScript("OnLeave", function()
+        setColor(exitButton.text, COLORS.dim)
+    end)
+    self.exitButton = exitButton
+    self.closeButton = exitButton
+
+    local backButton = CreateFrame("Button", nil, titleBar)
+    backButton:SetSize(46, 20)
+    backButton:SetPoint("RIGHT", exitButton, "LEFT", -4, 0)
+    backButton.text = fs(backButton, "GameFontNormalSmall")
+    backButton.text:SetAllPoints()
+    backButton.text:SetText("Back")
+    backButton.text:SetJustifyH("CENTER")
+    setColor(backButton.text, COLORS.dim)
+    backButton:SetScript("OnClick", function()
+        self:GoBack()
+    end)
+    backButton:SetScript("OnEnter", function()
+        setColor(backButton.text, COLORS.gold)
+    end)
+    backButton:SetScript("OnLeave", function()
+        setColor(backButton.text, COLORS.dim)
+    end)
+    self.backButton = backButton
+
     titleBar.hint = fs(titleBar, "GameFontHighlightSmall")
-    titleBar.hint:SetPoint("RIGHT", -36, 0)
+    titleBar.hint:SetPoint("RIGHT", backButton, "LEFT", -12, 0)
     titleBar.hint:SetText("? help    :q quit")
     setColor(titleBar.hint, COLORS.dim)
-
-    local close = CreateFrame("Button", nil, titleBar)
-    close:SetSize(22, 22)
-    close:SetPoint("RIGHT", -8, 0)
-    close.text = fs(close, "GameFontNormal")
-    close.text:SetAllPoints()
-    close.text:SetText("x")
-    close.text:SetJustifyH("CENTER")
-    setColor(close.text, COLORS.dim)
-    close:SetScript("OnClick", function()
-        self:RequestClose()
-    end)
-    close:SetScript("OnEnter", function()
-        setColor(close.text, COLORS.red)
-    end)
-    close:SetScript("OnLeave", function()
-        setColor(close.text, COLORS.dim)
-    end)
-    self.closeButton = close
 
     local tabBar = CreateFrame("Frame", nil, frame)
     self.tabBar = tabBar
@@ -601,15 +621,20 @@ function UI:LayoutTextScale()
             self.titleBar.badge:ClearAllPoints()
             self.titleBar.badge:SetPoint("LEFT", self.titleBar.title, "RIGHT", S(12), 0)
         end
+        if self.exitButton then
+            self.exitButton:SetSize(S(46), S(20))
+            self.exitButton:ClearAllPoints()
+            self.exitButton:SetPoint("RIGHT", -S(8), 0)
+        end
+        if self.backButton then
+            self.backButton:SetSize(S(46), S(20))
+            self.backButton:ClearAllPoints()
+            self.backButton:SetPoint("RIGHT", self.exitButton, "LEFT", -S(4), 0)
+        end
         if self.titleBar.hint then
             self.titleBar.hint:ClearAllPoints()
-            self.titleBar.hint:SetPoint("RIGHT", -S(36), 0)
+            self.titleBar.hint:SetPoint("RIGHT", self.backButton or self.titleBar, "LEFT", -S(12), 0)
         end
-    end
-    if self.closeButton then
-        self.closeButton:SetSize(S(22), S(22))
-        self.closeButton:ClearAllPoints()
-        self.closeButton:SetPoint("RIGHT", -S(8), 0)
     end
 
     if self.tabBar then
@@ -4683,6 +4708,24 @@ function UI:Back()
         return
     end
     self:SetMessage("Nothing to go back to.")
+end
+
+function UI:GoBack()
+    if self.prompt and self.prompt:IsShown() then
+        self.prompt:Close(true)
+        return
+    end
+    if self:IsScanLocked() or (self.state and self.state.mode ~= "NORMAL") then
+        ns.Keymap:OnKey("Esc", "ESCAPE", false)
+        self:FocusKeys()
+        return
+    end
+    self:Back()
+    self:FocusKeys()
+end
+
+function UI:Exit()
+    self:CloseAH()
 end
 
 function UI:RefreshAll()
