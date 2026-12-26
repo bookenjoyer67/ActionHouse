@@ -26,6 +26,36 @@ Panel-specific exceptions:
 - Text editors consume their own keys before navigation; typing letters or
   digits in an editor must never move rows or switch tabs.
 
+## Gamepad
+
+Gamepad buttons arrive through `OnGamePadButtonDown` on the focused input frame
+and are translated by `Util/Gamepad.lua` into the same `Keymap:OnKey` tokens as
+keyboard input. Do not add controller-specific navigation to panels.
+
+| Button | Action |
+| --- | --- |
+| D-pad up/down | `Up`/`Down`; hold repeats after a delay |
+| D-pad left/right, LB/RB | `S-Tab`/`Tab` |
+| LT/RT | `PageUp`/`PageDown` |
+| A / Cross | `Enter`; accepts normal prompts and opens/actions rows |
+| B / Circle | `Esc`; back, cancel, and close prompts |
+| X / Square | `v`; toggle visual mode |
+| Y / Triangle | `b`; bid or visual buy |
+
+- Controller activity switches confirmation hints to controller labels; a
+  keyboard press switches them back. Keyboard and mouse remain active.
+- Directional hold-repeat never runs in prompts, numeric editors, normal
+  confirmations, protected prompts, or while the list is hidden. Confirmations,
+  numeric edits, and visual toggles fire once per physical press.
+- Numeric prompts and numeric editors adjust with left/right; A commits and B
+  cancels. Free-text fields still require a keyboard.
+- The Blizzard `CANCEL_AUCTION` popup cannot be accepted by an addon gamepad
+  handler: A shows a message, B cancels, and `y` or the native button remains
+  the confirmation path. Normal buy confirmations keep their existing
+  protected-action guards.
+- New input tests use `InputSim.simulateGamepadButton` (including the optional
+  hold timings), not private scripts.
+
 ## Focus and precedence
 
 Key precedence is fixed in `Keymap.lua`:
@@ -92,6 +122,9 @@ exercise them through simulated input, not by reading private script tables.
   scrolls unless the pointer is over a value box.
 - A single click on a row selects it; dragging across rows enters visual mode;
   middle click still maps to Backspace/back.
+- Gamepad D-pad and shoulder aliases reach the same panels through the shared
+  canonical tokens; held directions stop on release, hide, focus loss, and
+  disconnects.
 - No movement aliases are handled only in one panel when another list panel
   shares the same action.
 - Plugin-contributed main tabs use the same main-list navigation, filter, sort,

@@ -921,6 +921,7 @@ local files = {
     "Theme.lua",
     "Util/Money.lua",
     "Util/Keys.lua",
+    "Util/Gamepad.lua",
     "Fonts.lua",
     "State.lua",
     "Settings.lua",
@@ -1432,6 +1433,16 @@ end
 function InputSim.pressKey(key)
     catcher.__heldKeys = {}
     keyDown(catcher, key)
+end
+function InputSim.simulateGamepadButton(button, frame, hold)
+    frame = frame or catcher
+    InputSim.fire(frame, "OnGamePadButtonDown", button)
+    if hold then
+        for _, elapsed in ipairs(hold) do
+            InputSim.fire(ns.Gamepad.driver, "OnUpdate", elapsed)
+        end
+    end
+    InputSim.fire(frame, "OnGamePadButtonUp", button)
 end
 
 shiftDown = true
@@ -12874,6 +12885,164 @@ RunSettingsAndPluginsTests()
 
 RunCategorySheetTests()
 
+
+function InputSim.runGamepadContractTests()
+    local ui = ns.UI
+    local gamepad = ns.Gamepad
+    ui:ShowDemo()
+    ui:SetTab("buy")
+    flushTimers()
+
+    gamepad:SetActive(false)
+    local accepted = 0
+    local cancelled = 0
+    ui.confirm:Open("Pad confirm", function()
+        accepted = accepted + 1
+    end, function()
+        cancelled = cancelled + 1
+    end, "NORMAL")
+    check(
+        "gamepad: keyboard hint remains the default",
+        ui.confirm.hint:GetText():find("Enter / Space", 1, true) ~= nil
+            and ui.confirm.hint:GetText():find("Cross", 1, true) == nil,
+        ui.confirm.hint:GetText()
+    )
+    InputSim.simulateGamepadButton("PAD2")
+    check(
+        "gamepad: B cancels a normal confirmation and activates controller hints",
+        cancelled == 1 and not ui.confirm:IsShown() and gamepad:IsActive(),
+        tostring(cancelled) .. "/" .. tostring(ui.confirm:IsShown()) .. "/" .. tostring(gamepad:IsActive())
+    )
+    ui.confirm:Open("Pad confirm", function()
+        accepted = accepted + 1
+    end, function()
+        cancelled = cancelled + 1
+    end, "NORMAL")
+    check(
+        "gamepad: confirmation advertises controller buttons",
+        ui.confirm.hint:GetText():find("A / Cross", 1, true) ~= nil
+            and ui.confirm.hint:GetText():find("B / Circle", 1, true) ~= nil,
+        ui.confirm.hint:GetText()
+    )
+    InputSim.pressKey("k")
+    check(
+        "gamepad: keyboard activity switches an open confirmation hint back",
+        not gamepad:IsActive()
+            and ui.confirm.hint:GetText():find("Enter / Space", 1, true) ~= nil
+            and ui.confirm:IsShown(),
+        ui.confirm.hint:GetText()
+    )
+    InputSim.simulateGamepadButton("PAD1")
+    check(
+        "gamepad: A accepts a normal confirmation",
+        accepted == 1 and not ui.confirm:IsShown() and gamepad:IsActive(),
+        tostring(accepted) .. "/" .. tostring(ui.confirm:IsShown())
+    )
+
+    ui:SetTab("buy")
+    ui.state:StopVisual()
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButton("PADDDOWN")
+    check("gamepad: D-pad down moves one row", ui.state.cursor == 2, tostring(ui.state.cursor))
+    InputSim.simulateGamepadButton("PADDUP")
+    check("gamepad: D-pad up moves one row", ui.state.cursor == 1, tostring(ui.state.cursor))
+    local rows = ui.state:GetRowCount()
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButton("PADDDOWN", catcher, { 0.4, 0.12 })
+    local expected = math.min(rows, 4)
+    check(
+        "gamepad: held D-pad repeats and release stops it",
+        ui.state.cursor == expected,
+        tostring(ui.state.cursor) .. "/" .. tostring(expected)
+    )
+    InputSim.fire(ns.Gamepad.driver, "OnUpdate", 1)
+    check(
+        "gamepad: released D-pad does not keep moving",
+        ui.state.cursor == expected,
+        tostring(ui.state.cursor) .. "/" .. tostring(expected)
+    )
+
+    InputSim.simulateGamepadButton("PADDRIGHT")
+    check("gamepad: D-pad right advances tabs", ui.state.tab ~= "buy", tostring(ui.state.tab))
+    InputSim.simulateGamepadButton("PADDLEFT")
+    check("gamepad: D-pad left returns to the previous tab", ui.state.tab == "buy", tostring(ui.state.tab))
+    InputSim.simulateGamepadButton("PAD3")
+    check("gamepad: X toggles visual mode", ui.state.mode == "VISUAL", tostring(ui.state.mode))
+    InputSim.simulateGamepadButton("PAD3")
+    check("gamepad: X leaves visual mode", ui.state.mode == "NORMAL", tostring(ui.state.mode))
+
+    local quantity = nil
+    ui.prompt:Open("qty", "1", "qty", function(text)
+        quantity = text
+    end)
+    flushTimers()
+    local promptEdit = ui.prompt.edit
+    InputSim.simulateGamepadButton("PADDRIGHT", promptEdit)
+    InputSim.simulateGamepadButton("PADDRIGHT", promptEdit)
+    check(
+        "gamepad: quantity prompt increments without typing",
+        promptEdit:GetText() == "3",
+        tostring(promptEdit:GetText())
+    )
+    InputSim.simulateGamepadButton("PADDLEFT", promptEdit)
+    check(
+        "gamepad: quantity prompt decrements without typing",
+        promptEdit:GetText() == "2",
+        tostring(promptEdit:GetText())
+    )
+    InputSim.simulateGamepadButton("PAD1", promptEdit)
+    flushTimers()
+    check(
+        "gamepad: A submits the quantity prompt",
+        quantity == "2" and not ui.prompt:IsShown(),
+        tostring(quantity) .. "/" .. tostring(ui.prompt:IsShown())
+    )
+
+    local submitted = false
+    ui.prompt:Open("qty", "4", "qty", function()
+        submitted = true
+    end)
+    flushTimers()
+    InputSim.simulateGamepadButton("PAD2", ui.prompt.edit)
+    flushTimers()
+    check(
+        "gamepad: B closes a prompt without submitting",
+        not submitted and not ui.prompt:IsShown(),
+        tostring(submitted) .. "/" .. tostring(ui.prompt:IsShown())
+    )
+
+    local cancelCalls = #(calls.cancelAuctions or {})
+    local protectedCancelled = false
+    local promptShown = ns.ProtectedActions:ShowCancelPrompt(777, {
+        onCancelled = function()
+            protectedCancelled = true
+        end,
+    }, "NORMAL")
+    flushTimers()
+    InputSim.simulateGamepadButton("PAD1")
+    check(
+        "gamepad: A never confirms a protected cancellation",
+        promptShown and ns.ProtectedActions:HasCancelPrompt()
+            and #(calls.cancelAuctions or {}) == cancelCalls
+            and ui.messageText:find("Controller cannot confirm", 1, true) ~= nil,
+        tostring(promptShown) .. "/" .. tostring(ns.ProtectedActions:HasCancelPrompt()) .. "/" .. tostring(ui.messageText)
+    )
+    InputSim.simulateGamepadButton("PAD2")
+    flushTimers()
+    check(
+        "gamepad: B cancels a protected cancellation prompt",
+        protectedCancelled and not ns.ProtectedActions:HasCancelPrompt(),
+        tostring(protectedCancelled) .. "/" .. tostring(ns.ProtectedActions:HasCancelPrompt())
+    )
+
+    gamepad:SetActive(false)
+    ui.state:StopVisual()
+    ui:SetTab("buy")
+    ui:Hide()
+    flushTimers()
+end
+InputSim.runGamepadContractTests()
+
 function InputSim.runContractTests()
     local function send(token)
         if token == "Tab" then
@@ -13443,5 +13612,6 @@ function InputSim.runContractTests()
     flushTimers()
 end
 InputSim.runContractTests()
+InputSim.runGamepadContractTests()
 
 io.write("smoke_ui: ", count, " checks passed\n")

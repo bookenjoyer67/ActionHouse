@@ -108,6 +108,9 @@ function Prompt:New(parent)
         end
     end)
     self.edit:SetScript("OnKeyDown", function(_, key)
+        if ns.Gamepad then
+            ns.Gamepad:SetActive(false)
+        end
         if key == "SPACE" and self.historyKey == "qty" then
             self:Submit()
         elseif key == "UP" then
@@ -126,6 +129,10 @@ function Prompt:New(parent)
             ns.UI:UpdateStatus()
         end
     end)
+
+    if ns.Gamepad then
+        ns.Gamepad:Attach(self.edit)
+    end
 
     self.historyIndex = nil
     self.suggest = false
@@ -376,6 +383,40 @@ function Prompt:Submit()
             ns.UI:FocusKeys()
         end
     end
+end
+
+function Prompt:AdjustQuantity(delta)
+    local text = self.edit:GetText() or ""
+    local current = tonumber(text:match("^%d+$")) or 1
+    local nextValue = math.max(1, current + (tonumber(delta) or 0))
+    text = tostring(nextValue)
+    self.edit:SetText(text)
+    if self.edit.SetCursorPosition then
+        self.edit:SetCursorPosition(#text)
+    end
+end
+
+function Prompt:GamepadButton(button, isRepeat)
+    if isRepeat then
+        return true
+    end
+    if button == "PAD1" then
+        self:Submit()
+    elseif button == "PAD2" or button == "PADBACK" then
+        self:Close(true)
+    elseif button == "PADDLEFT" or button == "PADDRIGHT" then
+        local text = self.edit:GetText() or ""
+        if text:match("^%s*%d+%s*$") then
+            self:AdjustQuantity(button == "PADDRIGHT" and 1 or -1)
+        end
+    elseif self.historyKey == "qty" then
+        if button == "PADDUP" then
+            self:History(-1)
+        elseif button == "PADDDOWN" then
+            self:History(1)
+        end
+    end
+    return true
 end
 
 function Prompt:History(direction)

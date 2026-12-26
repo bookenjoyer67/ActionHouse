@@ -247,6 +247,9 @@ function Filters:New(parent)
     self.editorBox:SetFontObject(ChatFontNormal)
     ns.Fonts:Attach(self.editorBox)
     self.editorBox:SetTextInsets(1, 1, 0, 0)
+    if ns.Gamepad then
+        ns.Gamepad:Attach(self.editorBox)
+    end
     self.editorBox:SetScript("OnEnterPressed", function()
         self:CommitLevelEdit()
     end)

@@ -1,0 +1,242 @@
+local ADDON_NAME, ns = ...
+
+local Gamepad = {}
+ns.Gamepad = Gamepad
+
+Gamepad.active = false
+Gamepad.repeatButton = nil
+Gamepad.repeatElapsed = 0
+Gamepad.repeatWait = 0
+Gamepad.REPEAT_DELAY = 0.4
+Gamepad.REPEAT_INTERVAL = 0.12
+
+local BUTTON_TOKENS = {
+    PADDUP = "Up",
+    PADDDOWN = "Down",
+    PADDLEFT = "S-Tab",
+    PADDRIGHT = "Tab",
+    PAD1 = "Enter",
+    PAD2 = "Esc",
+    PADBACK = "Esc",
+    PAD3 = "v",
+    PAD4 = "b",
+    PADLSHOULDER = "S-Tab",
+    PADRSHOULDER = "Tab",
+    PADLTRIGGER = "PageUp",
+    PADRTRIGGER = "PageDown",
+}
+
+local EDITOR_TOKENS = {
+    PAD1 = "Enter",
+    PAD2 = "Esc",
+    PADBACK = "Esc",
+    PADDLEFT = "-",
+    PADDRIGHT = "+",
+    PAD3 = "Backspace",
+}
+
+local REPEATABLE = {
+    PADDUP = true,
+    PADDDOWN = true,
+    PADLTRIGGER = true,
+    PADRTRIGGER = true,
+}
+
+local function protectedPrompt()
+    return ns.ProtectedActions and ns.ProtectedActions.HasCancelPrompt and ns.ProtectedActions:HasCancelPrompt()
+end
+
+local function editingNumber(ui)
+    if ui.filtersPanel and ui.filtersPanel.IsEditingText and ui.filtersPanel:IsEditingText() then
+        return true
+    end
+    if ui.settingsPanel and ui.settingsPanel.EditingPage then
+        local page = ui.settingsPanel:EditingPage()
+        if page and page.IsEditingText and page:IsEditingText() then
+            return true
+        end
+    end
+    return false
+end
+
+function Gamepad:IsActive()
+    return self.active == true
+end
+
+function Gamepad:SetActive(active)
+    active = active == true
+    if self.active == active then
+        return
+    end
+    self.active = active
+    if not active and self.driver then
+        self:StopRepeat()
+    end
+    if ns.UI and ns.UI.RefreshInputHints then
+        ns.UI:RefreshInputHints()
+    end
+end
+
+function Gamepad:Attach(frame)
+    if type(frame) ~= "table" or rawget(frame, "__ahGamepadAttached") then
+        return
+    end
+    rawset(frame, "__ahGamepadAttached", true)
+    if frame.EnableGamePadButton then
+        frame:EnableGamePadButton(true)
+    end
+    frame:SetScript("OnGamePadButtonDown", function(_, button)
+        self:OnButton(button, false)
+    end)
+    frame:SetScript("OnGamePadButtonUp", function(_, button)
+        self:OnButtonUp(button)
+    end)
+end
+
+function Gamepad:Init()
+    if self.driver then
+        return
+    end
+    local driver = CreateFrame("Frame")
+    self.driver = driver
+    driver:SetScript("OnUpdate", function(_, elapsed)
+        self:OnUpdate(elapsed)
+    end)
+    driver:SetScript("OnEvent", function(_, event)
+        if event == "GAME_PAD_CONNECTED" or event == "GAME_PAD_DISCONNECTED" then
+            self:StopRepeat()
+            if event == "GAME_PAD_DISCONNECTED" then
+                self:SetActive(false)
+            end
+        end
+    end)
+    if driver.RegisterEvent then
+        pcall(driver.RegisterEvent, driver, "GAME_PAD_CONNECTED")
+        pcall(driver.RegisterEvent, driver, "GAME_PAD_DISCONNECTED")
+    end
+end
+
+function Gamepad:HasInputFocus()
+    local focus = rawget(_G, "GetCurrentKeyBoardFocus")
+    focus = type(focus) == "function" and focus() or nil
+    if not focus then
+        return false
+    end
+    local ui = ns.UI
+    if focus == ui.catcher then
+        return true
+    end
+    if ui.prompt and focus == ui.prompt.edit then
+        return true
+    end
+    if ui.filtersPanel and focus == ui.filtersPanel.editorBox then
+        return true
+    end
+    if ui.settingsPanel then
+        local page = ui.settingsPanel.EditingPage and ui.settingsPanel:EditingPage()
+        if page and focus == page.editorBox then
+            return true
+        end
+    end
+    return false
+end
+
+function Gamepad:CanRepeat()
+    local ui = ns.UI
+    if not ui or not ui:IsShown() or not ui.state then
+        return false
+    end
+    if ui:IsScanLocked() or ui:IsPromptOpen() or protectedPrompt() then
+        return false
+    end
+    if ui.state.mode == "CONFIRM" or editingNumber(ui) then
+        return false
+    end
+    return self:HasInputFocus()
+end
+
+function Gamepad:StartRepeat(button)
+    self.repeatButton = button
+    self.repeatElapsed = 0
+    self.repeatWait = self.REPEAT_DELAY
+end
+
+function Gamepad:StopRepeat()
+    self.repeatButton = nil
+    self.repeatElapsed = 0
+    self.repeatWait = 0
+end
+
+function Gamepad:OnButtonUp(button)
+    if self.repeatButton == button then
+        self:StopRepeat()
+    end
+end
+
+function Gamepad:OnUpdate(elapsed)
+    if not self.repeatButton then
+        return
+    end
+    self.repeatElapsed = self.repeatElapsed + (tonumber(elapsed) or 0)
+    if self.repeatElapsed < self.repeatWait then
+        return
+    end
+    if not self:CanRepeat() then
+        self:StopRepeat()
+        return
+    end
+    local button = self.repeatButton
+    self.repeatElapsed = 0
+    self.repeatWait = self.REPEAT_INTERVAL
+    self:OnButton(button, true)
+end
+
+function Gamepad:OnButton(button, isRepeat)
+    if type(button) ~= "string" then
+        return false
+    end
+    self:SetActive(true)
+    if not isRepeat then
+        self:StopRepeat()
+    end
+    local ui = ns.UI
+    if not ui or not ui.frame or not ui:IsShown() then
+        self:StopRepeat()
+        return true
+    end
+
+    if protectedPrompt() then
+        if not isRepeat and (button == "PAD2" or button == "PADBACK") then
+            ns.Keymap:OnKey("Esc", "ESCAPE", false)
+        elseif not isRepeat and button == "PAD1" then
+            ui:SetMessage("Controller cannot confirm this action. Press y or click Confirm; B cancels.")
+            ui:UpdateStatus()
+        end
+        return true
+    end
+
+    if ui:IsPromptOpen() then
+        if ui.prompt and ui.prompt.GamepadButton then
+            ui.prompt:GamepadButton(button, isRepeat)
+        end
+        return true
+    end
+
+    if editingNumber(ui) then
+        local token = EDITOR_TOKENS[button]
+        if token then
+            ns.Keymap:OnKey(token, token, isRepeat)
+        end
+        return true
+    end
+
+    local token = BUTTON_TOKENS[button]
+    if not token then
+        return false
+    end
+    ns.Keymap:OnKey(token, button, isRepeat)
+    if not isRepeat and REPEATABLE[button] and self:CanRepeat() then
+        self:StartRepeat(button)
+    end
+    return true
+end

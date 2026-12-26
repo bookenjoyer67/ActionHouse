@@ -22,6 +22,7 @@
 
 ## Unreleased
 
+- Add controller navigation and actions: D-pad rows/tabs, A accept, B back, X visual mode, Y bid/buy, shoulder/page controls, numeric prompt adjustment, device-aware confirmation hints, and repeated-direction handling
 - Buy every available item in selected non-commodity rows from visual mode without a quantity prompt
 - Disable the experimental Deal Finder companion addon by default; enable it in the AddOns list to try it
 - Add the ActionHouse: Deal Finder companion addon with Flip and Vendor main tabs

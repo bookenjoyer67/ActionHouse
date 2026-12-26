@@ -37,6 +37,7 @@ _G.GetNormalizedRealmName = nil
 ns.Compat.ahOpen = true
 loadModule("Util/Money.lua")
 loadModule("Util/Keys.lua")
+loadModule("Util/Gamepad.lua")
 loadModule("CancelService.lua")
 loadModule("ProtectedActions.lua")
 loadModule("State.lua")

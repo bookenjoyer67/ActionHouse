@@ -22,6 +22,7 @@ Throttle.lua
 Theme.lua
 Util/Money.lua
 Util/Keys.lua
+Util/Gamepad.lua
 Util/Icons.lua
 Fonts.lua
 State.lua

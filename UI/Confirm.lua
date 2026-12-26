@@ -6,7 +6,15 @@ ns.UI = ns.UI or {}
 ns.UI.Confirm = Confirm
 
 local COLORS = ns.Theme:Current()
-local DEFAULT_HINT = "|cff7cfc00y / Enter / Space|r confirm    |cffff6060n / Esc|r cancel"
+local KEYBOARD_HINT = "|cff7cfc00y / Enter / Space|r confirm    |cffff6060n / Esc|r cancel"
+local GAMEPAD_HINT = "|cff7cfc00A / Cross|r confirm    |cffff6060B / Circle|r cancel"
+
+local function defaultHint()
+    if ns.Gamepad and ns.Gamepad:IsActive() then
+        return GAMEPAD_HINT
+    end
+    return KEYBOARD_HINT
+end
 
 function Confirm:StyleButton(button)
     local color = button.kind == "confirm" and COLORS.green or COLORS.red
@@ -117,7 +125,7 @@ function Confirm:New(parent)
 
     self.hint = ns.Fonts:Create(self.frame, "ARTWORK", "GameFontHighlightSmall")
     self.hint:SetPoint("BOTTOMLEFT", 16, 52)
-    self.hint:SetText(DEFAULT_HINT)
+    self.hint:SetText(defaultHint())
     self.hint:SetTextColor(COLORS.dim[1], COLORS.dim[2], COLORS.dim[3])
 
     self.cancelButton = self:CreateButton("cancel", "Cancel", function()
@@ -185,13 +193,23 @@ function Confirm:IsShown()
 end
 
 function Confirm:SetHint(text)
+    self.hintCustom = text ~= nil
     if self.hint then
-        self.hint:SetText(text or DEFAULT_HINT)
+        self.hint:SetText(text or defaultHint())
     end
 end
 
 function Confirm:ResetHint()
-    self:SetHint(DEFAULT_HINT)
+    self.hintCustom = false
+    if self.hint then
+        self.hint:SetText(defaultHint())
+    end
+end
+
+function Confirm:RefreshInputHint()
+    if self.hint and not self.hintCustom then
+        self.hint:SetText(defaultHint())
+    end
 end
 
 function Confirm:Open(text, onYes, onNo, returnMode, meta)
