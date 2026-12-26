@@ -13012,27 +13012,36 @@ function InputSim.runGamepadContractTests()
     )
 
     local cancelCalls = #(calls.cancelAuctions or {})
-    local protectedCancelled = false
+    local protectedAccepted = false
     local promptShown = ns.ProtectedActions:ShowCancelPrompt(777, {
+        onAccepted = function()
+            protectedAccepted = true
+        end,
+    }, "NORMAL")
+    flushTimers()
+    InputSim.simulateGamepadButton("PAD1")
+    flushTimers()
+    check(
+        "gamepad: A confirms a protected cancellation once",
+        promptShown and protectedAccepted
+            and not ns.ProtectedActions:HasCancelPrompt()
+            and #(calls.cancelAuctions or {}) == cancelCalls + 1,
+        tostring(promptShown) .. "/" .. tostring(protectedAccepted) .. "/" .. tostring(ns.ProtectedActions:HasCancelPrompt()) .. "/" .. tostring(#(calls.cancelAuctions or {}))
+    )
+
+    local protectedCancelled = false
+    promptShown = ns.ProtectedActions:ShowCancelPrompt(778, {
         onCancelled = function()
             protectedCancelled = true
         end,
     }, "NORMAL")
     flushTimers()
-    InputSim.simulateGamepadButton("PAD1")
-    check(
-        "gamepad: A never confirms a protected cancellation",
-        promptShown and ns.ProtectedActions:HasCancelPrompt()
-            and #(calls.cancelAuctions or {}) == cancelCalls
-            and ui.messageText:find("Controller cannot confirm", 1, true) ~= nil,
-        tostring(promptShown) .. "/" .. tostring(ns.ProtectedActions:HasCancelPrompt()) .. "/" .. tostring(ui.messageText)
-    )
     InputSim.simulateGamepadButton("PAD2")
     flushTimers()
     check(
         "gamepad: B cancels a protected cancellation prompt",
-        protectedCancelled and not ns.ProtectedActions:HasCancelPrompt(),
-        tostring(protectedCancelled) .. "/" .. tostring(ns.ProtectedActions:HasCancelPrompt())
+        promptShown and protectedCancelled and not ns.ProtectedActions:HasCancelPrompt(),
+        tostring(promptShown) .. "/" .. tostring(protectedCancelled) .. "/" .. tostring(ns.ProtectedActions:HasCancelPrompt())
     )
 
     gamepad:SetActive(false)

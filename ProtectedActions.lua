@@ -8,7 +8,7 @@ ProtectedActions.popupHookInstalled = false
 
 local CANCEL_POPUP_HINT = "|cff7cfc00y / Enter / Space|r confirm    |cffff6060n / Esc|r cancel"
 local CANCEL_POPUP_HINT_MARK = "|cff7cfc00y / Enter / Space|r confirm"
-local CANCEL_POPUP_PAD_HINT = "Controller: B / Circle cancels; confirming requires y or click."
+local CANCEL_POPUP_PAD_HINT = "Controller: A / Cross confirms, B / Circle cancels."
 
 local function appendPopupHint(dialog)
     if type(dialog) ~= "table" then

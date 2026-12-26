@@ -206,11 +206,10 @@ function Gamepad:OnButton(button, isRepeat)
     end
 
     if protectedPrompt() then
-        if not isRepeat and (button == "PAD2" or button == "PADBACK") then
+        if not isRepeat and button == "PAD1" then
+            ns.Keymap:OnKey("y", "y", false)
+        elseif not isRepeat and (button == "PAD2" or button == "PADBACK") then
             ns.Keymap:OnKey("Esc", "ESCAPE", false)
-        elseif not isRepeat and button == "PAD1" then
-            ui:SetMessage("Controller cannot confirm this action. Press y or click Confirm; B cancels.")
-            ui:UpdateStatus()
         end
         return true
     end
