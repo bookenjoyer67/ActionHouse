@@ -8,6 +8,7 @@ ProtectedActions.popupHookInstalled = false
 
 local CANCEL_POPUP_HINT = "|cff7cfc00y / Enter / Space|r confirm    |cffff6060n / Esc|r cancel"
 local CANCEL_POPUP_HINT_MARK = "|cff7cfc00y / Enter / Space|r confirm"
+local CANCEL_POPUP_PAD_HINT = "Controller: B / Circle cancels; confirming requires y or click."
 
 local function appendPopupHint(dialog)
     if type(dialog) ~= "table" then
@@ -46,7 +47,7 @@ local function appendPopupHint(dialog)
     if text ~= "" then
         text = text .. "\n\n"
     end
-    pcall(target.SetText, target, text .. CANCEL_POPUP_HINT)
+    pcall(target.SetText, target, text .. CANCEL_POPUP_HINT .. "\n" .. CANCEL_POPUP_PAD_HINT)
     if type(dialog.Resize) == "function" then
         pcall(dialog.Resize, dialog)
     end

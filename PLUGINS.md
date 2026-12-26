@@ -281,6 +281,6 @@ handle:AddMainTab({
 
 ## Keys and mouse
 
-A page receives key tokens such as `j`, `k`, `Enter`, `Space`, `Left`, `Right`, `Up`, and `Down`. `Esc` closes the panel, and `h`/`l` switch panel tabs, so pages should use arrow keys for internal left/right movement. Route mouse clicks and wheel events on your own controls; ActionHouse does not interpret them for plugin content. See `INPUT.md` for the shared input and navigation contract.
+A page receives key tokens such as `j`, `k`, `Enter`, `Space`, `Left`, `Right`, `Up`, and `Down`. Gamepad buttons are translated by core into these same tokens, so pages do not handle controller buttons separately. `Esc` closes the panel, and `h`/`l` switch panel tabs, so pages should use arrow keys for internal left/right movement. Route mouse clicks and wheel events on your own controls; ActionHouse does not interpret them for plugin content. See `INPUT.md` for the shared input and navigation contract.
 
 The separate `ActionHouse_CheapUpgrades` addon is the reference implementation for a scrollable page, sorting, selection, mouse controls, prompts, tooltips, and the `searchBuy` and `toggleFavorite` requests. The separate `ActionHouse_DealFinder` addon is the reference implementation for plugin main tabs, read-only Buy snapshots, settings, commands, status lines, and disable/unregister cleanup. The separate `ActionHouse_Auctionator` addon contributes settings, commands/status, and market/scan providers without a page.

@@ -1007,9 +1007,16 @@ function UI:CreateKeyCatcher()
     if catcher.EnableKeyboard then
         catcher:EnableKeyboard(true)
     end
+    if ns.Gamepad then
+        ns.Gamepad:Init()
+        ns.Gamepad:Attach(catcher)
+    end
 
     catcher.__heldKeys = {}
     catcher:SetScript("OnKeyDown", function(self, key)
+        if ns.Gamepad then
+            ns.Gamepad:SetActive(false)
+        end
         if self.SetPropagateKeyboardInput then
             self:SetPropagateKeyboardInput(false)
         end
@@ -1136,6 +1143,12 @@ function UI:IsShown()
     return self.frame and self.frame:IsShown()
 end
 
+function UI:RefreshInputHints()
+    if self.confirm and self.confirm.RefreshInputHint then
+        self.confirm:RefreshInputHint()
+    end
+end
+
 function UI:IsLive()
     return ns.Auction ~= nil and not self.state.demo and self.state.tab == "buy"
 end
@@ -1245,6 +1258,9 @@ function UI:FocusKeys()
 end
 
 function UI:ReleaseKeys()
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     if self.catcher then
         self.catcher:ClearFocus()
     end
@@ -5275,6 +5291,9 @@ function UI:CloseAH()
 end
 
 function UI:Hide()
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     if ns.Auction and ns.Auction.ownCancel and ns.Auction.AbortOwnCancel then
         ns.Auction:AbortOwnCancel(nil)
     end

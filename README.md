@@ -183,6 +183,7 @@ Auctionator remains a full companion addon; ActionHouse never edits Auctionator'
 - Command line with completion and history.
 - `y`/`n` confirmations for buying, bidding, and cancelling, with clickable Confirm and Cancel buttons. `Enter` and `Space` also accept, and `n`/`Esc` cancels.
 - Keyboard capture pauses in combat.
+- Gamepad control maps D-pad/stick directions, face buttons, and shoulders to the same navigation and actions. Hold up/down to repeat, use left/right for numeric prompts and editors, and note that free-text entry and Blizzard's protected cancel confirmation still require the keyboard or mouse. See `INPUT.md` for the full mapping.
 - Window position, text size, history, and settings persist.
 
 ## Keymap
