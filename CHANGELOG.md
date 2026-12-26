@@ -24,6 +24,7 @@
 
 - Add controller navigation and actions: D-pad rows/tabs, A accept, B back, X visual mode, Y bid/buy, shoulder/page controls, numeric prompt adjustment, device-aware confirmation hints, and repeated-direction handling
 - Let controller A confirm the protected auction-cancellation prompt through the same guarded hardware-event path as keyboard y
+- Add Back and Exit controls: controller B/View goes back, Start/Menu exits ActionHouse, and the title bar exposes matching clickable buttons
 - Buy every available item in selected non-commodity rows from visual mode without a quantity prompt
 - Disable the experimental Deal Finder companion addon by default; enable it in the AddOns list to try it
 - Add the ActionHouse: Deal Finder companion addon with Flip and Vendor main tabs
