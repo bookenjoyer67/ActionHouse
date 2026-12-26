@@ -49,10 +49,10 @@ keyboard input. Do not add controller-specific navigation to panels.
   numeric edits, and visual toggles fire once per physical press.
 - Numeric prompts and numeric editors adjust with left/right; A commits and B
   cancels. Free-text fields still require a keyboard.
-- The Blizzard `CANCEL_AUCTION` popup cannot be accepted by an addon gamepad
-  handler: A shows a message, B cancels, and `y` or the native button remains
-  the confirmation path. Normal buy confirmations keep their existing
-  protected-action guards.
+- On the Blizzard `CANCEL_AUCTION` popup, A follows the same hardware-event
+  confirmation path as keyboard `y`, and B follows the cancel path. Confirming
+  is still one press per listing, never repeated, and still subject to the
+  existing protected-action and blocked-action guards.
 - New input tests use `InputSim.simulateGamepadButton` (including the optional
   hold timings), not private scripts.
 
