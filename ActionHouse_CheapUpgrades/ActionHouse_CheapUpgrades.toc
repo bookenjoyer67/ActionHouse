@@ -2,7 +2,7 @@
 ## Title: ActionHouse: Cheap Upgrades
 ## Notes: Cheap Upgrades suggestions inside ActionHouse's Plugins panel.
 ## Author: Argus
-## Version: 1.1.2
+## Version: 1.1.3
 ## X-License: MIT
 ## Dependencies: ActionHouse, CheapUpgrades
 ## Category: Auction House
