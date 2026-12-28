@@ -6,3 +6,6 @@
 .release-notes.md
 .release-pkgmeta.yaml
 dist/
+
+# Private agent notes (local only)
+AGENTS.md
