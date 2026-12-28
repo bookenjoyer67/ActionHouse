@@ -689,7 +689,7 @@ local COMMANDS = {
     {
         name = "update",
         usage = "update [on|off]",
-        desc = "Show or change in-game notices when another ActionHouse user has a newer version.",
+        desc = "Show or change in-game notices when another ActionHouse player has a newer version.",
         complete = function()
             return { "on", "off" }
         end,

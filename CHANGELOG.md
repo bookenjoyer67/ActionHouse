@@ -154,7 +154,7 @@
 - Release session caches on auction house close
 - Keep previous owned market labels during refresh
 - Reset owned market checks when leaving the tab
-- Show market scan progress and yield to user actions
+- Show market scan progress and yield to player actions
 - Refresh owned data before pricing and expire stale market labels
 - Undercut competitive own listings when posting
 
@@ -191,7 +191,7 @@
 - Reduce persistent memory: price history is stored as packed numeric arrays with no sample-table unpacking on reads, capped at 500 items × 30 samples and 45 days; the item index is capped at 5,000 entries at insertion time, and item-index session caches are released when the auction house closes.
 - Drop auction-house session caches when the auction house closes, compact Owned market results to per-price summaries, and report market/session cache sizes in `:mem`.
 - Switching away from and back to Owned keeps the existing market labels and resumes the background queue without restarting completed checks; manual Owned refresh (`r`) forces a fresh scan.
-- Replace the automatic Owned Auctionator scan with an interruptible market scan that shows progress and pause state in the status bar and yields to user auction-house operations.
+- Replace the automatic Owned Auctionator scan with an interruptible market scan that shows progress and pause state in the status bar and yields to player auction-house operations.
 - Never undercut from stale owned data when auto-pricing: refresh owned listings before applying the competitive self-undercut rule, and fall back to not undercutting if freshness cannot be confirmed.
 - Refresh Owned market checks after listing changes and every 30 seconds while keeping the last known label visible until its replacement arrives.
 - When auto-pricing a new stack, undercut an own listing by 1 copper if another seller is also at that exact price; untouched manual prices and uncontested own prices stay unchanged.
@@ -406,7 +406,7 @@ Why not?
 
 ## 0.8.14
 
-- Add optional in-game update notices between ActionHouse users: clients quietly share their version over guild, party, or raid addon messages, and older clients print a one-time local CurseForge update reminder when they encounter a newer version. Disable with `:update off` or `:set update=off`; `:update` shows status.
+- Add optional in-game update notices between ActionHouse players: clients quietly share their version over guild, party, or raid addon messages, and older clients print a one-time local CurseForge update reminder when they encounter a newer version. Disable with `:update off` or `:set update=off`; `:update` shows status.
 
 ## 0.8.13
 

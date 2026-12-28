@@ -31,12 +31,12 @@ if type(api) == "table" and type(api.APIVersion) == "number" and api.APIVersion 
         name = "My Plugin",
         version = "1.0",
         apiVersion = api.APIVersion,
-        description = "Short description for users and plugin authors.",
+        description = "Short description for players and plugin authors.",
         -- Optional. Return false to hide the plugin's page/settings/availability.
         available = function()
             return true
         end,
-        -- Optional. Called after the user enables or disables the plugin.
+        -- Optional. Called after a player enables or disables the plugin.
         onEnabledChanged = function(enabled)
             MyPlugin:SetActionHouseIntegrationEnabled(enabled)
         end,
@@ -104,7 +104,7 @@ The id must be unique and may contain letters, digits, dots, dashes, and undersc
 
 ## Enabling and disabling
 
-Plugins are enabled by default. Users can enable or disable a registered plugin from **Settings → Plugins**, or with `:plugins enable|disable <id|name>`. The choice persists account-wide in ActionHouse settings.
+Plugins are enabled by default. Players can enable or disable a registered plugin from **Settings → Plugins**, or with `:plugins enable|disable <id|name>`. The choice persists account-wide in ActionHouse settings.
 
 While disabled, apart from the single `onEnabledChanged(false)` notification, a plugin receives no ActionHouse callbacks: its page, main tabs, and settings tabs are removed, active pages/tabs are hidden or fall back to Buy, commands are removed from completion and report that the plugin is disabled if run, events are skipped, providers are inactive, status lines are omitted, and page, tab, key, render, layout, theme, and settings callbacks are skipped. The management row remains so the plugin can be enabled again without reloading.
 
@@ -210,7 +210,7 @@ The context is deliberately small:
 - `context.close()` — closes the Plugins panel.
 - `context.searchBuy(itemName)` — closes Plugins and runs the normal Buy search for that item. ActionHouse checks auction-house availability and throttle rules.
 - `context.toggleFavorite(item)` — requests a favorite toggle for `{ name, itemID, itemLink, level }`. Returns whether the core request succeeded.
-- `context.openPrompt(options, onSubmit)` — opens ActionHouse's text prompt and returns whether it opened. `options` accepts `prefix`, `text` (or `initialText`), `historyKey`, `completion`, `selectAll`, `suggest`, `onChange`, and `onClosed`; `onSubmit(text)` runs when the user submits. ActionHouse closes the prompt and restores keyboard focus around the submission.
+- `context.openPrompt(options, onSubmit)` — opens ActionHouse's text prompt and returns whether it opened. `options` accepts `prefix`, `text` (or `initialText`), `historyKey`, `completion`, `selectAll`, `suggest`, `onChange`, and `onClosed`; `onSubmit(text)` runs when the player submits. ActionHouse closes the prompt and restores keyboard focus around the submission.
 - `context.getAuctionHouseState()` — read-only snapshot `{ open, shown, demo, live, scanLocked }`.
 - `context.getSelection()` — copy of the selected row's public fields, or `nil`.
 - `context.getTab()` / `context.getMode()` — current main tab and UI mode.

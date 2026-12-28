@@ -229,7 +229,7 @@ Exact behavior depends on the active tab; press `?` in game for the contextual h
 | `:live` | live Buy view while the auction house is open |
 | `:status` | diagnostics |
 | `:mem [mark\|gc]` | memory counters; `mark` records a baseline, `gc` collects garbage first |
-| `:update [on\|off]` | show or toggle in-game notices when another ActionHouse user has a newer version |
+| `:update [on\|off]` | show or toggle in-game notices when another ActionHouse player has a newer version |
 | `:throttle [reset]` | throttle state; `reset` closes the AH and reloads |
 | `:reload` | close the AH and reload the UI |
 | `:search <text>` | set search text; wrap in quotes for exact name or quoted item ID/link |
@@ -290,7 +290,7 @@ Plugin pages live behind the separate **Plugins** button or `:plugins`; `:upgrad
 :set auto=on|off          open ActionHouse when the auction house opens
 :set confirm=always|off   ask y/n before buy, bid, and cancel
 :set scrolloff=0-20       rows kept above and below the cursor (default 10)
-:set update=on|off        show local notices when another user has a newer version
+:set update=on|off        show local notices when another ActionHouse player has a newer version
 :set buyqty=on|off        prefill commodity buy qty with available at selected price (default on)
 :set gags=on|off          one-shot Flash Bang, Sap, and Murloc effects (default on)
 :set lens=on|off          relative value annotations in Buy (default on)
@@ -321,7 +321,7 @@ When batch-posting selected stacks, ActionHouse sends one auction house post req
 
 ## Update notices
 
-When ActionHouse users share a guild, party, or raid, their clients quietly exchange their addon version over WoW addon messages. A client that sees a newer ActionHouse version prints a one-time local CurseForge update reminder. No regular chat messages are sent, no player names or other data are shared, and notices can be disabled with `:update off`.
+When ActionHouse players share a guild, party, or raid, their clients quietly exchange their addon version over WoW addon messages. A client that sees a newer ActionHouse version prints a one-time local CurseForge update reminder. No regular chat messages are sent, no player names or other data are shared, and notices can be disabled with `:update off`.
 
 ## Troubleshooting
 
