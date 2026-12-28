@@ -9,3 +9,7 @@ dist/
 
 # Private agent notes (local only)
 AGENTS.md
+
+# Local development helpers (not tracked)
+install.sh
+release.sh
