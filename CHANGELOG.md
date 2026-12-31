@@ -27,7 +27,7 @@
 - Add the Deal Journal companion addon
 
 
-## Unreleased
+## 1.1.4
 
 - Fix non-commodity quantity bulk buyouts stopping after a stale item-list refresh by retrying for the next auction ID at the selected price
 - Add controller navigation and actions: D-pad rows/tabs, A accept, B back, X visual mode, Y bid/buy, shoulder/page controls, numeric prompt adjustment, device-aware confirmation hints, and repeated-direction handling
