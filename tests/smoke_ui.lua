@@ -5521,6 +5521,88 @@ purchaseItemResultsRefresh()
 ns.UI:Back()
 check("back to browse after bucket purchases", ns.Auction.mode == "browse")
 
+-- Exact 4-auction price bucket at 25s: after each settled purchase the
+-- refresh can briefly still return the purchased auctionID; retry the refresh
+-- until the next auctionID is available instead of aborting the queue.
+do
+    local sack = copyItemResult(savedItemResult)
+    sack.auctionID = 400
+    sack.quantity = 4
+    sack.buyoutAmount = 2500
+    sack.bidAmount = 2000
+    sack.containsOwnerItem = false
+    openItemDetail({ sack })
+    calls.placeBids = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    rowMouseDown(1, "RightButton")
+    check("4x sack quantity prompt opens", ns.UI:IsPromptOpen(), tostring(ns.UI.messageText))
+    ns.UI.prompt.edit:SetText("4")
+    ns.UI.prompt:Submit()
+    local sackConfirmText = ns.UI.confirm.text:GetText()
+    check(
+        "4x sack confirmation prices four auctions at 25s",
+        ns.UI.confirm:IsShown()
+            and sackConfirmText:find("Buy 4 Test Item at 25s each for 1g", 1, true) ~= nil,
+        sackConfirmText
+    )
+    ns.UI.confirm:Resolve(true)
+    check(
+        "4x sack first auction sent",
+        #calls.placeBids == 1
+            and calls.placeBids[1].auctionID == 400
+            and calls.placeBids[1].amount == 2500,
+        calls.placeBids[1] and calls.placeBids[1].amount
+    )
+    local sackIDs = { 400, 401, 402, 403 }
+    for index = 1, 3 do
+        flushTimers(0)
+        local promptText = ns.UI.confirm.text:GetText()
+        check(
+            "4x sack prompt " .. (index + 1) .. " of 4 opens",
+            ns.UI.confirm:IsShown()
+                and promptText:find("Buy item " .. (index + 1) .. " of 4", 1, true) ~= nil,
+            promptText
+        )
+        ns.Auction:OnEvent("BIDS_UPDATED")
+        purchaseItemResultsRefresh()
+        check(
+            "4x sack stale refresh keeps queue active",
+            ns.Auction.itemBuyout ~= nil,
+            tostring(ns.UI.messageText)
+        )
+        sack.auctionID = sackIDs[index + 1]
+        sack.quantity = 4 - index
+        purchaseItemResultsRefresh()
+        local readyText = ns.UI.confirm.text:GetText()
+        check(
+            "4x sack refreshed auction " .. (index + 1) .. " prompt ready",
+            ns.UI.confirm:IsShown() and not readyText:find("[waiting]", 1, true),
+            readyText
+        )
+        ns.UI.confirm:Resolve(true)
+        check(
+            "4x sack auction " .. (index + 1) .. " sent",
+            #calls.placeBids == index + 1
+                and calls.placeBids[index + 1].auctionID == sackIDs[index + 1]
+                and calls.placeBids[index + 1].amount == 2500,
+            calls.placeBids[index + 1]
+                and (tostring(calls.placeBids[index + 1].auctionID) .. "/" .. tostring(calls.placeBids[index + 1].amount))
+        )
+    end
+    ns.Auction:OnEvent("BIDS_UPDATED")
+    check(
+        "4x sack bulk buyout completes all four at 25s",
+        ns.Auction.itemBuyout == nil
+            and #calls.placeBids == 4
+            and tostring(ns.UI.messageText):find("Bulk buyout complete: 4 items for 1g", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+    flushTimers(0.5)
+    purchaseItemResultsRefresh()
+    ns.UI:Back()
+end
+
 -- Visual mode can buy across different price buckets.
 local visualLow = copyItemResult(savedItemResult)
 visualLow.auctionID = 320

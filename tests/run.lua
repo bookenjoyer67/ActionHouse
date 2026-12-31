@@ -3392,6 +3392,57 @@ do
     )
 end
 
+-- Non-commodity bulk planning: one 4-auction price bucket at 25s.
+do
+    local auctionNs = {
+        Compat = ns.Compat,
+        Filters = ns.Filters,
+        Money = ns.Money,
+        CancelService = ns.CancelService,
+        Scan = ns.Scan,
+    }
+    local chunk, err = loadfile("Auction.lua")
+    assert(chunk, err)
+    chunk("ActionHouse", auctionNs)
+    local Auction = auctionNs.Auction
+    local itemKey = { itemID = 805, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+    local sackRow = { view = "item", auctionID = 501, qty = 4, buyout = 2500, status = "active" }
+    local otherRow = { view = "item", auctionID = 502, qty = 2, buyout = 3000, status = "active" }
+    local auction = setmetatable({
+        active = true,
+        detail = {
+            itemID = 805,
+            itemKey = itemKey,
+            keyString = "805:0:0:0",
+            name = "Large Blue Sack",
+            isCommodity = false,
+        },
+        rows = { sackRow, otherRow },
+    }, { __index = Auction })
+    local plan, planErr = auction:PlanItemQuantityPurchase(sackRow, 4)
+    check("4x sack bucket plan exists", plan ~= nil, planErr)
+    if plan then
+        eq("4x sack bucket plan quantity", plan.quantity, 4)
+        eq("4x sack bucket plan steps", #plan.steps, 4)
+        eq("4x sack bucket plan total cost", plan.totalCost, 10000)
+        eq("4x sack bucket plan first auction", plan.firstAuctionID, 501)
+        eq("4x sack bucket plan restricts price", plan.restrictPrice, true)
+        local samePrice = true
+        for _, step in ipairs(plan.steps) do
+            if step.price ~= 2500 then
+                samePrice = false
+            end
+        end
+        check("4x sack bucket plan stays at 25s", samePrice)
+    end
+    local tooMany, tooManyErr = auction:PlanItemQuantityPurchase(sackRow, 5)
+    check(
+        "4x sack bucket plan rejects another price bucket quantity",
+        tooMany == nil and tostring(tooManyErr):find("Only 4 items", 1, true) ~= nil,
+        tooManyErr
+    )
+end
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
     os.exit(1)

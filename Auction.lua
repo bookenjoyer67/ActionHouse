@@ -6,6 +6,7 @@ ns.Auction = Auction
 local QUERY_TIMEOUT = 10
 local DETAIL_REFRESH_DELAY = 0.5
 local ITEM_BUYOUT_FALLBACK = 1.5
+local ITEM_BUYOUT_REFRESH_RETRIES = 4
 local SAME_QUERY_REFRESH_WINDOW = 2
 local CACHE_LIMIT = 500
 
@@ -1450,7 +1451,11 @@ function Auction:SendDetailSearch(reason)
     self:CancelDetailRefresh()
     local ok, err = self:CanQuery()
     if not ok then
-        self:Notify(err, true)
+        if reason == "buyout-refresh" then
+            self:AbortItemBuyout("could not refresh listings for the next purchase", true)
+        else
+            self:Notify(err, true)
+        end
         return
     end
     local sorts, splitOwned = self:GetDetailQuery()
@@ -2664,9 +2669,39 @@ function Auction:ApplyItemBuyoutRefresh()
         end
     end
     if not found then
+        local remainingAtPrice = 0
+        for index = job.index or 1, job.total or 0 do
+            local queued = job.steps and job.steps[index]
+            if queued and (tonumber(queued.price) or 0) == price then
+                remainingAtPrice = remainingAtPrice + 1
+            end
+        end
+        for _, row in ipairs(self.rows or {}) do
+            local quantity = itemRowQuantity(row)
+            if
+                row.view == "item"
+                and row.status ~= "yours"
+                and row.auctionID == job.lastAuctionID
+                and itemBuyoutPrice(row) == price
+                and quantity > 0
+                and quantity <= remainingAtPrice
+            then
+                found = row
+                break
+            end
+        end
+    end
+    if not found then
+        local retries = (job.refreshRetries or 0) + 1
+        if retries <= ITEM_BUYOUT_REFRESH_RETRIES then
+            job.refreshRetries = retries
+            self:RequestItemBuyoutRefresh()
+            return false
+        end
         self:AbortItemBuyout("no more listings were available at the selected price", true)
         return false
     end
+    job.refreshRetries = 0
     job.currentAuctionID = found.auctionID
     self:RefreshNextItemBuyoutPromptIfWaiting(job)
     self:Notify(string.format("Ready to buy item %d of %d.", job.index, job.total))
@@ -2695,6 +2730,7 @@ function Auction:OnItemBuyoutSettled(auctionID)
     end
     if job.awaitingConfirm and pendingCount == 0 then
         job.currentAuctionID = nil
+        job.refreshRetries = 0
         self:RequestItemBuyoutRefresh()
     end
     self:Touch()
@@ -2753,6 +2789,7 @@ function Auction:StartItemBuyoutPlan(plan)
         sentCount = 0,
         currentAuctionID = plan.firstAuctionID,
         lastAuctionID = nil,
+        refreshRetries = 0,
         awaitingConfirm = false,
         promptToken = 0,
         token = 0,

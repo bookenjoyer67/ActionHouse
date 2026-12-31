@@ -29,6 +29,7 @@
 
 ## Unreleased
 
+- Fix non-commodity quantity bulk buyouts stopping after a stale item-list refresh by retrying for the next auction ID at the selected price
 - Add controller navigation and actions: D-pad rows/tabs, A accept, B back, X visual mode, Y bid/buy, shoulder/page controls, numeric prompt adjustment, device-aware confirmation hints, and repeated-direction handling
 - Let controller A confirm the protected auction-cancellation prompt through the same guarded hardware-event path as keyboard y
 - Add Back and Exit controls: controller B/View goes back, Start/Menu exits ActionHouse, and the title bar exposes matching clickable buttons
