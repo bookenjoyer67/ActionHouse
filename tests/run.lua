@@ -2121,6 +2121,8 @@ do
         self.applied = true
     end }
     loadModule("Settings.lua")
+    loadModule("PluginsRegistry.lua")
+    loadModule("PluginsTabs.lua")
     loadModule("Plugins.lua")
     local Settings = ns.Settings
 

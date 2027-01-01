@@ -1129,6 +1129,8 @@ local files = {
     "Fonts.lua",
     "State.lua",
     "Settings.lua",
+    "PluginsRegistry.lua",
+    "PluginsTabs.lua",
     "Plugins.lua",
     "History.lua",
     "Value.lua",
