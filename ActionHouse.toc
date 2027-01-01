@@ -88,6 +88,9 @@ UI/Board.lua
 UI/FiltersLayout.lua
 UI/FiltersEdit.lua
 UI/Filters.lua
+UI/SettingsLayout.lua
+UI/SettingsEdit.lua
+UI/SettingsActions.lua
 UI/Settings.lua
 UI/PluginManager.lua
 UI/Panel.lua

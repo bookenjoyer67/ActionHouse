@@ -829,7 +829,7 @@ function InputSim.runContractTests()
     end
     local navigationFiles = {
         ["Keymap.lua"] = true,
-        ["UI/Settings.lua"] = true,
+        ["UI/SettingsEdit.lua"] = true,
         ["UI/Filters.lua"] = true,
         ["UI/Panel.lua"] = true,
         ["UI/PluginManager.lua"] = true,
@@ -863,7 +863,7 @@ function InputSim.runContractTests()
         if navigationFiles[path] then
             check("input guard: navigation helper used in " .. path, source:find("Keys.Navigation", 1, true) ~= nil)
         end
-        if path == "UI/Settings.lua" or path == "UI/FiltersEdit.lua" then
+        if path == "UI/SettingsEdit.lua" or path == "UI/FiltersEdit.lua" then
             check("input guard: shared editor focus in " .. path, source:find("DeferEditorFocus", 1, true) ~= nil)
             check("input guard: no direct editor focus in " .. path, source:find("editorBox:SetFocus", 1, true) == nil)
         end
