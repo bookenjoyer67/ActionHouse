@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split Auction browse query/filter/search (AuctionQuery.lua) and rows/favorites/detail navigation (AuctionRows.lua) out of Auction.lua (no behavior change).
 - Split Auction item-meta cache (AuctionCache.lua) and throttle/timeout plumbing (AuctionThrottle.lua) out of Auction.lua (no behavior change).
 - Split theme palette data into ThemePalettes.lua (no behavior change).
 - Split scan overlay/scan-lock UI (UI/ScanUI.lua) and key catcher/focus/input plumbing (UI/KeyFocus.lua) out of UI/Frame.lua (no behavior change).

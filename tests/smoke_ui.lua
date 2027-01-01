@@ -1141,6 +1141,8 @@ local files = {
     "Filters.lua",
     "AuctionCache.lua",
     "AuctionThrottle.lua",
+    "AuctionQuery.lua",
+    "AuctionRows.lua",
     "Auction.lua",
     "Sell.lua",
     "Manage.lua",
