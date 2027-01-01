@@ -831,7 +831,7 @@ function InputSim.runContractTests()
         ["Keymap.lua"] = true,
         ["UI/SettingsEdit.lua"] = true,
         ["UI/Filters.lua"] = true,
-        ["UI/Panel.lua"] = true,
+        ["UI/PanelNavigation.lua"] = true,
         ["UI/PluginManager.lua"] = true,
         ["UI/Board.lua"] = true,
         ["UI/History.lua"] = true,

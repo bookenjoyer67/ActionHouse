@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split UI/Panel.lua into smaller panel modules (no behavior change).
 - Split Settings panel construction/rendering and editing/actions out of UI/Settings.lua (no behavior change).
 - Split Cheap Upgrades plugin into UpgradeModel.lua and UpgradePage.lua with a thin entry file (no behavior change).
 - Split Sell duration helpers (SellDuration.lua), price model/requests (SellPriceModel.lua), and price response handlers (SellPriceEvents.lua) out of SellPricing.lua (no behavior change).

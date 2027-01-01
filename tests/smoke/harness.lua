@@ -1416,6 +1416,8 @@ files = {
     "UI/Settings.lua",
     "UI/PluginManager.lua",
     "UI/Panel.lua",
+    "UI/PanelPages.lua",
+    "UI/PanelNavigation.lua",
     "UI/Tutorial.lua",
     "UI/TutorialLayout.lua",
     "UI/TutorialViews.lua",
