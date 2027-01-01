@@ -46,7 +46,7 @@ for required in \
     fi
 done
 
-forbidden='(^|/)\.git(/|$)|(^|/)\.github(/|$)|(^|/)\.pkgmeta$|(^|/)\.gitignore$|(^|/)\.selene\.toml$|(^|/)stylua\.toml$|(^|/)install\.sh$|(^|/)release\.sh$|(^|/)AGENTS\.md$|(^|/)INPUT\.md$|(^|/)\.release-notes\.md$|(^|/)\.release-pkgmeta\.yaml$|^ActionHouse/(tests|dist|scripts|Plugins)(/|$)|^ActionHouse/(ActionHouse_Auctionator|ActionHouse_CheapUpgrades|ActionHouse_DealFinder)(/|$)'
+forbidden='(^|/)\.git(/|$)|(^|/)\.github(/|$)|(^|/)\.pkgmeta$|(^|/)\.gitignore$|(^|/)\.selene\.toml$|(^|/)stylua\.toml$|(^|/)install\.sh$|(^|/)release\.sh$|(^|/)AGENTS\.md$|(^|/)INPUT\.md$|(^|/)\.release-notes\.md$|(^|/)\.release-pkgmeta\.yaml$|^ActionHouse/(tests|dist|scripts)(/|$)|^ActionHouse/(ActionHouse_Auctionator|ActionHouse_CheapUpgrades|ActionHouse_DealFinder)(/|$)'
 if grep -Eq "$forbidden" <<< "$entries"; then
     echo "Package contains files that must not ship:" >&2
     grep -E "$forbidden" <<< "$entries" >&2

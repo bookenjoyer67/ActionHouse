@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Group addon Lua files into feature folders (Auction/, Manage/, Sell/, Actions/, Commands/, Plugins/, History/, Tutorial/, Theme/) and update .toc/test paths (no behavior change).
 - Split Frame construction (UI/Framework.lua), tabs (UI/Tabs.lua), and show/hide/demo/event lifecycle (UI/Lifecycle.lua) out of UI/Frame.lua (no behavior change).
 - Split Categories.lua (no behavior change).
 - Split UI/Board.lua into smaller board modules (no behavior change).

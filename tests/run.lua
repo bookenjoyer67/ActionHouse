@@ -75,33 +75,33 @@ loadModule("CancelService.lua")
 loadModule("ProtectedActions.lua")
 loadModule("State.lua")
 loadModule("Market.lua")
-loadModule("HistoryStore.lua")
-loadModule("HistoryAuctionator.lua")
-loadModule("History.lua")
+loadModule("History/HistoryStore.lua")
+loadModule("History/HistoryAuctionator.lua")
+loadModule("History/History.lua")
 loadModule("Value.lua")
 loadModule("Targets.lua")
 loadModule("Kits.lua")
-loadModule("ActionsParse.lua")
-loadModule("ActionsPluginBuy.lua")
-loadModule("ActionsKits.lua")
-loadModule("Actions.lua")
+loadModule("Actions/ActionsParse.lua")
+loadModule("Actions/ActionsPluginBuy.lua")
+loadModule("Actions/ActionsKits.lua")
+loadModule("Actions/Actions.lua")
 loadModule("Demo.lua")
-loadModule("TutorialLessons.lua")
-loadModule("TutorialPresentation.lua")
-loadModule("Tutorial.lua")
+loadModule("Tutorial/TutorialLessons.lua")
+loadModule("Tutorial/TutorialPresentation.lua")
+loadModule("Tutorial/Tutorial.lua")
 loadModule("CategoryData.lua")
 loadModule("Categories.lua")
 loadModule("ItemIndex.lua")
 loadModule("Filters.lua")
 loadModule("Scan.lua")
-loadModule("CommandsCore.lua")
-loadModule("CommandsPlugins.lua")
-loadModule("CommandsBrowse.lua")
-loadModule("CommandsAuction.lua")
-loadModule("CommandsTargets.lua")
-loadModule("CommandsHistory.lua")
-loadModule("CommandsTheme.lua")
-loadModule("Commands.lua")
+loadModule("Commands/CommandsCore.lua")
+loadModule("Commands/CommandsPlugins.lua")
+loadModule("Commands/CommandsBrowse.lua")
+loadModule("Commands/CommandsAuction.lua")
+loadModule("Commands/CommandsTargets.lua")
+loadModule("Commands/CommandsHistory.lua")
+loadModule("Commands/CommandsTheme.lua")
+loadModule("Commands/Commands.lua")
 
 do
     local expected = {
@@ -2126,9 +2126,9 @@ do
         self.applied = true
     end }
     loadModule("Settings.lua")
-    loadModule("PluginsRegistry.lua")
-    loadModule("PluginsTabs.lua")
-    loadModule("Plugins.lua")
+    loadModule("Plugins/PluginsRegistry.lua")
+    loadModule("Plugins/PluginsTabs.lua")
+    loadModule("Plugins/Plugins.lua")
     local Settings = ns.Settings
 
     local ok = Settings:Set("auto", "off")
@@ -3517,12 +3517,12 @@ do
         Scan = ns.Scan,
     }
     for _, path in ipairs({
-        "AuctionCommodity.lua",
-        "AuctionOwnCancel.lua",
-        "AuctionPrompts.lua",
-        "AuctionBuyout.lua",
-        "AuctionEvents.lua",
-        "Auction.lua",
+        "Auction/AuctionCommodity.lua",
+        "Auction/AuctionOwnCancel.lua",
+        "Auction/AuctionPrompts.lua",
+        "Auction/AuctionBuyout.lua",
+        "Auction/AuctionEvents.lua",
+        "Auction/Auction.lua",
     }) do
         local chunk, err = loadfile(path)
         assert(chunk, err)
@@ -3570,7 +3570,7 @@ end
 -- Theme palette data (split from Theme.lua) --------------------------------
 do
     local themeNs = {}
-    local chunk, err = loadfile("ThemePalettes.lua")
+    local chunk, err = loadfile("Theme/ThemePalettes.lua")
     assert(chunk, err)
     chunk("ActionHouse", themeNs)
     local palettes = themeNs.ThemePalettes
