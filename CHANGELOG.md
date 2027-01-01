@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Split theme palette data into ThemePalettes.lua (no behavior change).
+
 ## 1.1.10
 
 - Mouse wheel scrolling (and ctrl+wheel zoom) now works while hovering over list rows and row children.

@@ -1121,6 +1121,7 @@ local files = {
     "CancelService.lua",
     "ProtectedActions.lua",
     "Throttle.lua",
+    "ThemePalettes.lua",
     "Theme.lua",
     "Util/Money.lua",
     "Util/Keys.lua",

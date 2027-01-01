@@ -3476,6 +3476,167 @@ do
     )
 end
 
+-- Theme palette data (split from Theme.lua) --------------------------------
+do
+    local themeNs = {}
+    local chunk, err = loadfile("ThemePalettes.lua")
+    assert(chunk, err)
+    chunk("ActionHouse", themeNs)
+    local palettes = themeNs.ThemePalettes
+    eq("theme palettes exported", type(palettes), "table")
+
+    local expectedNames = {
+        "midnight",
+        "parchment",
+        "highcontrast",
+        "nord",
+        "espresso",
+        "catppuccin-mocha",
+        "catppuccin-macchiato",
+        "catppuccin-frappe",
+        "catppuccin-latte",
+        "dracula",
+        "gruvbox-dark",
+        "tokyo-night",
+        "rose-pine",
+        "stormwind",
+        "orgrimmar",
+        "moonglade",
+        "icecrown",
+        "fel",
+        "molten-core",
+        "flash-bang",
+        "sap",
+        "literally-me",
+        "kenergy",
+        "blade-runner-2049",
+        "duskwood",
+        "ironforge",
+        "thunder-bluff",
+        "zandalar",
+        "elwynn",
+        "dalaran",
+        "blackrock-spire",
+        "ungoro",
+        "murloc",
+        "hearthstone-inn",
+        "kanagawa",
+        "everforest",
+        "solarized-light",
+    }
+    local expectedSet = {}
+    for _, name in ipairs(expectedNames) do
+        expectedSet[name] = true
+    end
+    local paletteCount = 0
+    local unexpected = {}
+    for name in pairs(palettes) do
+        paletteCount = paletteCount + 1
+        if not expectedSet[name] then
+            unexpected[#unexpected + 1] = name
+        end
+    end
+    eq("theme palette name count", paletteCount, #expectedNames)
+    check("theme palettes have no unexpected names", #unexpected == 0, table.concat(unexpected, ","))
+    for _, name in ipairs(expectedNames) do
+        check("theme palette present " .. name, palettes[name] ~= nil)
+    end
+
+    local expectedSlots = {
+        "bg",
+        "panelBg",
+        "titleBg",
+        "statusBg",
+        "border",
+        "text",
+        "dim",
+        "selectedText",
+        "gold",
+        "red",
+        "green",
+        "purple",
+        "blue",
+        "blockerBg",
+        "tabActiveBg",
+        "tabInactiveBg",
+        "rowStripe1",
+        "rowStripe2",
+        "cursorFill",
+        "cursorBar",
+        "cursorOutline",
+        "visualFill",
+        "visualBar",
+        "progressBg",
+        "progressFill",
+    }
+    local qualityPalettes = 0
+    for _, name in ipairs(expectedNames) do
+        local palette = palettes[name]
+        local missing = {}
+        for _, slot in ipairs(expectedSlots) do
+            local color = palette and palette[slot]
+            if type(color) ~= "table" or type(color[1]) ~= "number" or type(color[2]) ~= "number"
+                or type(color[3]) ~= "number" or (color[4] ~= nil and type(color[4]) ~= "number") then
+                missing[#missing + 1] = slot
+            end
+        end
+        check("theme palette slots " .. name, #missing == 0, table.concat(missing, ","))
+        if palette and palette.quality then
+            qualityPalettes = qualityPalettes + 1
+            local qualityOk = palette.quality[0] ~= nil
+                and palette.quality[7] ~= nil
+                and palette.quality[8] == nil
+                and palette.quality[-1] == nil
+            if qualityOk then
+                for index = 0, 7 do
+                    local color = palette.quality[index]
+                    if type(color) ~= "table" or type(color[1]) ~= "number"
+                        or type(color[2]) ~= "number" or type(color[3]) ~= "number" then
+                        qualityOk = false
+                    end
+                end
+            end
+            check("theme quality normalized 0..7 " .. name, qualityOk)
+        end
+    end
+    eq("theme palettes with quality arrays", qualityPalettes, 16)
+
+    local midnight = palettes.midnight
+    eq("midnight bg red", midnight.bg[1], 0.025)
+    eq("midnight bg green", midnight.bg[2], 0.025)
+    eq("midnight bg blue", midnight.bg[3], 0.03)
+    eq("midnight bg alpha", midnight.bg[4], 0.97)
+    eq("midnight border red", midnight.border[1], 0.55)
+    eq("midnight border green", midnight.border[2], 0.42)
+    eq("midnight border blue", midnight.border[3], 0.12)
+    eq("midnight cursor bar alpha", midnight.cursorBar[4], 1)
+
+    local parchment = palettes.parchment
+    eq("parchment bg red", parchment.bg[1], 0.92)
+    eq("parchment bg green", parchment.bg[2], 0.87)
+    eq("parchment bg blue", parchment.bg[3], 0.75)
+
+    local mocha = palettes["catppuccin-mocha"]
+    eq("catppuccin mocha bg red", mocha.bg[1], 17 / 255)
+    eq("catppuccin mocha bg green", mocha.bg[2], 17 / 255)
+    eq("catppuccin mocha bg blue", mocha.bg[3], 27 / 255)
+    eq("catppuccin mocha bg alpha", mocha.bg[4], 0.97)
+    eq("catppuccin mocha border green", mocha.border[2], 71 / 255)
+
+    local rose = palettes["rose-pine"]
+    eq("rose-pine quality0 red", rose.quality[0][1], 110 / 255)
+    eq("rose-pine quality0 green", rose.quality[0][2], 106 / 255)
+    eq("rose-pine quality0 blue", rose.quality[0][3], 134 / 255)
+    eq("rose-pine quality7 red", rose.quality[7][1], 235 / 255)
+    eq("rose-pine quality7 alpha", rose.quality[7][4], 1)
+
+    local solarized = palettes["solarized-light"]
+    eq("solarized light bg red", solarized.bg[1], 253 / 255)
+    eq("solarized light bg green", solarized.bg[2], 246 / 255)
+    eq("solarized light bg blue", solarized.bg[3], 227 / 255)
+    eq("solarized light quality0 green", solarized.quality[0][2], 107 / 255)
+end
+
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
 if failed > 0 then
     os.exit(1)
