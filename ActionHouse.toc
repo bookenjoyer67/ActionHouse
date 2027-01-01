@@ -54,7 +54,9 @@ AuctionPrompts.lua
 AuctionBuyout.lua
 AuctionEvents.lua
 Auction.lua
-SellPricing.lua
+SellDuration.lua
+SellPriceModel.lua
+SellPriceEvents.lua
 SellBags.lua
 SellFields.lua
 SellPost.lua

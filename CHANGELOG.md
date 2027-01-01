@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split Sell duration helpers (SellDuration.lua), price model/requests (SellPriceModel.lua), and price response handlers (SellPriceEvents.lua) out of SellPricing.lua (no behavior change).
 - Split List cell formatting (UI/ListCells.lua), row mouse/drag handling (UI/ListMouse.lua), and row creation/layout (UI/ListRow.lua) out of UI/List.lua (no behavior change).
 - Split own-cancel job flow (AuctionOwnCancel.lua) and buyout/bid prompts (AuctionPrompts.lua) out of AuctionBuyout.lua (no behavior change).
 - Split tests/smoke_ui.lua into tests/smoke/harness.lua plus ordered test chunk files (same 2362 checks).
