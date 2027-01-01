@@ -59,6 +59,9 @@ UI/Panel.lua
 UI/Tutorial.lua
 UI/ScanUI.lua
 UI/KeyFocus.lua
+UI/Snapshots.lua
+UI/ThemeEffects.lua
+UI/UpdateDriver.lua
 UI/Frame.lua
 Keymap.lua
 Memory.lua

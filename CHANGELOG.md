@@ -4,6 +4,7 @@
 
 - Split theme palette data into ThemePalettes.lua (no behavior change).
 - Split scan overlay/scan-lock UI (UI/ScanUI.lua) and key catcher/focus/input plumbing (UI/KeyFocus.lua) out of UI/Frame.lua (no behavior change).
+- Split row/deal-universe snapshots (UI/Snapshots.lua), theme effects (UI/ThemeEffects.lua), and update driver/periodic sync (UI/UpdateDriver.lua) out of UI/Frame.lua (no behavior change).
 
 ## 1.1.10
 
