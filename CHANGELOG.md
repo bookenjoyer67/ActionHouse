@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - Move remaining root Lua files into Core/ and update .toc/test paths (no behavior change).
 - Group addon Lua files into feature folders (Auction/, Manage/, Sell/, Actions/, Commands/, Plugins/, History/, Tutorial/, Theme/) and update .toc/test paths (no behavior change).
