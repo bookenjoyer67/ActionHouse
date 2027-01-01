@@ -69,6 +69,9 @@ ActionsPluginBuy.lua
 ActionsKits.lua
 Actions.lua
 Scan.lua
+UI/ListCells.lua
+UI/ListMouse.lua
+UI/ListRow.lua
 UI/List.lua
 UI/Prompt.lua
 UI/Help.lua
