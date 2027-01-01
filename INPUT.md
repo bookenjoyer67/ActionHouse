@@ -58,6 +58,10 @@ keyboard input. Do not add controller-specific navigation to panels.
   follows the cancel path. Confirming is still one press per listing, never
   repeated, and still subject to the existing protected-action and
   blocked-action guards.
+- Gamepad button capture is enabled only while the ActionHouse UI is shown.
+  Hiding/closing ActionHouse disables capture on its catcher and editors,
+  restores keyboard propagation, clears focus, stops repeat, and resets
+  controller hints so other addons' controller bindings keep working.
 - New input tests use `InputSim.simulateGamepadButton` (including the optional
   hold timings), not private scripts.
 
@@ -77,6 +81,10 @@ Key precedence is fixed in `Keymap.lua`:
 Clicking or finishing an editor returns focus to the key catcher on the next
 frame. Do not call `SetFocus()` directly from an `OnKeyDown`/`OnMouseDown`
 handler; use the deferred focus helpers.
+
+While the scan lock is active, ActionHouse keeps focus on the key catcher so
+`Esc` (and gamepad B/Back) dismisses the scan lock instead of reaching
+Blizzard's Escape handling; the auction house remains open.
 
 ## Mouse rules
 

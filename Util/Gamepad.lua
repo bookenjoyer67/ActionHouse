@@ -4,6 +4,7 @@ local Gamepad = {}
 ns.Gamepad = Gamepad
 
 Gamepad.active = false
+Gamepad.frames = {}
 Gamepad.repeatButton = nil
 Gamepad.repeatElapsed = 0
 Gamepad.repeatWait = 0
@@ -81,20 +82,70 @@ function Gamepad:SetActive(active)
     end
 end
 
+function Gamepad:SetFrameEnabled(frame, enabled)
+    if type(frame) ~= "table" or not rawget(frame, "__ahGamepadAttached") then
+        return
+    end
+    enabled = enabled == true
+    rawset(frame, "__ahGamepadCapture", enabled)
+    if frame.EnableGamePadButton then
+        frame:EnableGamePadButton(enabled)
+    end
+    if frame.SetPropagateKeyboardInput then
+        frame:SetPropagateKeyboardInput(true)
+    end
+    if not enabled and frame.ClearFocus then
+        frame:ClearFocus()
+    end
+end
+
+function Gamepad:IsUIActive()
+    local ui = ns.UI
+    if not ui or not ui.frame or not ui:IsShown() then
+        return false
+    end
+    if ui.state and ui.state.paused then
+        return false
+    end
+    return true
+end
+
+function Gamepad:IsFrameCaptured(frame)
+    return rawget(frame, "__ahGamepadCapture") == true and self:IsUIActive()
+end
+
 function Gamepad:Attach(frame)
     if type(frame) ~= "table" or rawget(frame, "__ahGamepadAttached") then
         return
     end
     rawset(frame, "__ahGamepadAttached", true)
-    if frame.EnableGamePadButton then
-        frame:EnableGamePadButton(true)
-    end
-    frame:SetScript("OnGamePadButtonDown", function(_, button)
-        self:OnButton(button, false)
+    rawset(frame, "__ahGamepadCapture", false)
+    self.frames[#self.frames + 1] = frame
+    frame:SetScript("OnGamePadButtonDown", function(f, button)
+        if not self:IsFrameCaptured(f) then
+            if f.SetPropagateKeyboardInput then
+                f:SetPropagateKeyboardInput(true)
+            end
+            return false
+        end
+        return self:OnButton(button, false)
     end)
-    frame:SetScript("OnGamePadButtonUp", function(_, button)
+    frame:SetScript("OnGamePadButtonUp", function(f, button)
+        if not self:IsFrameCaptured(f) then
+            return false
+        end
         self:OnButtonUp(button)
+        return true
     end)
+    self:SetFrameEnabled(frame, false)
+end
+
+function Gamepad:ReleaseAll()
+    self:StopRepeat()
+    for _, frame in ipairs(self.frames) do
+        self:SetFrameEnabled(frame, false)
+    end
+    self:SetActive(false)
 end
 
 function Gamepad:Init()
@@ -199,6 +250,10 @@ function Gamepad:OnButton(button, isRepeat)
     if type(button) ~= "string" then
         return false
     end
+    if not self:IsUIActive() then
+        self:StopRepeat()
+        return false
+    end
     self:SetActive(true)
     if not isRepeat then
         self:StopRepeat()
@@ -206,6 +261,15 @@ function Gamepad:OnButton(button, isRepeat)
     local ui = ns.UI
     if not ui or not ui.frame or not ui:IsShown() then
         self:StopRepeat()
+        return false
+    end
+
+    if ui:IsScanLocked() then
+        if not isRepeat and (button == "PAD2" or button == "PADBACK") then
+            ns.Keymap:OnKey("Esc", "ESCAPE", false)
+        else
+            ui:SyncScanState()
+        end
         return true
     end
 

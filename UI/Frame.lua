@@ -498,6 +498,7 @@ function UI:CreateFrame()
         end
         self:StartPeriodicSync()
         self:RefreshUpdateDriver()
+        self:SyncGamepadCapture()
         self:FocusKeys()
     end)
     frame:SetScript("OnHide", function()
@@ -839,6 +840,34 @@ function UI:PrepareScanLock()
     self.scanAnimTime = 0
 end
 
+function UI:EnsureScanLockFocus()
+    if not self.frame or not self.frame:IsShown() or not self.state or self.state.paused then
+        return
+    end
+    if not self.catcher then
+        return
+    end
+    self:SyncGamepadCapture()
+    local focus = _G.GetCurrentKeyBoardFocus and _G.GetCurrentKeyBoardFocus() or nil
+    if focus == self.catcher then
+        return
+    end
+    local function apply()
+        if not self.frame or not self.frame:IsShown() or not self.state or self.state.paused then
+            return
+        end
+        if not self.catcher or not self:IsScanLocked() then
+            return
+        end
+        self.catcher:SetFocus()
+    end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, apply)
+    else
+        apply()
+    end
+end
+
 function UI:IsScanLocked()
     if not self.frame or not self.frame:IsShown() or not self.state or self.state.demo then
         return false
@@ -1003,6 +1032,7 @@ function UI:SyncScanState()
         self.scanSnapshot = snapshot
         self.scanOverlay:Show()
         self.scanShield:Show()
+        self:EnsureScanLockFocus()
         self:UpdateScanOverlay(0)
     else
         self:HideScanOverlay()
@@ -1088,6 +1118,9 @@ function UI:CreateKeyCatcher()
         ns.Keymap:OnKey("Esc", "ESCAPE")
         if ns.UI then
             ns.UI:FocusKeys()
+        end
+        if self.SetPropagateKeyboardInput then
+            self:SetPropagateKeyboardInput(false)
         end
     end)
 end
@@ -1254,10 +1287,40 @@ function UI:BindKeyFocusTree(frame)
     end
 end
 
+function UI:SyncGamepadCapture()
+    if not ns.Gamepad or not self.frame or not self.frame:IsShown() then
+        return
+    end
+    if self.state and self.state.paused then
+        return
+    end
+    if self.catcher then
+        ns.Gamepad:SetFrameEnabled(self.catcher, true)
+    end
+    if self.prompt and self.prompt:IsShown() and self.prompt.edit then
+        ns.Gamepad:SetFrameEnabled(self.prompt.edit, true)
+    end
+    if
+        self.filtersPanel
+        and self.filtersPanel.IsEditingText
+        and self.filtersPanel:IsEditingText()
+        and self.filtersPanel.editorBox
+    then
+        ns.Gamepad:SetFrameEnabled(self.filtersPanel.editorBox, true)
+    end
+    if self.settingsPanel and self.settingsPanel.EditingPage then
+        local page = self.settingsPanel:EditingPage()
+        if page and page.IsEditingText and page:IsEditingText() and page.editorBox then
+            ns.Gamepad:SetFrameEnabled(page.editorBox, true)
+        end
+    end
+end
+
 function UI:FocusKeys()
     if not self.frame or not self.frame:IsShown() or self.state.paused then
         return
     end
+    self:SyncGamepadCapture()
     if self.prompt and self.prompt:IsShown() then
         return
     end
@@ -1284,10 +1347,18 @@ end
 
 function UI:ReleaseKeys()
     if ns.Gamepad then
-        ns.Gamepad:StopRepeat()
+        if ns.Gamepad.ReleaseAll then
+            ns.Gamepad:ReleaseAll()
+        else
+            ns.Gamepad:StopRepeat()
+            ns.Gamepad:SetActive(false)
+        end
     end
     if self.catcher then
         self.catcher:ClearFocus()
+        if self.catcher.SetPropagateKeyboardInput then
+            self.catcher:SetPropagateKeyboardInput(true)
+        end
     end
 end
 

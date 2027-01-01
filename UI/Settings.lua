@@ -454,8 +454,14 @@ function SettingsPage:IsEditingText()
 end
 
 function SettingsPage:PositionEditor()
-    if not self.editing then
+    local function hideEditor()
         self.editorFrame:Hide()
+        if ns.Gamepad then
+            ns.Gamepad:SetFrameEnabled(self.editorBox, false)
+        end
+    end
+    if not self.editing then
+        hideEditor()
         return
     end
     local itemIndex
@@ -466,12 +472,12 @@ function SettingsPage:PositionEditor()
         end
     end
     if not itemIndex then
-        self.editorFrame:Hide()
+        hideEditor()
         return
     end
     local rowIndex = itemIndex - (self.top or 1) + 1
     if rowIndex < 1 or rowIndex > (self.visibleRows or 1) then
-        self.editorFrame:Hide()
+        hideEditor()
         return
     end
     local rowHeight = S(ROW_HEIGHT)
@@ -479,6 +485,9 @@ function SettingsPage:PositionEditor()
     self.editorFrame:SetPoint("TOPRIGHT", -S(30), -((rowIndex - 1) * rowHeight + S(2)))
     self.editorFrame:SetSize(S(82), S(21))
     self.editorFrame:Show()
+    if ns.Gamepad then
+        ns.Gamepad:SetFrameEnabled(self.editorBox, true)
+    end
 end
 
 function SettingsPage:BeginLevelEdit(definition, initialText)
@@ -505,6 +514,9 @@ function SettingsPage:CloseLevelEdit(refocus)
     end
     if self.editorFrame then
         self.editorFrame:Hide()
+    end
+    if ns.Gamepad then
+        ns.Gamepad:SetFrameEnabled(self.editorBox, false)
     end
     self:Render()
     if refocus and ns.UI then

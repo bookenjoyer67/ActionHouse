@@ -753,8 +753,14 @@ function Filters:IsEditingText()
 end
 
 function Filters:PositionEditor()
-    if not self.editing then
+    local function hideEditor()
         self.editorFrame:Hide()
+        if ns.Gamepad then
+            ns.Gamepad:SetFrameEnabled(self.editorBox, false)
+        end
+    end
+    if not self.editing then
+        hideEditor()
         return
     end
     local itemIndex
@@ -765,12 +771,12 @@ function Filters:PositionEditor()
         end
     end
     if not itemIndex then
-        self.editorFrame:Hide()
+        hideEditor()
         return
     end
     local rowIndex = itemIndex - (self.top or 1) + 1
     if rowIndex < 1 or rowIndex > (self.visibleRows or ROW_COUNT) then
-        self.editorFrame:Hide()
+        hideEditor()
         return
     end
     local firstTop = S(54)
@@ -779,6 +785,9 @@ function Filters:PositionEditor()
     self.editorFrame:SetPoint("TOPLEFT", S(VALUE_LEFT + 18), -(firstTop + (rowIndex - 1) * rowHeight + S(1)))
     self.editorFrame:SetSize(S(VALUE_WIDTH), S(21))
     self.editorFrame:Show()
+    if ns.Gamepad then
+        ns.Gamepad:SetFrameEnabled(self.editorBox, true)
+    end
 end
 
 function Filters:BeginLevelEdit(which, initialText)
@@ -818,6 +827,9 @@ function Filters:CloseLevelEditor(refocus)
     end
     if self.editorFrame then
         self.editorFrame:Hide()
+    end
+    if ns.Gamepad then
+        ns.Gamepad:SetFrameEnabled(self.editorBox, false)
     end
     self:Render()
     if refocus and ns.UI then

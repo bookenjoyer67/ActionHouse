@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.6
+
+- Release gamepad input capture, keyboard propagation, focus, and controller hint state when ActionHouse closes so ConsolePort mapped gamepad buttons keep working after exiting ActionHouse.
+- Fix Escape during an Auctionator scan to unlock controls instead of closing the auction house; gamepad B/Back also unlocks the scan lock.
+
 ## 1.1.5
 
 - Remove the redundant ActionHouse pre-confirmation screen before Blizzard's `BUYOUT_AUCTION` popup for non-commodity item buys, including quantity and visual bulk buyouts and plugin queued buys, so Blizzard's secure popup is the only confirmation per auction.

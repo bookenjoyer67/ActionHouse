@@ -220,6 +220,12 @@ local function newObject(kind, name)
         HasFocus = function(self)
             return keyboardFocus == self
         end,
+        EnableGamePadButton = function(self, enabled)
+            self.__gamepadButtonEnabled = enabled and true or false
+        end,
+        SetPropagateKeyboardInput = function(self, enabled)
+            self.__propagateKeyboardInput = enabled and true or false
+        end,
     }
 
     setmetatable(obj, {
@@ -1475,15 +1481,21 @@ function InputSim.pressKey(key)
     catcher.__heldKeys = {}
     keyDown(catcher, key)
 end
+function InputSim.pressEscape()
+    catcher.__heldKeys = {}
+    keyDown(catcher, "ESCAPE")
+    InputSim.fire(catcher, "OnEscapePressed")
+end
 function InputSim.simulateGamepadButton(button, frame, hold)
     frame = frame or catcher
-    InputSim.fire(frame, "OnGamePadButtonDown", button)
+    local handled = InputSim.fire(frame, "OnGamePadButtonDown", button)
     if hold then
         for _, elapsed in ipairs(hold) do
             InputSim.fire(ns.Gamepad.driver, "OnUpdate", elapsed)
         end
     end
     InputSim.fire(frame, "OnGamePadButtonUp", button)
+    return handled
 end
 
 shiftDown = true
@@ -7274,6 +7286,184 @@ scanFrame.doingFullScan = false
 ns.Scan:Poll()
 ns.UI:ShowReal({ favorites = false })
 ns.UI:SyncScanState()
+
+-- Scan lock focus, Escape propagation, and gamepad Back routing.
+do
+    local ui = ns.UI
+    local catcher = ui.catcher
+    ns.Compat.ahOpen = true
+    scanFrame.doingFullScan = false
+    ns.Scan:Poll()
+    ui:ShowReal({ favorites = false })
+    flushTimers()
+    check("scan focus test starts unlocked", not ui:IsScanLocked() and ui:IsShown())
+
+    local otherFrame = CreateFrame("EditBox", nil, UIParent)
+    local function startExternalScan()
+        otherFrame:SetFocus()
+        scanFrame.doingFullScan = true
+        ui:SyncScanState()
+        flushTimers()
+    end
+    local function stopExternalScan()
+        scanFrame.doingFullScan = false
+        ns.Scan:Poll()
+        ui:SyncScanState()
+        flushTimers()
+    end
+
+    startExternalScan()
+    check(
+        "scan lock external start focuses catcher",
+        ui:IsScanLocked()
+            and ui.scanOverlay:IsShown()
+            and ui.scanShield:IsShown()
+            and GetCurrentKeyBoardFocus() == catcher,
+        tostring(ui:IsScanLocked()) .. "/" .. tostring(GetCurrentKeyBoardFocus() == catcher)
+    )
+
+    otherFrame:SetFocus()
+    otherFrame:ClearFocus()
+    check("scan focus loss precondition", GetCurrentKeyBoardFocus() == nil)
+    ui:SyncScanState()
+    flushTimers()
+    check(
+        "scan lock reasserts catcher focus after focus loss",
+        ui:IsScanLocked() and GetCurrentKeyBoardFocus() == catcher,
+        tostring(ui:IsScanLocked()) .. "/" .. tostring(GetCurrentKeyBoardFocus() == catcher)
+    )
+
+    otherFrame:SetFocus()
+    InputSim.simulateClick(ui.scanShield, "LeftButton")
+    flushTimers()
+    check(
+        "scan shield mouse down restores catcher focus",
+        GetCurrentKeyBoardFocus() == catcher,
+        tostring(GetCurrentKeyBoardFocus() == catcher)
+    )
+
+    local calls = { close = 0, hide = 0, back = 0, goBack = 0 }
+    local originalCloseAH = ui.CloseAH
+    local originalHide = ui.Hide
+    local originalBack = ui.Back
+    local originalGoBack = ui.GoBack
+    ui.CloseAH = function(self, ...)
+        calls.close = calls.close + 1
+        return originalCloseAH(self, ...)
+    end
+    ui.Hide = function(self, ...)
+        calls.hide = calls.hide + 1
+        return originalHide(self, ...)
+    end
+    ui.Back = function(self, ...)
+        calls.back = calls.back + 1
+        return originalBack(self, ...)
+    end
+    ui.GoBack = function(self, ...)
+        calls.goBack = calls.goBack + 1
+        return originalGoBack(self, ...)
+    end
+
+    local sessionBeforeEscape = ns.Scan:GetSnapshot().session
+    InputSim.pressEscape()
+    flushTimers()
+    check(
+        "scan Esc through catcher unlocks without closing AH",
+        not ui:IsScanLocked()
+            and ui:IsShown()
+            and ns.Compat.ahOpen == true
+            and not ui.scanOverlay:IsShown()
+            and not ui.scanShield:IsShown()
+            and ns.Scan:GetSnapshot().running == true
+            and ns.Scan:GetSnapshot().session == sessionBeforeEscape
+            and calls.close == 0
+            and calls.hide == 0
+            and calls.back == 0
+            and calls.goBack == 0,
+        tostring(ui:IsScanLocked())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(calls.close)
+            .. "/"
+            .. tostring(calls.hide)
+            .. "/"
+            .. tostring(calls.back)
+            .. "/"
+            .. tostring(calls.goBack)
+    )
+    check(
+        "scan Esc through catcher keeps catcher focused and consumes input",
+        GetCurrentKeyBoardFocus() == catcher and catcher.__propagateKeyboardInput == false,
+        tostring(GetCurrentKeyBoardFocus() == catcher) .. "/" .. tostring(catcher.__propagateKeyboardInput)
+    )
+
+    stopExternalScan()
+    startExternalScan()
+    check(
+        "scan gamepad Back test locked and focused",
+        ui:IsScanLocked() and GetCurrentKeyBoardFocus() == catcher,
+        tostring(ui:IsScanLocked()) .. "/" .. tostring(GetCurrentKeyBoardFocus() == catcher)
+    )
+    InputSim.simulateGamepadButton("PADBACK")
+    flushTimers()
+    check(
+        "scan gamepad Back unlocks without going back or closing",
+        not ui:IsScanLocked()
+            and ui:IsShown()
+            and ns.Compat.ahOpen == true
+            and not ui.scanOverlay:IsShown()
+            and calls.goBack == 0
+            and calls.back == 0
+            and calls.close == 0
+            and calls.hide == 0,
+        tostring(ui:IsScanLocked())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(calls.goBack)
+            .. "/"
+            .. tostring(calls.back)
+            .. "/"
+            .. tostring(calls.close)
+            .. "/"
+            .. tostring(calls.hide)
+    )
+
+    stopExternalScan()
+    startExternalScan()
+    InputSim.simulateGamepadButton("PAD2")
+    flushTimers()
+    check(
+        "scan gamepad B unlocks without going back or closing",
+        not ui:IsScanLocked()
+            and ui:IsShown()
+            and ns.Compat.ahOpen == true
+            and not ui.scanOverlay:IsShown()
+            and calls.goBack == 0
+            and calls.back == 0
+            and calls.close == 0
+            and calls.hide == 0,
+        tostring(ui:IsScanLocked())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(calls.goBack)
+            .. "/"
+            .. tostring(calls.back)
+            .. "/"
+            .. tostring(calls.close)
+            .. "/"
+            .. tostring(calls.hide)
+    )
+
+    stopExternalScan()
+    ui.CloseAH = originalCloseAH
+    ui.Hide = originalHide
+    ui.Back = originalBack
+    ui.GoBack = originalGoBack
+    otherFrame:ClearFocus()
+end
 
 -- Browse response ownership, incremental append, and memory diagnostics.
 ns.Auction:OnShow()
@@ -13632,6 +13822,265 @@ function InputSim.runGamepadContractTests()
     flushTimers()
 end
 InputSim.runGamepadContractTests()
+
+function InputSim.runGamepadReleaseTests()
+    local ui = ns.UI
+    local gamepad = ns.Gamepad
+    local promptEdit = ui.prompt.edit
+    local filtersEdit = ui.filtersPanel.editorBox
+    local corePage = ui.settingsPanel and ui.settingsPanel.settingsPages and ui.settingsPanel.settingsPages.actionhouse
+    local settingsEdit = corePage and corePage.editorBox
+
+    check(
+        "gamepad release: catcher and editor frames are attached",
+        catcher.__ahGamepadAttached
+            and promptEdit.__ahGamepadAttached
+            and filtersEdit.__ahGamepadAttached
+            and settingsEdit
+            and settingsEdit.__ahGamepadAttached,
+        tostring(catcher.__ahGamepadAttached)
+            .. "/"
+            .. tostring(promptEdit.__ahGamepadAttached)
+            .. "/"
+            .. tostring(filtersEdit.__ahGamepadAttached)
+            .. "/"
+            .. tostring(settingsEdit and settingsEdit.__ahGamepadAttached)
+    )
+
+    ui:ShowDemo("buy")
+    flushTimers()
+    check(
+        "gamepad release: catcher capture enabled while UI shown",
+        catcher.__gamepadButtonEnabled == true and catcher.__propagateKeyboardInput == true,
+        tostring(catcher.__gamepadButtonEnabled) .. "/" .. tostring(catcher.__propagateKeyboardInput)
+    )
+
+    local cursorBefore = ui.state.cursor
+    InputSim.simulateGamepadButton("PADDDOWN")
+    check(
+        "gamepad release: controller input works while shown",
+        ui.state.cursor ~= cursorBefore and gamepad:IsActive(),
+        tostring(cursorBefore) .. "/" .. tostring(ui.state.cursor) .. "/" .. tostring(gamepad:IsActive())
+    )
+
+    ui.prompt:Open("qty", "1", "qty", function() end)
+    flushTimers()
+    check(
+        "gamepad release: prompt editor capture enabled while open",
+        promptEdit.__gamepadButtonEnabled == true and keyboardFocus == promptEdit,
+        tostring(promptEdit.__gamepadButtonEnabled) .. "/" .. tostring(keyboardFocus == promptEdit)
+    )
+    promptEdit:SetPropagateKeyboardInput(false)
+    InputSim.simulateGamepadButton("PAD2", promptEdit)
+    flushTimers()
+    check(
+        "gamepad release: prompt close releases capture and restores propagation",
+        not ui.prompt:IsShown()
+            and promptEdit.__gamepadButtonEnabled == false
+            and promptEdit.__propagateKeyboardInput == true
+            and not promptEdit:HasFocus()
+            and catcher.__gamepadButtonEnabled == true
+            and keyboardFocus == catcher,
+        tostring(promptEdit.__gamepadButtonEnabled)
+            .. "/"
+            .. tostring(promptEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == catcher)
+    )
+
+    ui.filtersPanel:Show()
+    flushTimers()
+    ui.filtersPanel.cursor = 1
+    ui.filtersPanel:Render()
+    InputSim.simulateGamepadButton("PAD1")
+    flushTimers()
+    check(
+        "gamepad release: filter editor capture enabled while open",
+        ui.filtersPanel:IsEditingText() and filtersEdit.__gamepadButtonEnabled == true,
+        tostring(ui.filtersPanel:IsEditingText()) .. "/" .. tostring(filtersEdit.__gamepadButtonEnabled)
+    )
+    filtersEdit:SetPropagateKeyboardInput(false)
+    InputSim.simulateGamepadButton("PAD2", filtersEdit)
+    flushTimers()
+    check(
+        "gamepad release: filter editor close releases capture and restores propagation",
+        not ui.filtersPanel:IsEditingText()
+            and filtersEdit.__gamepadButtonEnabled == false
+            and filtersEdit.__propagateKeyboardInput == true
+            and not filtersEdit:HasFocus()
+            and keyboardFocus == catcher,
+        tostring(filtersEdit.__gamepadButtonEnabled)
+            .. "/"
+            .. tostring(filtersEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == catcher)
+    )
+    ui.filtersPanel:Hide()
+    flushTimers()
+
+    ui:OpenSettings("actionhouse")
+    flushTimers()
+    local editIndex
+    for index, item in ipairs(corePage.items) do
+        if type(item.definition) == "table" and item.definition.id == "scrolloff" then
+            editIndex = index
+            break
+        end
+    end
+    corePage.cursor = editIndex
+    corePage:Render()
+    InputSim.simulateGamepadButton("PAD1")
+    flushTimers()
+    check(
+        "gamepad release: settings editor capture enabled while open",
+        corePage:IsEditingText() and settingsEdit.__gamepadButtonEnabled == true,
+        tostring(corePage:IsEditingText()) .. "/" .. tostring(settingsEdit.__gamepadButtonEnabled)
+    )
+    settingsEdit:SetPropagateKeyboardInput(false)
+    InputSim.simulateGamepadButton("PAD2", settingsEdit)
+    flushTimers()
+    check(
+        "gamepad release: settings editor close releases capture and restores propagation",
+        not corePage:IsEditingText()
+            and settingsEdit.__gamepadButtonEnabled == false
+            and settingsEdit.__propagateKeyboardInput == true
+            and not settingsEdit:HasFocus()
+            and keyboardFocus == catcher,
+        tostring(settingsEdit.__gamepadButtonEnabled)
+            .. "/"
+            .. tostring(settingsEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == catcher)
+    )
+    ui.settingsPanel:Hide()
+    flushTimers()
+
+    ui.prompt:Open("qty", "1", "qty", function() end)
+    flushTimers()
+    catcher:SetPropagateKeyboardInput(false)
+    promptEdit:SetPropagateKeyboardInput(false)
+    InputSim.simulateGamepadButton("PADDDOWN", promptEdit)
+    check(
+        "gamepad release: controller active before hide",
+        gamepad:IsActive(),
+        tostring(gamepad:IsActive())
+    )
+
+    local cursorHidden = ui.state.cursor
+    local tabHidden = ui.state.tab
+    local modeHidden = ui.state.mode
+    ui:CloseAH()
+    flushTimers()
+    local allDisabled = true
+    local allPropagating = true
+    local anyFocused = false
+    for _, frame in ipairs(gamepad.frames) do
+        if frame.__gamepadButtonEnabled ~= false then
+            allDisabled = false
+        end
+        if frame.__propagateKeyboardInput ~= true then
+            allPropagating = false
+        end
+        if frame.HasFocus and frame:HasFocus() then
+            anyFocused = true
+        end
+    end
+    check(
+        "gamepad release: CloseAH disables capture and restores propagation on all frames",
+        not ui:IsShown()
+            and allDisabled
+            and allPropagating
+            and not anyFocused
+            and keyboardFocus == nil
+            and catcher.__gamepadButtonEnabled == false
+            and promptEdit.__gamepadButtonEnabled == false
+            and filtersEdit.__gamepadButtonEnabled == false
+            and settingsEdit.__gamepadButtonEnabled == false,
+        tostring(allDisabled)
+            .. "/"
+            .. tostring(allPropagating)
+            .. "/"
+            .. tostring(anyFocused)
+            .. "/"
+            .. tostring(keyboardFocus)
+    )
+    check(
+        "gamepad release: CloseAH resets gamepad active state and repeat",
+        not gamepad:IsActive() and gamepad.repeatButton == nil,
+        tostring(gamepad:IsActive()) .. "/" .. tostring(gamepad.repeatButton)
+    )
+
+    local hiddenHandled = InputSim.simulateGamepadButton("PADDDOWN")
+    check(
+        "gamepad release: hidden catcher ignores gamepad button events",
+        hiddenHandled == false
+            and ui.state.cursor == cursorHidden
+            and ui.state.tab == tabHidden
+            and ui.state.mode == modeHidden
+            and not gamepad:IsActive()
+            and catcher.__gamepadButtonEnabled == false,
+        tostring(hiddenHandled)
+            .. "/"
+            .. tostring(ui.state.cursor)
+            .. "/"
+            .. tostring(ui.state.tab)
+            .. "/"
+            .. tostring(ui.state.mode)
+            .. "/"
+            .. tostring(gamepad:IsActive())
+    )
+
+    ui.frame:Show()
+    InputSim.fire(ui.frame, "OnShow")
+    flushTimers()
+    check(
+        "gamepad release: OnShow re-enables catcher capture",
+        catcher.__gamepadButtonEnabled == true
+            and catcher.__propagateKeyboardInput == true
+            and keyboardFocus == catcher,
+        tostring(catcher.__gamepadButtonEnabled)
+            .. "/"
+            .. tostring(catcher.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == catcher)
+    )
+    local cursorShown = ui.state.cursor
+    InputSim.simulateGamepadButton("PADDDOWN")
+    check(
+        "gamepad release: controller input resumes after OnShow",
+        ui.state.cursor ~= cursorShown and gamepad:IsActive(),
+        tostring(cursorShown) .. "/" .. tostring(ui.state.cursor) .. "/" .. tostring(gamepad:IsActive())
+    )
+
+    InputSim.fire(gamepad.driver, "OnEvent", "GAME_PAD_DISCONNECTED")
+    check(
+        "gamepad release: disconnect stops input state cleanly",
+        not gamepad:IsActive() and gamepad.repeatButton == nil,
+        tostring(gamepad:IsActive()) .. "/" .. tostring(gamepad.repeatButton)
+    )
+
+    ui.prompt:Open("qty", "1", "qty", function() end)
+    flushTimers()
+    ui:Hide()
+    ui:Hide()
+    flushTimers()
+    check(
+        "gamepad release: repeated Hide stays released",
+        not ui:IsShown()
+            and catcher.__gamepadButtonEnabled == false
+            and promptEdit.__gamepadButtonEnabled == false
+            and keyboardFocus == nil
+            and not gamepad:IsActive(),
+        tostring(ui:IsShown())
+            .. "/"
+            .. tostring(catcher.__gamepadButtonEnabled)
+            .. "/"
+            .. tostring(promptEdit.__gamepadButtonEnabled)
+            .. "/"
+            .. tostring(gamepad:IsActive())
+    )
+end
+InputSim.runGamepadReleaseTests()
 
 function InputSim.runContractTests()
     local function send(token)

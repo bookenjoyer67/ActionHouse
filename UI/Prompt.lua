@@ -212,6 +212,9 @@ function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, sele
     self:ResetCompletion()
     self:ClearSuggestion()
     self.frame:Show()
+    if ns.Gamepad then
+        ns.Gamepad:SetFrameEnabled(self.edit, true)
+    end
     self.edit:SetText(initialText or "")
     self.edit:SetCursorPosition(#self.edit:GetText())
     self:RefreshSuggestion()
@@ -239,7 +242,12 @@ function Prompt:Close(restoreFocus)
     local onClosed = self.onClosed
     if self.frame:IsShown() then
         self.frame:Hide()
+    end
+    if self.edit then
         self.edit:ClearFocus()
+        if ns.Gamepad then
+            ns.Gamepad:SetFrameEnabled(self.edit, false)
+        end
     end
     self.onSubmit = nil
     self.completion = nil
