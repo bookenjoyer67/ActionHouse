@@ -27,7 +27,10 @@ function PluginManager:New(host, parent)
     self.frame:EnableMouse(true)
     self.frame:EnableMouseWheel(true)
     self.frame:SetScript("OnMouseWheel", function(_, delta)
-        self:Scroll(delta > 0 and -2 or 2)
+        if self.wheelTarget and self.wheelTarget:IsShown() then
+            return
+        end
+        self:HandleWheel(delta)
     end)
     self.frame:Hide()
 
@@ -39,6 +42,12 @@ function PluginManager:New(host, parent)
         local row = CreateFrame("Frame", nil, self.frame)
         row:EnableMouse(true)
         row:EnableMouseWheel(true)
+        row:SetScript("OnMouseWheel", function(_, delta)
+            if self.wheelTarget and self.wheelTarget ~= row then
+                return
+            end
+            self:HandleWheel(delta)
+        end)
         row.hovered = false
         row.bg = row:CreateTexture(nil, "BACKGROUND")
         row.bg:SetAllPoints()
@@ -81,12 +90,22 @@ function PluginManager:New(host, parent)
         end)
         row:SetScript("OnEnter", function()
             row.hovered = true
+            self.wheelTarget = row
+            if ns.UI then
+                ns.UI.wheelHoverTarget = row
+            end
             if self:IsShown() then
                 self:Render()
             end
         end)
         row:SetScript("OnLeave", function()
             row.hovered = false
+            if self.wheelTarget == row then
+                self.wheelTarget = nil
+                if ns.UI and ns.UI.wheelHoverTarget == row then
+                    ns.UI.wheelHoverTarget = nil
+                end
+            end
             if self:IsShown() then
                 self:Render()
             end
@@ -178,6 +197,10 @@ function PluginManager:EnsureCursorVisible()
     elseif self.cursor >= self.top + visible then
         self.top = self.cursor - visible + 1
     end
+end
+
+function PluginManager:HandleWheel(delta)
+    self:Scroll(delta > 0 and -2 or 2)
 end
 
 function PluginManager:Scroll(delta)

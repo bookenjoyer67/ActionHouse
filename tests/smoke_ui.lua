@@ -372,6 +372,10 @@ function GetCurrentKeyBoardFocus()
     return keyboardFocus
 end
 
+function GetMouseFocus()
+    return InputSim and InputSim.pointer or nil
+end
+
 function GetBuildInfo()
     return "1.60.1", "71037", "Nov 23 2026", 16001
 end
@@ -7348,6 +7352,7 @@ for _, handler in ipairs((ns.UI.themePicker.frame.__hooks and ns.UI.themePicker.
     handler(ns.UI.themePicker.frame, "MiddleButton")
 end
 check("middle click returns editor to themes", ns.UI.themePicker.view == "themes" and ns.UI.themePicker:IsShown())
+flushTimers()
 for _, handler in ipairs((ns.UI.themePicker.frame.__hooks and ns.UI.themePicker.frame.__hooks.OnMouseDown) or {}) do
     handler(ns.UI.themePicker.frame, 3)
 end
@@ -8242,7 +8247,13 @@ do
     check("tutorial command shows demo backdrop", ns.UI:IsShown() and ns.UI.state.demo == true)
     check("tutorial hub captures mode", ns.UI.state.mode == "TUTORIAL", ns.UI.state.mode)
     press("Esc")
-    check("tutorial hub Esc closes backdrop", not panel:IsHubShown() and not ns.UI:IsShown())
+    check(
+        "tutorial hub Esc closes hub without closing ActionHouse",
+        not panel:IsHubShown() and ns.UI:IsShown() and ns.UI.state.mode == "NORMAL",
+        tostring(panel:IsHubShown()) .. "/" .. tostring(ns.UI:IsShown())
+    )
+    ns.UI:Hide()
+    flushTimers()
 
     ns.Commands:Run("tutorial start history")
     flushTimers()
@@ -11485,8 +11496,11 @@ do
     flushTimers(0)
     check("clicking with prompt open restores prompt focus", ns.UI.prompt.edit:HasFocus(), tostring(keyboardFocus))
     fireHook(ns.UI.prompt.frame, "OnMouseDown", "MiddleButton")
-    check("middle click with prompt open keeps prompt", ns.UI:IsPromptOpen() and ns.UI.prompt.edit:HasFocus())
-    ns.UI.prompt:Close()
+    check(
+        "middle click with prompt open closes prompt and restores catcher focus",
+        not ns.UI:IsPromptOpen() and keyboardFocus == ns.UI.catcher,
+        tostring(keyboardFocus)
+    )
     flushTimers()
     check("closing prompt restores catcher focus", keyboardFocus == ns.UI.catcher, tostring(keyboardFocus))
 
@@ -14377,8 +14391,8 @@ function InputSim.runGamepadReleaseTests()
     ui:ShowDemo("buy")
     flushTimers()
     check(
-        "gamepad release: catcher capture enabled while UI shown",
-        catcher.__gamepadButtonEnabled == true and catcher.__propagateKeyboardInput == true,
+        "gamepad release: catcher capture enabled while UI shown and consumes keyboard input",
+        catcher.__gamepadButtonEnabled == true and catcher.__propagateKeyboardInput == false,
         tostring(catcher.__gamepadButtonEnabled) .. "/" .. tostring(catcher.__propagateKeyboardInput)
     )
 
@@ -14561,9 +14575,9 @@ function InputSim.runGamepadReleaseTests()
     InputSim.fire(ui.frame, "OnShow")
     flushTimers()
     check(
-        "gamepad release: OnShow re-enables catcher capture",
+        "gamepad release: OnShow re-enables catcher capture and consumes keyboard input",
         catcher.__gamepadButtonEnabled == true
-            and catcher.__propagateKeyboardInput == true
+            and catcher.__propagateKeyboardInput == false
             and keyboardFocus == catcher,
         tostring(catcher.__gamepadButtonEnabled)
             .. "/"
@@ -15529,6 +15543,8 @@ end
         )
     end
     local function checkBlizzardMouseRestored(label)
+        -- Restore re-enables every recorded widget because prior mouse/wheel
+        -- flags cannot be read safely from secret booleans on Forever.
         check(
             label,
             ahFrame:IsMouseEnabled()
@@ -15536,10 +15552,10 @@ end
                 and ahWidgets.button:IsMouseEnabled()
                 and ahWidgets.button:IsMouseWheelEnabled()
                 and ahWidgets.row:IsMouseEnabled()
-                and not ahWidgets.row:IsMouseWheelEnabled()
+                and ahWidgets.row:IsMouseWheelEnabled()
                 and ahWidgets.scroll:IsMouseEnabled()
                 and ahWidgets.scroll:IsMouseWheelEnabled()
-                and not ahWidgets.scrollChild:IsMouseEnabled()
+                and ahWidgets.scrollChild:IsMouseEnabled()
                 and ahWidgets.scrollChild:IsMouseWheelEnabled()
                 and staticPopupButton:IsMouseEnabled()
                 and staticPopupButton:IsMouseWheelEnabled(),
@@ -15550,9 +15566,9 @@ end
         check(
             label,
             ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
-                and ui.blocker:GetFrameLevel() == 490
+                and ui.blocker:GetFrameLevel() == 999
                 and ui.frame:GetFrameStrata() == "FULLSCREEN_DIALOG"
-                and ui.frame:GetFrameLevel() == 500
+                and ui.frame:GetFrameLevel() == 1000
                 and ui.frame:GetFrameLevel() > ui.blocker:GetFrameLevel(),
             tostring(ui.blocker:GetFrameStrata())
                 .. "/"
@@ -15561,6 +15577,42 @@ end
                 .. tostring(ui.frame:GetFrameStrata())
                 .. "/"
                 .. tostring(ui.frame:GetFrameLevel())
+        )
+    end
+    local blockerWheelTrueCalls = 0
+    local originalBlockerEnableMouseWheel = ui.blocker.EnableMouseWheel
+    ui.blocker.EnableMouseWheel = function(blockerSelf, enabled)
+        if enabled == true then
+            blockerWheelTrueCalls = blockerWheelTrueCalls + 1
+        end
+        return originalBlockerEnableMouseWheel(blockerSelf, enabled)
+    end
+    local function actionHouseWheelFlags()
+        local row = ui.list.rowFrames[1]
+        return table.concat({
+            tostring(ui.frame:IsMouseWheelEnabled()),
+            tostring(ui.list.frame:IsMouseWheelEnabled()),
+            tostring(ui.blocker:IsMouseWheelEnabled()),
+            tostring(blockerWheelTrueCalls),
+            tostring(ui.frame:GetScript("OnMouseWheel") ~= nil),
+            tostring(ui.list.frame:GetScript("OnMouseWheel") ~= nil),
+            tostring(ui.blocker:GetScript("OnMouseWheel") ~= nil),
+            tostring(row and row:IsMouseEnabled() or nil),
+        }, "/")
+    end
+    local function checkActionHouseWheelIntact(label)
+        local row = ui.list.rowFrames[1]
+        check(
+            label,
+            ui.frame:IsMouseWheelEnabled()
+                and ui.list.frame:IsMouseWheelEnabled()
+                and not ui.blocker:IsMouseWheelEnabled()
+                and blockerWheelTrueCalls == 0
+                and ui.frame:GetScript("OnMouseWheel") ~= nil
+                and ui.list.frame:GetScript("OnMouseWheel") ~= nil
+                and ui.blocker:GetScript("OnMouseWheel") == nil
+                and (row == nil or row:IsMouseEnabled()),
+            actionHouseWheelFlags()
         )
     end
 
@@ -15578,6 +15630,26 @@ end
     )
     checkBlizzardMouseDisabled(
         "AH stay open: ShowReal live makes Blizzard AH frame and descendants mouse-inert"
+    )
+    checkActionHouseWheelIntact(
+        "AH stay open: ShowReal live keeps ActionHouse and list wheel enabled without blocker wheel capture"
+    )
+    local suppressRecordCount = ui.blizzardMouseRecords and #ui.blizzardMouseRecords or 0
+    ui:SuppressBlizzardAuctionHouse()
+    check(
+        "AH stay open: repeated suppression does not duplicate records or disable ActionHouse wheel",
+        suppressRecordCount > 0
+            and ui.blizzardMouseRecords ~= nil
+            and #ui.blizzardMouseRecords == suppressRecordCount
+            and ui.frame:IsMouseWheelEnabled()
+            and ui.list.frame:IsMouseWheelEnabled()
+            and not ui.blocker:IsMouseWheelEnabled()
+            and blockerWheelTrueCalls == 0,
+        tostring(suppressRecordCount)
+            .. "/"
+            .. tostring(ui.blizzardMouseRecords and #ui.blizzardMouseRecords or -1)
+            .. "/"
+            .. actionHouseWheelFlags()
     )
     checkBlockerLayering("AH stay open: blocker and ActionHouse frame keep their original strata/levels")
     check(
@@ -15634,12 +15706,94 @@ end
             .. tostring(ahFrame.__hideCount - hidesBeforeShowReal)
     )
     checkBlizzardMouseRestored("AH stay open: hiding ActionHouse restores Blizzard AH mouse flags")
+    checkActionHouseWheelIntact("AH stay open: hiding ActionHouse keeps ActionHouse wheel handling intact")
     ui:Hide()
     checkBlizzardMouseRestored("AH stay open: repeated hide keeps Blizzard AH mouse flags restored")
     ui:ShowReal({ favorites = false })
     checkBlizzardMouseDisabled("AH stay open: second live show disables Blizzard AH widgets again")
     ui:Hide()
     checkBlizzardMouseRestored("AH stay open: second hide restores Blizzard AH mouse flags")
+
+    local function secretBooleanError()
+        error("attempt to compare local 'shown' (a secret boolean value, while execution tainted by 'ActionHouse')", 0)
+    end
+    local secretWidgets = {
+        ahFrame,
+        ahWidgets.button,
+        ahWidgets.row,
+        ahWidgets.scroll,
+        ahWidgets.scrollChild,
+    }
+    local function installThrowingBoolGetters()
+        for _, widget in ipairs(secretWidgets) do
+            rawset(widget, "IsShown", secretBooleanError)
+            rawset(widget, "IsMouseEnabled", secretBooleanError)
+            rawset(widget, "IsMouseWheelEnabled", secretBooleanError)
+        end
+    end
+    local function restoreBoolGetters()
+        for _, widget in ipairs(secretWidgets) do
+            rawset(widget, "IsShown", nil)
+            rawset(widget, "IsMouseEnabled", nil)
+            rawset(widget, "IsMouseWheelEnabled", nil)
+        end
+    end
+    local function blizzardSubtreeRawFlags(expectedMouse, expectedWheel)
+        for _, widget in ipairs(secretWidgets) do
+            if rawget(widget, "__mouseEnabled") ~= expectedMouse or rawget(widget, "__mouseWheel") ~= expectedWheel then
+                return false
+            end
+        end
+        return true
+    end
+    local syncScanCalls = 0
+    local originalSyncScanState = ui.SyncScanState
+    ui.SyncScanState = function(uiSelf, ...)
+        syncScanCalls = syncScanCalls + 1
+        return originalSyncScanState(uiSelf, ...)
+    end
+    installThrowingBoolGetters()
+    local secretShowOk, secretShowErr = pcall(function()
+        ui:ShowReal({ favorites = false })
+    end)
+    local disabledWithSecret = blizzardSubtreeRawFlags(false, false)
+    local secretSuppressOk = pcall(ui.SuppressBlizzardAuctionHouse, ui)
+    local stillDisabledWithSecret = blizzardSubtreeRawFlags(false, false)
+    local secretOnShowOk = pcall(InputSim.fire, ui.frame, "OnShow")
+    local syncScanAfterOnShow = syncScanCalls
+    local secretHideOk = pcall(function()
+        ui:Hide()
+    end)
+    local restoredWithSecret = blizzardSubtreeRawFlags(true, true)
+    restoreBoolGetters()
+    ui.SyncScanState = originalSyncScanState
+    check(
+        "AH stay open: secret boolean getters never crash suppression/restore or abort OnShow",
+        secretShowOk
+            and secretSuppressOk
+            and secretOnShowOk
+            and secretHideOk
+            and disabledWithSecret
+            and stillDisabledWithSecret
+            and restoredWithSecret
+            and syncScanAfterOnShow > 0
+            and not ui:IsShown(),
+        tostring(secretShowOk)
+            .. "/"
+            .. tostring(secretShowErr)
+            .. "/"
+            .. tostring(secretSuppressOk)
+            .. "/"
+            .. tostring(secretOnShowOk)
+            .. "/"
+            .. tostring(secretHideOk)
+            .. "/"
+            .. tostring(disabledWithSecret)
+            .. "/"
+            .. tostring(restoredWithSecret)
+            .. "/"
+            .. tostring(syncScanAfterOnShow)
+    )
     ui:ShowReal({ favorites = false })
     check(
         "AH stay open: show/hide/show cycle never hides or closes Blizzard AH",
@@ -15664,14 +15818,17 @@ end
     ui.frame:SetFrameLevel(oldFrameLevel)
     ui:ShowReal({ favorites = false })
     check(
-        "AH stay open: high Blizzard AH level does not raise blocker or ActionHouse frame",
+        "AH stay open: high realistic Blizzard AH level stays untouched below the ActionHouse blocker",
         ui.blocker:IsShown()
             and ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
-            and ui.blocker:GetFrameLevel() == 490
+            and ui.blocker:GetFrameLevel() == 999
             and ui.frame:GetFrameStrata() == "FULLSCREEN_DIALOG"
-            and ui.frame:GetFrameLevel() == 500
+            and ui.frame:GetFrameLevel() == 1000
             and ui.frame:GetFrameLevel() > ui.blocker:GetFrameLevel()
             and ahFrame:IsShown()
+            and ahFrame:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and ahFrame:GetFrameLevel() == 600
+            and ahFrame:GetFrameLevel() < ui.blocker:GetFrameLevel()
             and ahFrame.__hideCount == hidesBeforeShowReal,
         tostring(ui.blocker:GetFrameStrata())
             .. "/"
@@ -15680,19 +15837,30 @@ end
             .. tostring(ui.frame:GetFrameStrata())
             .. "/"
             .. tostring(ui.frame:GetFrameLevel())
+            .. "/"
+            .. tostring(ahFrame:GetFrameStrata())
+            .. "/"
+            .. tostring(ahFrame:GetFrameLevel())
     )
     checkBlizzardMouseDisabled("AH stay open: high-level Blizzard AH remains mouse-inert")
+    check(
+        "AH stay open: outside-window hit testing at high Blizzard level lands on the blocker",
+        InputSim.hitTest({ ahFrame, ui.blocker }) == ui.blocker,
+        tostring(InputSim.hitTest({ ahFrame, ui.blocker }) and InputSim.hitTest({ ahFrame, ui.blocker }).__name)
+    )
 
     ahFrame:SetFrameStrata("TOOLTIP")
     ahFrame:SetFrameLevel(40)
     ui:ShowReal({ favorites = false })
     check(
-        "AH stay open: higher Blizzard strata leaves blocker and ActionHouse strata/levels unchanged",
+        "AH stay open: Blizzard stratum changes are never mutated and leave ActionHouse layering intact",
         ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
-            and ui.blocker:GetFrameLevel() == 490
+            and ui.blocker:GetFrameLevel() == 999
             and ui.frame:GetFrameStrata() == "FULLSCREEN_DIALOG"
-            and ui.frame:GetFrameLevel() == 500
-            and ui.frame:GetFrameLevel() > ui.blocker:GetFrameLevel(),
+            and ui.frame:GetFrameLevel() == 1000
+            and ui.frame:GetFrameLevel() > ui.blocker:GetFrameLevel()
+            and ahFrame:GetFrameStrata() == "TOOLTIP"
+            and ahFrame:GetFrameLevel() == 40,
         tostring(ui.blocker:GetFrameStrata())
             .. "/"
             .. tostring(ui.blocker:GetFrameLevel())
@@ -15700,6 +15868,10 @@ end
             .. tostring(ui.frame:GetFrameStrata())
             .. "/"
             .. tostring(ui.frame:GetFrameLevel())
+            .. "/"
+            .. tostring(ahFrame:GetFrameStrata())
+            .. "/"
+            .. tostring(ahFrame:GetFrameLevel())
     )
     checkBlockerLayering("AH stay open: higher Blizzard strata keeps blocker and frame layering")
 
@@ -15723,9 +15895,9 @@ end
     )
     check(
         "AH stay open: blocker sits above default Blizzard AH and below ActionHouse frame",
-        ui.blocker:GetFrameLevel() == 490
+        ui.blocker:GetFrameLevel() == 999
             and ui.blocker:GetFrameLevel() > ahFrame:GetFrameLevel()
-            and ui.frame:GetFrameLevel() == 500,
+            and ui.frame:GetFrameLevel() == 1000,
         tostring(ui.blocker:GetFrameLevel())
             .. "/"
             .. tostring(ahFrame:GetFrameLevel())
@@ -15773,8 +15945,8 @@ end
             and next(ns.Gamepad.held) == nil
             and ui.blocker:IsShown()
             and ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
-            and ui.blocker:GetFrameLevel() == 490
-            and ui.frame:GetFrameLevel() == 500
+            and ui.blocker:GetFrameLevel() == 999
+            and ui.frame:GetFrameLevel() == 1000
             and ui.frame:GetFrameLevel() > ui.blocker:GetFrameLevel()
             and ahFrame:IsShown()
             and ahFrame.__hideCount == hidesBeforeShowReal,
@@ -15786,24 +15958,246 @@ end
             .. "/"
             .. tostring(ui.frame:GetFrameLevel())
     )
+    check(
+        "AH stay open: blocker mousedown suppression leaves blocker wheel-free",
+        not ui.blocker:IsMouseWheelEnabled()
+            and blockerWheelTrueCalls == 0
+            and ui.blocker:GetScript("OnMouseWheel") == nil,
+        actionHouseWheelFlags() .. "/" .. tostring(ui.blocker:GetScript("OnMouseWheel"))
+    )
     ns.Gamepad.repeatButton = "PADDRIGHT"
     ns.Gamepad.repeatElapsed = 0.4
     ns.Gamepad.repeatWait = 0.12
     ns.Gamepad.held = { PADDRIGHT = true }
-    local wheelHandled = InputSim.simulateWheel(ui.blocker, 1)
+    local wheelOnBlocker = InputSim.simulateWheel(ui.blocker, 1)
     check(
-        "AH stay open: blocker swallows wheel and stops gamepad repeat",
-        wheelHandled == true
+        "AH stay open: blocker does not swallow wheel while wheel still stops gamepad repeat",
+        wheelOnBlocker == false
             and ns.Gamepad.repeatButton == nil
             and next(ns.Gamepad.held) == nil
             and ui.blocker:IsShown()
             and ahFrame:IsShown()
             and ahFrame.__hideCount == hidesBeforeShowReal,
-        tostring(wheelHandled)
+        tostring(wheelOnBlocker)
             .. "/"
             .. tostring(ns.Gamepad.repeatButton)
             .. "/"
             .. tostring(ahFrame.__hideCount - hidesBeforeShowReal)
+    )
+
+    ui:OnCombat(true)
+    ui:OnCombat(false)
+    checkActionHouseWheelIntact(
+        "AH stay open: combat end suppression leaves blocker wheel-free and ActionHouse wheel intact"
+    )
+
+    local totalRows = ui.state:GetRowCount()
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local wheelRow = ui.list.rowFrames[1]
+    local rowWheelHandledDown = InputSim.simulateWheel(wheelRow, -1)
+    local cursorAfterRowDown = ui.state.cursor
+    local rowWheelHandledUp = InputSim.simulateWheel(wheelRow, 1)
+    check(
+        "AH stay open: wheel over a list row scrolls the main list down/up by 3",
+        wheelRow ~= nil
+            and totalRows > 1
+            and rowWheelHandledDown ~= true
+            and rowWheelHandledUp ~= true
+            and cursorAfterRowDown == math.min(totalRows, 4)
+            and ui.state.cursor == math.max(1, math.min(totalRows, 4) - 3),
+        tostring(wheelRow ~= nil)
+            .. "/"
+            .. tostring(totalRows)
+            .. "/"
+            .. tostring(cursorAfterRowDown)
+            .. "/"
+            .. tostring(ui.state.cursor)
+    )
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local listRefreshCalls = 0
+    local originalListRefresh = ui.list.Refresh
+    ui.list.Refresh = function(listSelf, ...)
+        listRefreshCalls = listRefreshCalls + 1
+        return originalListRefresh(listSelf, ...)
+    end
+    InputSim.simulateWheel(wheelRow, -1)
+    local cursorAfterDownWheel = ui.state.cursor
+    InputSim.simulateWheel(wheelRow, 1)
+    local cursorAfterUpWheel = ui.state.cursor
+    ui.list.Refresh = originalListRefresh
+    check(
+        "AH stay open: simulated wheel moves by 3 per notch and calls List:Refresh",
+        totalRows > 1
+            and cursorAfterDownWheel == math.min(totalRows, 4)
+            and cursorAfterUpWheel == math.max(1, math.min(totalRows, 4) - 3)
+            and listRefreshCalls >= 2,
+        tostring(totalRows)
+            .. "/"
+            .. tostring(cursorAfterDownWheel)
+            .. "/"
+            .. tostring(cursorAfterUpWheel)
+            .. "/"
+            .. tostring(listRefreshCalls)
+    )
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local savedScale = ns.Fonts:GetPercent()
+    ui:SetTextScale(100)
+    ctrlDown = true
+    local zoomCursorBefore = ui.state.cursor
+    InputSim.simulateWheel(ui.frame, 1)
+    local zoomedInScale = ns.Fonts:GetPercent()
+    InputSim.simulateWheel(ui.frame, -1)
+    local zoomedOutScale = ns.Fonts:GetPercent()
+    ctrlDown = false
+    ui:SetTextScale(savedScale)
+    ui:Refresh()
+    check(
+        "AH stay open: ctrl+wheel over ActionHouse still adjusts text scale without scrolling",
+        zoomedInScale == 100 + ns.Fonts.STEP
+            and zoomedOutScale == 100
+            and ui.state.cursor == zoomCursorBefore,
+        tostring(zoomedInScale)
+            .. "/"
+            .. tostring(zoomedOutScale)
+            .. "/"
+            .. tostring(ui.state.cursor)
+            .. "/"
+            .. tostring(zoomCursorBefore)
+    )
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local wheelChild = wheelRow and wheelRow.nameBox
+    local childWheelHandledDown = InputSim.simulateWheel(wheelChild, -1)
+    local cursorAfterChildDown = ui.state.cursor
+    local childWheelHandledUp = InputSim.simulateWheel(wheelChild, 1)
+    check(
+        "AH stay open: wheel over a row child forwards to list scroll once",
+        wheelChild ~= nil
+            and totalRows > 1
+            and childWheelHandledDown ~= true
+            and childWheelHandledUp ~= true
+            and cursorAfterChildDown == math.min(totalRows, 4)
+            and ui.state.cursor == math.max(1, math.min(totalRows, 4) - 3),
+        tostring(wheelChild ~= nil)
+            .. "/"
+            .. tostring(totalRows)
+            .. "/"
+            .. tostring(cursorAfterChildDown)
+            .. "/"
+            .. tostring(ui.state.cursor)
+    )
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    ui:SetTextScale(100)
+    ctrlDown = true
+    local rowZoomCursorBefore = ui.state.cursor
+    InputSim.simulateWheel(wheelRow, 1)
+    local rowZoomedIn = ns.Fonts:GetPercent()
+    InputSim.simulateWheel(wheelRow, -1)
+    local rowZoomedOut = ns.Fonts:GetPercent()
+    ctrlDown = false
+    ui:SetTextScale(savedScale)
+    ui:Refresh()
+    check(
+        "AH stay open: ctrl+wheel over a list row zooms text without scrolling",
+        rowZoomedIn == 100 + ns.Fonts.STEP
+            and rowZoomedOut == 100
+            and ui.state.cursor == rowZoomCursorBefore,
+        tostring(rowZoomedIn)
+            .. "/"
+            .. tostring(rowZoomedOut)
+            .. "/"
+            .. tostring(ui.state.cursor)
+            .. "/"
+            .. tostring(rowZoomCursorBefore)
+    )
+
+    ui.prompt:Open("qty", "1", "qty", function() end)
+    flushTimers()
+    ui.catcher:SetFocus()
+    InputSim.pressEscape()
+    check(
+        "AH stay open: Esc closes qty prompt with catcher focus without closing AH",
+        not ui:IsPromptOpen()
+            and ui:IsShown()
+            and ahFrame:IsShown()
+            and ns.Compat:IsAuctionHouseOpen() == true
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal
+            and keyboardFocus == ui.catcher,
+        tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+    ui.prompt:Open("qty", "1", "qty", function() end)
+    flushTimers()
+    ui.prompt.edit:SetFocus()
+    InputSim.fire(ui.prompt.edit, "OnEscapePressed")
+    check(
+        "AH stay open: Esc closes qty prompt with EditBox focus without closing AH",
+        not ui:IsPromptOpen()
+            and ui:IsShown()
+            and ahFrame:IsShown()
+            and ns.Compat:IsAuctionHouseOpen() == true
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal
+            and keyboardFocus == ui.catcher,
+        tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+    ui.prompt:Open("qty", "1", "qty", function() end)
+    flushTimers()
+    ui.prompt.edit:SetFocus()
+    InputSim.simulateClick(ui.prompt.edit, "MiddleButton")
+    check(
+        "AH stay open: middle click on qty prompt EditBox closes prompt without closing AH",
+        not ui:IsPromptOpen()
+            and ui:IsShown()
+            and ahFrame:IsShown()
+            and ns.Compat:IsAuctionHouseOpen() == true
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal
+            and keyboardFocus == ui.catcher,
+        tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+    ui.prompt:Open("qty", "1", "qty", function() end)
+    flushTimers()
+    ui.catcher:SetFocus()
+    InputSim.simulateClick(ui.prompt.frame, "MiddleButton")
+    check(
+        "AH stay open: middle click on qty prompt closes prompt with catcher focus without closing AH",
+        not ui:IsPromptOpen()
+            and ui:IsShown()
+            and ahFrame:IsShown()
+            and ns.Compat:IsAuctionHouseOpen() == true
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal
+            and keyboardFocus == ui.catcher,
+        tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
     )
 
     ui:ShowBlizzard()
@@ -15956,6 +16350,7 @@ end
     checkBlizzardMouseRestored("AH stay open: AUCTION_HOUSE_CLOSED leaves Blizzard AH mouse flags restored")
     flushTimers()
 
+    ui.blocker.EnableMouseWheel = originalBlockerEnableMouseWheel
     ns.Gamepad:StopRepeat()
     ui:Hide()
     ahFrame.__shown = false
@@ -15969,6 +16364,1388 @@ end
     ns.Compat.ahOpen = oldAhOpen
     calls.closeAuctionHouse = oldCloseAuctionHouse
     calls.closeAuctionHouseCount = oldCloseAuctionHouseCount
+    flushTimers()
+end)()
+
+-- ActionHouse stays permanently above Blizzard's auction house by frame level;
+-- suppression is a minimal show-time fallback and never runs on click/refresh.
+;(function()
+    local ui = ns.UI
+    local ahFrame = _G.AuctionHouseFrame
+    local ahWidgets = ahFrame.__testWidgets
+    local oldAutoShow = ns.db.autoShow
+    local oldAhOpen = ns.Compat.ahOpen
+    local oldFrameLevel = ui.frame:GetFrameLevel()
+    local oldFrameStrata = ui.frame:GetFrameStrata()
+    local oldBlockerLevel = ui.blocker:GetFrameLevel()
+    local oldBlockerStrata = ui.blocker:GetFrameStrata()
+    local oldBlizzardLevel = ahFrame:GetFrameLevel()
+    local oldBlizzardStrata = ahFrame:GetFrameStrata()
+
+    local function findRow(dataIndex)
+        for _, frame in ipairs(ui.list.rowFrames) do
+            if frame:IsShown() and frame.dataIndex == dataIndex then
+                return frame
+            end
+        end
+    end
+
+    ns.db.autoShow = false
+    ns.Compat.ahOpen = true
+    ahFrame.__shown = true
+    ahFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+    ahFrame:SetFrameLevel(100)
+    ui:Hide()
+    flushTimers()
+
+    local suppressCalls = 0
+    local originalSuppress = ui.SuppressBlizzardAuctionHouse
+    ui.SuppressBlizzardAuctionHouse = function(self, ...)
+        suppressCalls = suppressCalls + 1
+        return originalSuppress(self, ...)
+    end
+
+    local lateChild = CreateFrame("Button", "AuctionHouseLateChild", ahFrame)
+    lateChild:EnableMouse(true)
+    lateChild:EnableMouseWheel(true)
+    lateChild:SetFrameLevel(900)
+    ahWidgets.button:SetFrameLevel(600)
+    ahWidgets.button:EnableMouse(true)
+    ahWidgets.button:EnableMouseWheel(true)
+
+    ui:ShowReal({ favorites = false })
+    ui:StartPeriodicSync()
+    flushTimers()
+    check(
+        "frame shield: ShowReal runs one minimal best-effort suppression pass",
+        suppressCalls == 1 and ahFrame:IsShown(),
+        tostring(suppressCalls) .. "/" .. tostring(ahFrame:IsShown())
+    )
+
+    ui:SetTab("buy")
+    ui:SetSearch("copper")
+    InputSim.dispatchEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    flushTimers()
+    ui.state:StopVisual()
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local shieldRow = findRow(1)
+    check(
+        "frame shield: root is high FULLSCREEN_DIALOG and blocker is root level - 1",
+        ui.frame:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and ui.frame:GetFrameLevel() == 1000
+            and ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and ui.blocker:GetFrameLevel() == 999
+            and ui.blocker:GetFrameLevel() == ui.frame:GetFrameLevel() - 1,
+        tostring(ui.frame:GetFrameStrata())
+            .. "/"
+            .. tostring(ui.frame:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.blocker:GetFrameStrata())
+            .. "/"
+            .. tostring(ui.blocker:GetFrameLevel())
+    )
+    check(
+        "frame shield: rows and row children sit above the blocker and realistic Blizzard AH levels",
+        shieldRow ~= nil
+            and shieldRow:GetFrameLevel() > ui.frame:GetFrameLevel()
+            and shieldRow:GetFrameLevel() > ui.blocker:GetFrameLevel()
+            and shieldRow:GetFrameLevel() > 900
+            and shieldRow.nameBox ~= nil
+            and shieldRow.nameBox:GetFrameLevel() > ui.frame:GetFrameLevel()
+            and ahFrame:GetFrameLevel() < ui.blocker:GetFrameLevel()
+            and ahWidgets.button:GetFrameLevel() < ui.blocker:GetFrameLevel()
+            and lateChild:GetFrameLevel() < ui.blocker:GetFrameLevel(),
+        tostring(shieldRow and shieldRow:GetFrameLevel())
+            .. "/"
+            .. tostring(shieldRow and shieldRow.nameBox and shieldRow.nameBox:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.frame:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.blocker:GetFrameLevel())
+            .. "/"
+            .. tostring(ahWidgets.button:GetFrameLevel())
+            .. "/"
+            .. tostring(lateChild:GetFrameLevel())
+    )
+    local hitRow = InputSim.hitTest({ ahFrame, ui.blocker, ui.frame })
+    check(
+        "frame shield: ActionHouse row is topmost over a high realistic Blizzard AH child",
+        hitRow == shieldRow and hitRow ~= ui.blocker and hitRow ~= ahFrame,
+        tostring(hitRow == shieldRow) .. "/" .. tostring(hitRow and hitRow.__name)
+    )
+    local hitOutside = InputSim.hitTest({ ahFrame, ui.blocker })
+    check(
+        "frame shield: blocker swallows outside clicks above Blizzard AH",
+        hitOutside == ui.blocker,
+        tostring(hitOutside and hitOutside.__name)
+    )
+
+    -- Re-enable Blizzard widgets; refresh and mouse paths must not walk or
+    -- mutate Blizzard's widget tree. The frame-level shield still wins.
+    ahWidgets.button:EnableMouse(true)
+    ahWidgets.button:EnableMouseWheel(true)
+    ahWidgets.button:SetFrameLevel(600)
+    lateChild:EnableMouse(true)
+    lateChild:EnableMouseWheel(true)
+    lateChild:SetFrameLevel(900)
+    local blizzardSetterCalls = 0
+    local originalButtonEnableMouse = ahWidgets.button.EnableMouse
+    local originalButtonEnableWheel = ahWidgets.button.EnableMouseWheel
+    local originalButtonSetLevel = ahWidgets.button.SetFrameLevel
+    local function countSetter(original)
+        return function(widget, ...)
+            blizzardSetterCalls = blizzardSetterCalls + 1
+            return original(widget, ...)
+        end
+    end
+    ahWidgets.button.EnableMouse = countSetter(originalButtonEnableMouse)
+    ahWidgets.button.EnableMouseWheel = countSetter(originalButtonEnableWheel)
+    ahWidgets.button.SetFrameLevel = countSetter(originalButtonSetLevel)
+    suppressCalls = 0
+
+    ui:Refresh()
+    check(
+        "no click-path suppression: Refresh never walks or mutates Blizzard AH widgets",
+        suppressCalls == 0
+            and blizzardSetterCalls == 0
+            and ahWidgets.button:IsMouseEnabled()
+            and ahWidgets.button:GetFrameLevel() == 600,
+        tostring(suppressCalls) .. "/" .. tostring(blizzardSetterCalls) .. "/" .. tostring(ahWidgets.button:GetFrameLevel())
+    )
+
+    ui.state:StopVisual()
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local clickRow = findRow(2)
+    local clickIndex = clickRow and clickRow.dataIndex
+    InputSim.simulateClick(clickRow, "LeftButton")
+    check(
+        "no click-path suppression: row OnMouseDown selects and never walks Blizzard AH",
+        clickRow ~= nil
+            and clickIndex ~= nil
+            and ui.state.cursor == clickIndex
+            and suppressCalls == 0
+            and blizzardSetterCalls == 0
+            and ahWidgets.button:IsMouseEnabled()
+            and ahWidgets.button:GetFrameLevel() == 600,
+        tostring(suppressCalls)
+            .. "/"
+            .. tostring(blizzardSetterCalls)
+            .. "/"
+            .. tostring(ui.state.cursor)
+            .. "/"
+            .. tostring(clickIndex)
+    )
+
+    InputSim.simulateClick(ui.blocker, "LeftButton")
+    InputSim.fire(ui.catcher, "OnEditFocusGained")
+    check(
+        "no click-path suppression: blocker and focus handlers never walk Blizzard AH",
+        suppressCalls == 0
+            and blizzardSetterCalls == 0
+            and ahWidgets.button:IsMouseEnabled()
+            and lateChild:IsMouseEnabled()
+            and lateChild:GetFrameLevel() == 900,
+        tostring(suppressCalls)
+            .. "/"
+            .. tostring(blizzardSetterCalls)
+            .. "/"
+            .. tostring(ahWidgets.button:IsMouseEnabled())
+            .. "/"
+            .. tostring(lateChild:IsMouseEnabled())
+    )
+
+    advanceTime(0.5)
+    for _ = 1, 6 do
+        flushTimers()
+    end
+    InputSim.dispatchEvent("AUCTION_ITEM_LIST_UPDATE")
+    check(
+        "no periodic suppression: ticks and AH events never walk or mutate Blizzard AH widgets",
+        suppressCalls == 0
+            and blizzardSetterCalls == 0
+            and ahWidgets.button:IsMouseEnabled()
+            and lateChild:IsMouseEnabled()
+            and lateChild:GetFrameLevel() == 900,
+        tostring(suppressCalls)
+            .. "/"
+            .. tostring(blizzardSetterCalls)
+            .. "/"
+            .. tostring(ahWidgets.button:IsMouseEnabled())
+            .. "/"
+            .. tostring(lateChild:IsMouseEnabled())
+    )
+
+    ahWidgets.button.EnableMouse = originalButtonEnableMouse
+    ahWidgets.button.EnableMouseWheel = originalButtonEnableWheel
+    ahWidgets.button.SetFrameLevel = originalButtonSetLevel
+
+    -- StaticPopup/confirm interactions remain above the blocker and reachable.
+    if ui.confirm:IsShown() then
+        ui.confirm:Close()
+    end
+    local confirmCancelled = 0
+    ui:OpenConfirm("Reachability test", function() end, function()
+        confirmCancelled = confirmCancelled + 1
+    end)
+    flushTimers()
+    local hitConfirm = InputSim.hitTest({ ui.blocker, ui.frame })
+    check(
+        "frame shield: ActionHouse Confirm frame and buttons sit above blocker and hit test reaches them",
+        ui.confirm:IsShown()
+            and ui.confirm.frame:GetFrameLevel() > ui.frame:GetFrameLevel()
+            and ui.confirm.frame:GetFrameLevel() > ui.blocker:GetFrameLevel()
+            and (hitConfirm == ui.confirm.confirmButton or hitConfirm == ui.confirm.cancelButton)
+            and hitConfirm ~= ui.blocker,
+        tostring(ui.confirm.frame:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.blocker:GetFrameLevel())
+            .. "/"
+            .. tostring(hitConfirm and (hitConfirm == ui.confirm.confirmButton and "confirm" or "cancel"))
+    )
+    InputSim.simulateClick(ui.confirm.cancelButton, "LeftButton")
+    check(
+        "frame shield: clicking Confirm cancel remains reachable above blocker",
+        not ui.confirm:IsShown() and confirmCancelled == 1,
+        tostring(ui.confirm:IsShown()) .. "/" .. tostring(confirmCancelled)
+    )
+
+    if ns.ProtectedActions.HasBuyoutPrompt and ns.ProtectedActions:HasBuyoutPrompt() then
+        ns.ProtectedActions:ClearBuyout()
+    end
+    local buyoutShown = ns.ProtectedActions:ShowBuyoutPrompt(999001, 4321, {}, "NORMAL")
+    local buyoutPopup = __securePopups.BUYOUT_AUCTION
+    check(
+        "frame shield: Blizzard StaticPopup buyout dialog stays above ActionHouse and its blocker",
+        buyoutShown
+            and buyoutPopup ~= nil
+            and buyoutPopup.__strata == "FULLSCREEN_DIALOG"
+            and buyoutPopup.__level > ui.frame:GetFrameLevel()
+            and buyoutPopup.__level > ui.blocker:GetFrameLevel(),
+        tostring(buyoutShown)
+            .. "/"
+            .. tostring(buyoutPopup and buyoutPopup.__strata)
+            .. "/"
+            .. tostring(buyoutPopup and buyoutPopup.__level)
+            .. "/"
+            .. tostring(ui.frame:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.blocker:GetFrameLevel())
+    )
+    ns.Keymap:OnKey("n", "N")
+    flushTimers()
+    check(
+        "frame shield: StaticPopup buyout dialog cancels cleanly from key handling",
+        not ns.ProtectedActions:HasBuyoutPrompt() and __securePopups.BUYOUT_AUCTION == nil,
+        tostring(ns.ProtectedActions:HasBuyoutPrompt())
+    )
+
+    for index = #ahFrame.__children, 1, -1 do
+        if ahFrame.__children[index] == lateChild then
+            table.remove(ahFrame.__children, index)
+        end
+    end
+    ui.SuppressBlizzardAuctionHouse = originalSuppress
+    ui:Hide()
+    flushTimers()
+    ahFrame:SetFrameStrata(oldBlizzardStrata)
+    ahFrame:SetFrameLevel(oldBlizzardLevel)
+    ui.blocker:SetFrameStrata(oldBlockerStrata)
+    ui.blocker:SetFrameLevel(oldBlockerLevel)
+    ui.frame:SetFrameStrata(oldFrameStrata)
+    ui.frame:SetFrameLevel(oldFrameLevel)
+    ns.db.autoShow = oldAutoShow
+    ns.Compat.ahOpen = oldAhOpen
+    flushTimers()
+end)()
+
+-- Live Sell tab row clicks select the row and open the posting form.
+;(function()
+    local ui = ns.UI
+    local ahFrame = _G.AuctionHouseFrame
+    local ahWidgets = ahFrame.__testWidgets
+    local oldAutoShow = ns.db.autoShow
+    local oldAhOpen = ns.Compat.ahOpen
+    ns.db.autoShow = false
+    ns.Compat.ahOpen = true
+    ahFrame.__shown = true
+    if ui:IsShown() then
+        ui:Hide()
+    end
+    flushTimers()
+    if ui.sellForm:IsShown() then
+        ui.sellForm:Hide()
+    end
+    if ns.Sell.form then
+        ns.Sell:CloseForm()
+    end
+    ui:ShowReal({ favorites = false })
+    ui:StartPeriodicSync()
+    flushTimers()
+    ui:SetTab("sell")
+    flushTimers()
+    check(
+        "sell click: live sell tab has bag rows",
+        ui.state.tab == "sell" and not ui.state.demo and ui.state:GetRowCount() >= 2,
+        tostring(ui.state.tab) .. "/" .. tostring(ui.state:GetRowCount())
+    )
+    ui.state:StopVisual()
+    ui.state.mode = "NORMAL"
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local firstRow, secondRow
+    for _, frame in ipairs(ui.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex then
+            if frame.dataIndex == 1 then
+                firstRow = frame
+            elseif frame.dataIndex == 2 then
+                secondRow = frame
+            end
+        end
+    end
+    check(
+        "sell click: sell rows are rendered and mouse-enabled",
+        firstRow ~= nil
+            and secondRow ~= nil
+            and firstRow:IsMouseEnabled()
+            and secondRow:IsMouseEnabled(),
+        tostring(firstRow ~= nil) .. "/" .. tostring(secondRow ~= nil)
+    )
+    local secondData = ui.state.rows[2]
+    InputSim.simulatePointer(firstRow)
+    InputSim.simulateClick(secondRow, "LeftButton")
+    check(
+        "sell click: left-click selects the clicked sell row",
+        ui.state.cursor == 2
+            and secondRow.dataIndex == 2
+            and ui.state.mode == "NORMAL"
+            and ui.state:GetSelected() == secondData
+            and type(ui.detailText) == "string",
+        tostring(ui.state.cursor) .. "/" .. tostring(ui.state.mode)
+    )
+    local nameBoxRow
+    for _, frame in ipairs(ui.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex and frame.nameBox and frame.nameBox:IsShown() then
+            nameBoxRow = frame
+            break
+        end
+    end
+    check("sell click: commodity name overlay is rendered", nameBoxRow ~= nil)
+    if nameBoxRow then
+        ui.state:SetCursor(1)
+        ui:Refresh()
+        InputSim.simulateClick(nameBoxRow.nameBox, "LeftButton")
+        check(
+            "sell click: left-click on commodity name overlay selects its row",
+            ui.state.cursor == nameBoxRow.dataIndex and ui.state.mode == "NORMAL",
+            tostring(ui.state.cursor) .. "/" .. tostring(nameBoxRow.dataIndex)
+        )
+    end
+    local firstData = ui.state.rows[1]
+    InputSim.simulatePointer(secondRow)
+    InputSim.simulateClick(firstRow, "RightButton")
+    local form = ns.Sell:GetForm()
+    check(
+        "sell click: right-click opens the sell form for the clicked row",
+        ui.sellForm:IsShown()
+            and ui.state.mode == "SELLFORM"
+            and ui.state.cursor == 1
+            and form ~= nil
+            and form.row == firstData,
+        tostring(ui.sellForm:IsShown())
+            .. "/"
+            .. tostring(ui.state.mode)
+            .. "/"
+            .. tostring(ui.state.cursor)
+            .. "/"
+            .. tostring(form ~= nil)
+    )
+    if ui.sellForm:IsShown() then
+        ui.sellForm:Hide()
+    end
+    if ns.Sell.form then
+        ns.Sell:CloseForm()
+    end
+    ui.state.mode = "NORMAL"
+    ui:SetTab("sell")
+    flushTimers()
+    ahWidgets.button:EnableMouse(true)
+    ahWidgets.button:EnableMouseWheel(true)
+    advanceTime(0.5)
+    for _ = 1, 3 do
+        flushTimers()
+    end
+    check(
+        "sell click: periodic sync no longer walks Blizzard AH widgets and frame shielding stays above",
+        ahWidgets.button:IsMouseEnabled()
+            and ahWidgets.button:IsMouseWheelEnabled()
+            and ui.frame:GetFrameLevel() == 1000
+            and ui.blocker:GetFrameLevel() == ui.frame:GetFrameLevel() - 1
+            and ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and ahWidgets.button:GetFrameLevel() < ui.blocker:GetFrameLevel(),
+        tostring(ahWidgets.button:IsMouseEnabled())
+            .. "/"
+            .. tostring(ahWidgets.button:IsMouseWheelEnabled())
+            .. "/"
+            .. tostring(ui.frame:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.blocker:GetFrameLevel())
+    )
+    ui:Hide()
+    flushTimers()
+    ns.db.autoShow = oldAutoShow
+    ns.Compat.ahOpen = oldAhOpen
+end)()
+
+-- Mouse buttons stay consistent across main-list rows and their children:
+-- left selects immediately, right drills/opens context, and middle goes back
+-- once even when GetMouseFocus is unavailable, without any click-path Blizzard
+-- tree walk or suppression.
+;(function()
+    local ui = ns.UI
+    local ahFrame = _G.AuctionHouseFrame
+    local ahWidgets = ahFrame.__testWidgets
+    local oldAutoShow = ns.db.autoShow
+    local oldAhOpen = ns.Compat.ahOpen
+    local oldFrameLevel = ui.frame:GetFrameLevel()
+    local oldFrameStrata = ui.frame:GetFrameStrata()
+    local oldBlockerLevel = ui.blocker:GetFrameLevel()
+    local oldBlockerStrata = ui.blocker:GetFrameStrata()
+    local oldBlizzardLevel = ahFrame:GetFrameLevel()
+    local oldBlizzardStrata = ahFrame:GetFrameStrata()
+
+    local function findRow(dataIndex)
+        for _, frame in ipairs(ui.list.rowFrames) do
+            if frame:IsShown() and frame.dataIndex == dataIndex then
+                return frame
+            end
+        end
+    end
+    local function findFirstRow()
+        for _, frame in ipairs(ui.list.rowFrames) do
+            if frame:IsShown() and frame.dataIndex then
+                return frame
+            end
+        end
+    end
+
+    ns.db.autoShow = false
+    ns.Compat.ahOpen = true
+    ahFrame.__shown = true
+    if ui:IsShown() then
+        ui:Hide()
+    end
+    flushTimers()
+    if ui.sellForm:IsShown() then
+        ui.sellForm:Hide()
+    end
+    if ns.Sell.form then
+        ns.Sell:CloseForm()
+    end
+    ui:ShowReal({ favorites = false })
+    ui:StartPeriodicSync()
+    flushTimers()
+    ui:SetTab("buy")
+    ui:SetSearch("copper")
+    InputSim.dispatchEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    flushTimers()
+    ui:Refresh()
+
+    -- Buy tab: left click selects immediately without leaving drag state.
+    ui.state:StopVisual()
+    ui.state.mode = "NORMAL"
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local buyRow2 = findRow(2)
+    local buyRow2Data = buyRow2 and ui.state.rows[buyRow2.dataIndex]
+    InputSim.simulateClick(buyRow2, "LeftButton")
+    check(
+        "mouse consistency: left-click selects a live buy row immediately with no drag left",
+        buyRow2 ~= nil
+            and buyRow2Data ~= nil
+            and ui.state.cursor == 2
+            and ui.state.mode == "NORMAL"
+            and ui.state:GetSelected() == buyRow2Data
+            and ui.list.mouseDrag == nil
+            and ui.list.frame:GetScript("OnUpdate") == nil,
+        tostring(ui.state.cursor) .. "/" .. tostring(ui.state.mode) .. "/" .. tostring(ui.list.mouseDrag)
+    )
+
+    -- Buy tab: right click drills into the detail view for the clicked row.
+    local buyRow1 = findRow(1)
+    local buyRow1Data = buyRow1 and ui.state.rows[buyRow1.dataIndex]
+    InputSim.simulateClick(buyRow1, "RightButton")
+    check(
+        "mouse consistency: right-click on a live buy row drills into item detail",
+        buyRow1 ~= nil
+            and buyRow1Data ~= nil
+            and ns.Auction.mode == "detail"
+            and ns.Auction.detail ~= nil
+            and ns.Auction.detail.itemID == buyRow1Data.itemKey.itemID,
+        tostring(ns.Auction.mode) .. "/" .. tostring(ns.Auction.detail and ns.Auction.detail.itemID)
+    )
+
+    -- Use commodity detail rows so the row nameBox overlay is rendered.
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    flushTimers()
+    ui:Refresh()
+
+    -- Middle click over a detail row and over its nameBox child each triggers
+    -- Backspace/back exactly once (no hover gating, no hook double-fire).
+    local originalOnKey = ns.Keymap.OnKey
+    local originalGetMouseFocus = rawget(_G, "GetMouseFocus")
+    rawset(_G, "GetMouseFocus", function()
+        return nil
+    end)
+    local middleBackCount = 0
+    ns.Keymap.OnKey = function(keymap, token, raw, isRepeat)
+        if token == "Backspace" and raw == "MIDDLE" then
+            middleBackCount = middleBackCount + 1
+        end
+        return originalOnKey(keymap, token, raw, isRepeat)
+    end
+    local detailRow, nameBoxRow
+    for _, frame in ipairs(ui.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex then
+            detailRow = detailRow or frame
+            if frame.nameBox and frame.nameBox:IsShown() then
+                nameBoxRow = frame
+            end
+        end
+    end
+    check(
+        "mouse consistency: detail row child nameBox is click-transparent",
+        nameBoxRow ~= nil and not nameBoxRow.nameBox:IsMouseEnabled() and detailRow ~= nil,
+        tostring(nameBoxRow ~= nil) .. "/" .. tostring(nameBoxRow and nameBoxRow.nameBox:IsMouseEnabled())
+    )
+    middleBackCount = 0
+    InputSim.simulateClick(detailRow, "MiddleButton")
+    check(
+        "mouse consistency: middle-click over a row goes back exactly once with GetMouseFocus nil",
+        middleBackCount == 1 and ns.Auction.mode == "browse",
+        tostring(middleBackCount) .. "/" .. tostring(ns.Auction.mode)
+    )
+
+    -- Re-enter detail and middle-click on the row child nameBox.
+    local rowAgain = findRow(1)
+    InputSim.simulateClick(rowAgain, "RightButton")
+    ns.Auction:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+    flushTimers()
+    ui:Refresh()
+    nameBoxRow = nil
+    for _, frame in ipairs(ui.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex and frame.nameBox and frame.nameBox:IsShown() then
+            nameBoxRow = frame
+            break
+        end
+    end
+    middleBackCount = 0
+    InputSim.simulateClick(nameBoxRow and nameBoxRow.nameBox, 3)
+    check(
+        "mouse consistency: middle-click over a row child nameBox goes back exactly once with GetMouseFocus nil",
+        nameBoxRow ~= nil
+            and nameBoxRow.nameBox ~= nil
+            and middleBackCount == 1
+            and ns.Auction.mode == "browse",
+        tostring(nameBoxRow ~= nil)
+            .. "/"
+            .. tostring(middleBackCount)
+            .. "/"
+            .. tostring(ns.Auction.mode)
+    )
+
+    -- Both a BindKeyFocus hook and Prompt's direct OnMouseUp middle handler
+    -- exist; closing must happen exactly once.
+    local originalPromptClose = ui.prompt.Close
+    local promptCloseCount = 0
+    ui.prompt.Close = function(promptSelf, ...)
+        promptCloseCount = promptCloseCount + 1
+        return originalPromptClose(promptSelf, ...)
+    end
+    ui.prompt:Open("qty", "1", "qty", function() end)
+    flushTimers()
+    ui.catcher:SetFocus()
+    middleBackCount = 0
+    promptCloseCount = 0
+    InputSim.simulateClick(ui.prompt.frame, "MiddleButton")
+    check(
+        "mouse consistency: middle-click prompt frame closes once despite hook and direct handler",
+        not ui:IsPromptOpen()
+            and promptCloseCount == 1
+            and middleBackCount == 1
+            and keyboardFocus == ui.catcher,
+        tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(promptCloseCount)
+            .. "/"
+            .. tostring(middleBackCount)
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+    ui.prompt.Close = originalPromptClose
+    ns.Keymap.OnKey = originalOnKey
+    rawset(_G, "GetMouseFocus", originalGetMouseFocus)
+
+    -- Sell tab: left click selects, right click opens the posting form.
+    ui:SetTab("sell")
+    flushTimers()
+    ui.state:StopVisual()
+    ui.state.mode = "NORMAL"
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local sellRow1 = findRow(1)
+    local sellRow2 = findRow(2)
+    local sellRow2Data = sellRow2 and ui.state.rows[sellRow2.dataIndex]
+    InputSim.simulateClick(sellRow2, "LeftButton")
+    check(
+        "mouse consistency: left-click selects a live sell row immediately with no drag left",
+        sellRow2 ~= nil
+            and sellRow2Data ~= nil
+            and ui.state.cursor == 2
+            and ui.state.mode == "NORMAL"
+            and ui.state:GetSelected() == sellRow2Data
+            and ui.list.mouseDrag == nil,
+        tostring(ui.state.cursor) .. "/" .. tostring(ui.state.mode) .. "/" .. tostring(ui.list.mouseDrag)
+    )
+    local sellRow1Data = sellRow1 and ui.state.rows[sellRow1.dataIndex]
+    InputSim.simulateClick(sellRow1, "RightButton")
+    local sellFormData = ns.Sell:GetForm()
+    check(
+        "mouse consistency: right-click on a live sell row opens its posting form",
+        ui.sellForm:IsShown()
+            and ui.state.mode == "SELLFORM"
+            and ui.state.cursor == 1
+            and sellRow1Data ~= nil
+            and sellFormData ~= nil
+            and sellFormData.row == sellRow1Data,
+        tostring(ui.sellForm:IsShown())
+            .. "/"
+            .. tostring(ui.state.mode)
+            .. "/"
+            .. tostring(sellFormData ~= nil)
+    )
+    if ui.sellForm:IsShown() then
+        ui.sellForm:Hide()
+    end
+    if ns.Sell.form then
+        ns.Sell:CloseForm()
+    end
+    ui.state.mode = "NORMAL"
+    ui:SetTab("buy")
+    ui:SetSearch("copper")
+    InputSim.dispatchEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    flushTimers()
+    ui:Refresh()
+
+    check(
+        "mouse consistency: click-time cached suppression helper is gone (no click-path suppression)",
+        ui.SuppressBlizzardAuctionHouseNow == nil and ui.RequestBlizzardSuppression == nil,
+        tostring(ui.SuppressBlizzardAuctionHouseNow) .. "/" .. tostring(ui.RequestBlizzardSuppression)
+    )
+
+    ui:Hide()
+    flushTimers()
+    ahFrame.__shown = false
+    ahFrame:SetFrameStrata(oldBlizzardStrata)
+    ahFrame:SetFrameLevel(oldBlizzardLevel)
+    ui.blocker:SetFrameStrata(oldBlockerStrata)
+    ui.blocker:SetFrameLevel(oldBlockerLevel)
+    ui.frame:SetFrameStrata(oldFrameStrata)
+    ui.frame:SetFrameLevel(oldFrameLevel)
+    ns.db.autoShow = oldAutoShow
+    ns.Compat.ahOpen = oldAhOpen
+    flushTimers()
+end)()
+
+-- Esc never closes ActionHouse; only q/Q and the :q (or /q) command quit.
+-- Every state backs out at most the topmost prompt/panel and keeps focus.
+;(function()
+    local ui = ns.UI
+    local ahFrame = _G.AuctionHouseFrame
+    local catcher = ui.catcher
+    local oldAutoShow = ns.db.autoShow
+    local oldAhOpen = ns.Compat.ahOpen
+    local oldBlockerStrata = ui.blocker:GetFrameStrata()
+    local oldBlockerLevel = ui.blocker:GetFrameLevel()
+    local oldBlizzardStrata = ahFrame:GetFrameStrata()
+    local oldBlizzardLevel = ahFrame:GetFrameLevel()
+
+    ns.db.autoShow = false
+    ns.Compat.ahOpen = true
+    ahFrame.__shown = true
+    ahFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+    ahFrame:SetFrameLevel(100)
+    if ns.Tutorial then
+        ns.Tutorial:Reset()
+        ns.db.tutorial.promptSeen = true
+    end
+    ui:Hide()
+    flushTimers()
+    ui:ShowReal({ favorites = false })
+    flushTimers()
+
+    local counts = { closeAH = 0, hide = 0, requestClose = 0, directEscClose = 0 }
+    local originalCloseAH = ui.CloseAH
+    local originalHide = ui.Hide
+    local originalRequestClose = ui.RequestClose
+    local counting = true
+    ui.CloseAH = function(self, ...)
+        if counting then
+            counts.closeAH = counts.closeAH + 1
+        end
+        return originalCloseAH(self, ...)
+    end
+    ui.Hide = function(self, ...)
+        if counting then
+            counts.hide = counts.hide + 1
+        end
+        return originalHide(self, ...)
+    end
+    ui.RequestClose = function(self, ...)
+        if counting then
+            counts.requestClose = counts.requestClose + 1
+        end
+        return originalRequestClose(self, ...)
+    end
+    local baseAhHide = ahFrame.__hideCount
+    local baseAhClose = calls.closeAuctionHouseCount or 0
+
+    local function openNoClose(label, extra)
+        flushTimers()
+        check(
+            label,
+            ui:IsShown()
+                and ahFrame:IsShown()
+                and ns.Compat:IsAuctionHouseOpen() == true
+                and ahFrame.__hideCount == baseAhHide
+                and (calls.closeAuctionHouseCount or 0) == baseAhClose
+                and counts.closeAH == 0
+                and counts.hide == 0
+                and counts.requestClose == 0
+                and keyboardFocus == catcher
+                and catcher.__propagateKeyboardInput == false
+                and (extra == nil or extra),
+            tostring(ui:IsShown())
+                .. "/"
+                .. tostring(ahFrame:IsShown())
+                .. "/"
+                .. tostring(counts.closeAH)
+                .. "/"
+                .. tostring(counts.hide)
+                .. "/"
+                .. tostring(counts.requestClose)
+                .. "/"
+                .. tostring(keyboardFocus == catcher)
+                .. "/"
+                .. tostring(catcher.__propagateKeyboardInput)
+        )
+    end
+
+    -- Normal browsing: Esc does nothing when there is nothing to back out of.
+    ui:SetMessage("Esc normal no-op probe")
+    local normalCursor = ui.state.cursor
+    InputSim.pressEscape()
+    check(
+        "Esc normal browsing is a no-op and keeps ActionHouse open",
+        ui:IsShown()
+            and ui.messageText == "Esc normal no-op probe"
+            and ui.state.cursor == normalCursor
+            and catcher.__propagateKeyboardInput == false,
+        tostring(ui.messageText) .. "/" .. tostring(ui.state.cursor)
+    )
+    openNoClose("Esc normal browsing never closes or hides ActionHouse")
+
+    -- Pending keys/visual are backed out without closing the window.
+    InputSim.pressKey("g")
+    InputSim.pressEscape()
+    check("Esc clears pending key sequence", ui.state.pending == "")
+    openNoClose("Esc backing out pending keys keeps ActionHouse open")
+    InputSim.pressKey("v")
+    InputSim.pressEscape()
+    check("Esc leaves visual mode", ui.state.mode == "NORMAL" and ui.state.visualAnchor == nil)
+    openNoClose("Esc backing out visual mode keeps ActionHouse open")
+
+    -- Quantity prompt via focused EditBox (real in-game path).
+    ui.prompt:Open("qty", "1", "qty", function() end)
+    flushTimers()
+    local promptEdit = ui.prompt.edit
+    promptEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(promptEdit, "OnEscapePressed")
+    local qtyEditConsumed = promptEdit.__propagateKeyboardInputCalls[1] == false
+        and promptEdit.__propagateKeyboardInput == false
+    check(
+        "Esc in qty prompt EditBox closes prompt, consumes key, focuses catcher, keeps AH open",
+        not ui:IsPromptOpen()
+            and qtyEditConsumed
+            and keyboardFocus == catcher
+            and catcher.__propagateKeyboardInput == false
+            and ui:IsShown()
+            and ahFrame:IsShown()
+            and ahFrame.__hideCount == baseAhHide
+            and (calls.closeAuctionHouseCount or 0) == baseAhClose,
+        tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(qtyEditConsumed)
+            .. "/"
+            .. tostring(promptEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == catcher)
+    )
+    openNoClose("Esc in qty prompt EditBox never closes AH")
+    check(
+        "qty prompt EditBox restores propagation after the Esc event, catcher stays consuming",
+        promptEdit.__propagateKeyboardInput == true
+            and catcher.__propagateKeyboardInput == false
+            and keyboardFocus == catcher,
+        tostring(promptEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(catcher.__propagateKeyboardInput)
+    )
+
+    -- Quantity prompt via catcher key path (Keymap IsPromptOpen branch).
+    ui.prompt:Open("qty", "2", "qty", function() end)
+    flushTimers()
+    catcher:SetFocus()
+    catcher:SetPropagateKeyboardInput(false)
+    InputSim.pressEscape()
+    check("Esc closes qty prompt with catcher focus", not ui:IsPromptOpen())
+    openNoClose("Esc qty prompt through key catcher keeps AH open")
+
+    -- Search and command prompts.
+    ui:OpenSearch()
+    flushTimers()
+    promptEdit = ui.prompt.edit
+    promptEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(promptEdit, "OnEscapePressed")
+    check(
+        "Esc in search prompt consumes and closes only the prompt",
+        not ui:IsPromptOpen()
+            and promptEdit.__propagateKeyboardInputCalls[1] == false
+            and promptEdit.__propagateKeyboardInput == false
+            and keyboardFocus == catcher
+    )
+    openNoClose("Esc search prompt keeps AH open")
+    ui:OpenCommand()
+    flushTimers()
+    promptEdit = ui.prompt.edit
+    promptEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(promptEdit, "OnEscapePressed")
+    check(
+        "Esc in command prompt consumes and closes only the prompt",
+        not ui:IsPromptOpen()
+            and promptEdit.__propagateKeyboardInputCalls[1] == false
+            and promptEdit.__propagateKeyboardInput == false
+            and keyboardFocus == catcher
+    )
+    openNoClose("Esc command prompt keeps AH open")
+
+    -- Buy quantity prompt: double Backspace within the window closes only the
+    -- prompt; a single or slow Backspace keeps it open for normal editing.
+    local qtyEdit = ui.prompt.edit
+    ui.prompt:Open("qty", "12", "qty", function() end)
+    flushTimers()
+    qtyEdit:SetFocus()
+    InputSim.fire(qtyEdit, "OnKeyDown", "BACKSPACE")
+    check(
+        "qty prompt single Backspace in EditBox keeps prompt open and focused",
+        ui:IsPromptOpen() and keyboardFocus == qtyEdit and ui:IsShown() and ahFrame:IsShown(),
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == qtyEdit)
+    )
+    advanceTime(0.2)
+    InputSim.fire(qtyEdit, "OnKeyDown", "BACKSPACE")
+    check(
+        "qty prompt double Backspace in EditBox closes prompt and restores catcher focus",
+        not ui:IsPromptOpen() and keyboardFocus == catcher,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == catcher)
+    )
+    openNoClose("double Backspace in qty prompt EditBox keeps AH open")
+
+    ui.prompt:Open("qty", "12", "qty", function() end)
+    flushTimers()
+    qtyEdit:SetFocus()
+    InputSim.fire(qtyEdit, "OnKeyDown", "BACKSPACE")
+    advanceTime(1)
+    InputSim.fire(qtyEdit, "OnKeyDown", "BACKSPACE")
+    check(
+        "qty prompt slow second Backspace in EditBox keeps prompt open",
+        ui:IsPromptOpen() and keyboardFocus == qtyEdit,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == qtyEdit)
+    )
+    advanceTime(0.1)
+    InputSim.fire(qtyEdit, "OnKeyDown", "BACKSPACE")
+    check(
+        "qty prompt Backspace after timeout starts a fresh double-tap window",
+        not ui:IsPromptOpen() and keyboardFocus == catcher,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == catcher)
+    )
+    openNoClose("qty prompt slow Backspace reset keeps AH open")
+
+    ui.prompt:Open("qty", "7", "qty", function() end)
+    flushTimers()
+    catcher:SetFocus()
+    catcher:SetPropagateKeyboardInput(false)
+    InputSim.pressKey("BACKSPACE")
+    check(
+        "qty prompt single Backspace through catcher keeps prompt open",
+        ui:IsPromptOpen() and keyboardFocus == catcher,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == catcher)
+    )
+    advanceTime(0.2)
+    InputSim.pressKey("BACKSPACE")
+    check(
+        "qty prompt double Backspace through catcher closes prompt",
+        not ui:IsPromptOpen() and keyboardFocus == catcher,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == catcher)
+    )
+    openNoClose("double Backspace through catcher keeps AH open")
+
+    ui.prompt:Open("qty", "7", "qty", function() end)
+    flushTimers()
+    catcher:SetFocus()
+    InputSim.pressKey("BACKSPACE")
+    advanceTime(1)
+    InputSim.pressKey("BACKSPACE")
+    check(
+        "qty prompt slow second Backspace through catcher keeps prompt open",
+        ui:IsPromptOpen() and keyboardFocus == catcher,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == catcher)
+    )
+    ui.prompt:Close(true)
+    flushTimers()
+
+    ui.prompt:Open("qty", "9", "qty", function() end)
+    flushTimers()
+    qtyEdit:SetFocus()
+    InputSim.fire(qtyEdit, "OnKeyDown", "BACKSPACE")
+    catcher:SetFocus()
+    advanceTime(0.1)
+    InputSim.pressKey("BACKSPACE")
+    check(
+        "qty prompt double Backspace is shared across EditBox and catcher focus",
+        not ui:IsPromptOpen() and keyboardFocus == catcher,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == catcher)
+    )
+    openNoClose("mixed-focus double Backspace keeps AH open")
+
+    -- Real client fallback: EditBox OnKeyDown is not delivered for Backspace,
+    -- but each deletion still fires OnTextChanged(userInput=true).
+    ui.prompt:Open("qty", "12", "qty", function() end)
+    flushTimers()
+    qtyEdit:SetFocus()
+    qtyEdit:SetText("1")
+    InputSim.fire(qtyEdit, "OnTextChanged", true)
+    check(
+        "qty prompt single OnTextChanged deletion keeps prompt open and shows hint",
+        ui:IsPromptOpen()
+            and keyboardFocus == qtyEdit
+            and ui.messageText == "Press Backspace again to cancel quantity.",
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == qtyEdit) .. "/" .. tostring(ui.messageText)
+    )
+    advanceTime(0.2)
+    qtyEdit:SetText("")
+    InputSim.fire(qtyEdit, "OnTextChanged", true)
+    check(
+        "qty prompt double OnTextChanged deletion closes prompt and clears hint",
+        not ui:IsPromptOpen()
+            and keyboardFocus == catcher
+            and ui.messageText == "",
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == catcher) .. "/" .. tostring(ui.messageText)
+    )
+    openNoClose("double OnTextChanged deletion keeps AH open")
+
+    -- One physical keypress delivering both OnKeyDown and OnTextChanged must
+    -- count once, not as an instant double press.
+    ui.prompt:Open("qty", "12", "qty", function() end)
+    flushTimers()
+    qtyEdit:SetFocus()
+    InputSim.fire(qtyEdit, "OnKeyDown", "BACKSPACE")
+    qtyEdit:SetText("1")
+    InputSim.fire(qtyEdit, "OnTextChanged", true)
+    check(
+        "qty prompt keydown plus text change for one press counts once",
+        ui:IsPromptOpen()
+            and keyboardFocus == qtyEdit
+            and qtyEdit:GetText() == "1"
+            and ui.messageText == "Press Backspace again to cancel quantity.",
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == qtyEdit) .. "/" .. tostring(ui.messageText)
+    )
+    advanceTime(0.2)
+    qtyEdit:SetText("")
+    InputSim.fire(qtyEdit, "OnTextChanged", true)
+    check(
+        "qty prompt second press after keydown dedupe still closes prompt",
+        not ui:IsPromptOpen() and keyboardFocus == catcher,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == catcher)
+    )
+    openNoClose("keydown plus text change single press keeps AH open")
+
+    -- Single Backspace still edits the quantity text normally.
+    local qtySubmitted = nil
+    ui.prompt:Open("qty", "12", "qty", function(text)
+        qtySubmitted = text
+    end)
+    flushTimers()
+    qtyEdit:SetFocus()
+    qtyEdit:SetText("1")
+    InputSim.fire(qtyEdit, "OnTextChanged", true)
+    check(
+        "qty prompt single deletion edits text and keeps prompt open",
+        ui:IsPromptOpen() and qtyEdit:GetText() == "1" and qtySubmitted == nil,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(qtyEdit:GetText())
+    )
+    advanceTime(1)
+    InputSim.fire(qtyEdit, "OnEnterPressed")
+    flushTimers()
+    check(
+        "qty prompt submitting clears the double-Backspace hint",
+        not ui:IsPromptOpen() and qtySubmitted == "1" and ui.messageText == "",
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(qtySubmitted) .. "/" .. tostring(ui.messageText)
+    )
+
+    ui.prompt:Open("qty", "3", "qty", function() end)
+    flushTimers()
+    qtyEdit:SetFocus()
+    InputSim.fire(qtyEdit, "OnKeyDown", "BACKSPACE")
+    ui.prompt:Close(true)
+    flushTimers()
+    ui.prompt:Open("qty", "4", "qty", function() end)
+    flushTimers()
+    qtyEdit:SetFocus()
+    InputSim.fire(qtyEdit, "OnKeyDown", "BACKSPACE")
+    check(
+        "qty prompt Backspace double-tap state resets when prompt reopens",
+        ui:IsPromptOpen() and keyboardFocus == qtyEdit,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == qtyEdit)
+    )
+    ui.prompt:Close(true)
+    flushTimers()
+
+    ui:OpenSearch()
+    flushTimers()
+    local searchEdit = ui.prompt.edit
+    searchEdit:SetText("copper")
+    searchEdit:SetFocus()
+    InputSim.fire(searchEdit, "OnKeyDown", "BACKSPACE")
+    advanceTime(0.1)
+    InputSim.fire(searchEdit, "OnKeyDown", "BACKSPACE")
+    check(
+        "search prompt double Backspace in EditBox keeps prompt open and unaffected",
+        ui:IsPromptOpen()
+            and keyboardFocus == searchEdit
+            and searchEdit:GetText() == "copper"
+            and ui.prompt.qtyBackspaceAt == nil,
+        tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(keyboardFocus == searchEdit)
+            .. "/"
+            .. tostring(ui.prompt.qtyBackspaceAt)
+    )
+    catcher:SetFocus()
+    InputSim.pressKey("BACKSPACE")
+    advanceTime(0.1)
+    InputSim.pressKey("BACKSPACE")
+    check(
+        "search prompt double Backspace through catcher keeps prompt open",
+        ui:IsPromptOpen() and ui.prompt.qtyBackspaceAt == nil,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(ui.prompt.qtyBackspaceAt)
+    )
+    ui.prompt:Close(true)
+    flushTimers()
+
+    ui:OpenCommand()
+    flushTimers()
+    local commandEdit = ui.prompt.edit
+    commandEdit:SetFocus()
+    InputSim.fire(commandEdit, "OnKeyDown", "BACKSPACE")
+    advanceTime(0.1)
+    InputSim.fire(commandEdit, "OnKeyDown", "BACKSPACE")
+    check(
+        "command prompt double Backspace keeps prompt open and unaffected",
+        ui:IsPromptOpen() and keyboardFocus == commandEdit and ui.prompt.qtyBackspaceAt == nil,
+        tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(keyboardFocus == commandEdit)
+            .. "/"
+            .. tostring(ui.prompt.qtyBackspaceAt)
+    )
+    ui.prompt:Close(true)
+    flushTimers()
+
+    -- Filters panel and filter numeric editor.
+    ui:SetTab("buy")
+    ui:OpenFilters()
+    flushTimers()
+    check("Esc test: filters panel open", ui.filtersPanel:IsShown() and ui.state.mode == "FILTERS")
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc closes Filters panel without closing AH",
+        not ui.filtersPanel:IsShown() and ui.state.mode == "NORMAL"
+    )
+    ui:OpenFilters()
+    flushTimers()
+    local filtersPanel = ui.filtersPanel
+    filtersPanel.cursor = 1
+    filtersPanel:Render()
+    InputSim.pressKey("Enter")
+    flushTimers()
+    check("Esc test: filter editor open", filtersPanel:IsEditingText())
+    local filtersEdit = filtersPanel.editorBox
+    filtersEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(filtersEdit, "OnEscapePressed")
+    local filtersEditConsumed = filtersEdit.__propagateKeyboardInputCalls[1] == false
+        and filtersEdit.__propagateKeyboardInput == false
+    check(
+        "Esc in filter editor cancels only the edit, consumes key, focuses catcher, keeps Filters open",
+        not filtersPanel:IsEditingText()
+            and filtersPanel:IsShown()
+            and filtersEditConsumed
+            and keyboardFocus == catcher
+            and catcher.__propagateKeyboardInput == false,
+        tostring(filtersPanel:IsEditingText())
+            .. "/"
+            .. tostring(filtersPanel:IsShown())
+            .. "/"
+            .. tostring(filtersEditConsumed)
+            .. "/"
+            .. tostring(keyboardFocus == catcher)
+    )
+    openNoClose("Esc filter editor never closes AH")
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc after filter editor back-out closes only the Filters panel",
+        not filtersPanel:IsShown() and ui.state.mode == "NORMAL"
+    )
+
+    -- Settings panel and settings numeric editor.
+    ui:OpenSettings("actionhouse")
+    flushTimers()
+    local settingsPanel = ui.settingsPanel
+    local corePage = settingsPanel.settingsPages.actionhouse
+    check("Esc test: settings panel open", settingsPanel:IsShown() and ui.state.mode == "SETTINGS")
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc closes Settings panel without closing AH",
+        not settingsPanel:IsShown() and ui.state.mode == "NORMAL"
+    )
+    ui:OpenSettings("actionhouse")
+    flushTimers()
+    local scrolloffIndex
+    for index, item in ipairs(corePage.items) do
+        if type(item.definition) == "table" and item.definition.id == "scrolloff" then
+            scrolloffIndex = index
+            break
+        end
+    end
+    corePage.cursor = scrolloffIndex
+    corePage:Render()
+    InputSim.pressKey("Enter")
+    flushTimers()
+    check("Esc test: settings editor open", corePage:IsEditingText())
+    local settingsEdit = corePage.editorBox
+    settingsEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(settingsEdit, "OnEscapePressed")
+    local settingsEditConsumed = settingsEdit.__propagateKeyboardInputCalls[1] == false
+        and settingsEdit.__propagateKeyboardInput == false
+    check(
+        "Esc in settings editor cancels only the edit, consumes key, focuses catcher, keeps Settings open",
+        not corePage:IsEditingText()
+            and settingsPanel:IsShown()
+            and settingsEditConsumed
+            and keyboardFocus == catcher
+            and catcher.__propagateKeyboardInput == false,
+        tostring(corePage:IsEditingText())
+            .. "/"
+            .. tostring(settingsPanel:IsShown())
+            .. "/"
+            .. tostring(settingsEditConsumed)
+            .. "/"
+            .. tostring(keyboardFocus == catcher)
+    )
+    openNoClose("Esc settings editor never closes AH")
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc after settings editor back-out closes only the Settings panel",
+        not settingsPanel:IsShown() and ui.state.mode == "NORMAL"
+    )
+
+    -- Plugins panel.
+    ui:OpenPlugins()
+    flushTimers()
+    check("Esc test: plugins panel open", ui.pluginsPanel:IsShown() and ui.state.mode == "PLUGINS")
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc closes Plugins panel without closing AH",
+        not ui.pluginsPanel:IsShown() and ui.state.mode == "NORMAL"
+    )
+
+    -- Sell form.
+    ui:SetTab("sell")
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    ui:PrimaryAction("post")
+    flushTimers()
+    check(
+        "Esc test: sell form open",
+        ui.sellForm:IsShown() and ui.state.mode == "SELLFORM",
+        tostring(ui.sellForm:IsShown()) .. "/" .. tostring(ui.state.mode)
+    )
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc closes only the Sell form and keeps AH open",
+        not ui.sellForm:IsShown() and ui.state.mode == "NORMAL"
+    )
+    ui:SetTab("buy")
+
+    -- Help.
+    ui:ShowHelp()
+    flushTimers()
+    check("Esc test: help open", ui.help:IsShown() and ui.state.mode == "HELP")
+    InputSim.pressEscape()
+    openNoClose("Esc closes only Help and keeps AH open", not ui.help:IsShown() and ui.state.mode == "NORMAL")
+
+    -- Confirmation dialog.
+    local confirmCancelled = 0
+    ui:OpenConfirm("Esc confirm test", function() end, function()
+        confirmCancelled = confirmCancelled + 1
+    end)
+    flushTimers()
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc cancels confirmation without closing AH",
+        not ui.confirm:IsShown() and confirmCancelled == 1 and ui.state.mode == "NORMAL"
+    )
+
+    -- Theme picker.
+    local savedTheme = ns.Theme:Name()
+    local savedDbTheme = ns.db.theme
+    ui:OpenThemePicker()
+    flushTimers()
+    check("Esc test: theme picker open", ui.themePicker:IsShown() and ui.state.mode == "THEME")
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc closes only the theme picker and keeps AH open",
+        not ui.themePicker:IsShown() and ui.state.mode == "NORMAL"
+    )
+    ns.Theme:Set(savedTheme, false, false)
+    ns.db.theme = savedDbTheme
+
+    -- History panel.
+    ui:OpenHistory(2770)
+    flushTimers()
+    check(
+        "Esc test: history panel open",
+        ui.historyPanel:IsShown() and ui.state.mode == "HISTORY",
+        tostring(ui.historyPanel:IsShown()) .. "/" .. tostring(ui.state.mode)
+    )
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc closes only History and keeps AH open",
+        not ui.historyPanel:IsShown() and ui.state.mode == "NORMAL"
+    )
+
+    -- Board (targets/kits).
+    ui:OpenBoard("targets", { refresh = false })
+    flushTimers()
+    check("Esc test: board open", ui.board:IsShown() and ui.state.mode == "BOARD")
+    InputSim.pressEscape()
+    openNoClose(
+        "Esc closes only the Board and keeps AH open",
+        not ui.board:IsShown() and ui.state.mode == "NORMAL"
+    )
+
+    -- Tutorial hub opened over live ActionHouse.
+    if ns.Tutorial then
+        ns.Tutorial:Reset()
+        ns.db.tutorial.promptSeen = true
+        ns.Tutorial:OpenHub()
+        flushTimers()
+        check(
+            "Esc test: tutorial hub open",
+            ui.tutorialPanel:IsHubShown() and ui.state.mode == "TUTORIAL"
+        )
+        InputSim.pressEscape()
+        openNoClose(
+            "Esc closes only the tutorial hub and keeps AH open",
+            not ui.tutorialPanel:IsHubShown() and ui.state.mode == "NORMAL"
+        )
+    end
+
+    -- Protected Blizzard popup flow.
+    ns.ProtectedActions:ShowCancelPrompt(424242, {})
+    flushTimers()
+    check("Esc test: protected popup open", ns.ProtectedActions:HasCancelPrompt())
+    InputSim.pressEscape()
+    flushTimers()
+    openNoClose(
+        "Esc cancels protected popup without closing AH",
+        not ns.ProtectedActions:HasCancelPrompt() and ui.state.mode == "NORMAL"
+    )
+
+    -- q, Q, :q and /q still close the auction house explicitly.
+    counting = false
+    ui.CloseAH = originalCloseAH
+    ui.Hide = originalHide
+    ui.RequestClose = originalRequestClose
+
+    local function reopenLive()
+        ns.Compat.ahOpen = true
+        ahFrame.__shown = true
+        ui:ShowReal({ favorites = false })
+        flushTimers()
+    end
+
+    local closeBeforeQ = calls.closeAuctionHouseCount or 0
+    InputSim.pressKey("q")
+    flushTimers()
+    check(
+        "q closes ActionHouse and the auction house",
+        not ui:IsShown() and (calls.closeAuctionHouseCount or 0) == closeBeforeQ + 1,
+        tostring(ui:IsShown()) .. "/" .. tostring((calls.closeAuctionHouseCount or 0) - closeBeforeQ)
+    )
+
+    reopenLive()
+    local closeBeforeUpperQ = calls.closeAuctionHouseCount or 0
+    InputSim.pressKey("Q")
+    flushTimers()
+    check(
+        "Q closes ActionHouse and the auction house",
+        not ui:IsShown() and (calls.closeAuctionHouseCount or 0) == closeBeforeUpperQ + 1,
+        tostring(ui:IsShown()) .. "/" .. tostring((calls.closeAuctionHouseCount or 0) - closeBeforeUpperQ)
+    )
+
+    reopenLive()
+    local closeBeforeCommandQ = calls.closeAuctionHouseCount or 0
+    ui:OpenCommand()
+    flushTimers()
+    ui.prompt.edit:SetText("q")
+    ui.prompt:Submit()
+    flushTimers()
+    check(
+        ":q closes ActionHouse and the auction house",
+        not ui:IsShown() and (calls.closeAuctionHouseCount or 0) == closeBeforeCommandQ + 1,
+        tostring(ui:IsShown()) .. "/" .. tostring((calls.closeAuctionHouseCount or 0) - closeBeforeCommandQ)
+    )
+
+    reopenLive()
+    local closeBeforeSlashQ = calls.closeAuctionHouseCount or 0
+    ns.Commands:Run("/q")
+    flushTimers()
+    check(
+        "/q command spelling closes ActionHouse and the auction house",
+        not ui:IsShown() and (calls.closeAuctionHouseCount or 0) == closeBeforeSlashQ + 1,
+        tostring(ui:IsShown()) .. "/" .. tostring((calls.closeAuctionHouseCount or 0) - closeBeforeSlashQ)
+    )
+
+    ui:Hide()
+    flushTimers()
+    ahFrame.__shown = false
+    ahFrame:SetFrameStrata(oldBlizzardStrata)
+    ahFrame:SetFrameLevel(oldBlizzardLevel)
+    ui.blocker:SetFrameStrata(oldBlockerStrata)
+    ui.blocker:SetFrameLevel(oldBlockerLevel)
+    ns.db.autoShow = oldAutoShow
+    ns.Compat.ahOpen = oldAhOpen
     flushTimers()
 end)()
 InputSim.runContractTests()

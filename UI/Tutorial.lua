@@ -522,10 +522,10 @@ function TutorialPanel:CreateHub(parent)
         end
     end)
     frame:SetScript("OnMouseWheel", function(_, delta)
-        if ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta) then
+        if self.wheelTarget and self.wheelTarget:IsShown() then
             return
         end
-        self:ScrollToc((delta or 0) > 0 and -1 or 1)
+        self:HandleHubWheel(delta)
     end)
     frame:Hide()
 
@@ -597,6 +597,13 @@ function TutorialPanel:CreateHub(parent)
         row:SetPoint("TOPRIGHT", -20, -184 - ((index - 1) * 36))
         row:SetHeight(32)
         row:EnableMouse(true)
+        row:EnableMouseWheel(true)
+        row:SetScript("OnMouseWheel", function(_, delta)
+            if self.wheelTarget and self.wheelTarget ~= row then
+                return
+            end
+            self:HandleHubWheel(delta)
+        end)
         row.bg = row:CreateTexture(nil, "BACKGROUND")
         row.bg:SetAllPoints()
         row.bg:SetColorTexture(COLORS.tabInactiveBg[1], COLORS.tabInactiveBg[2], COLORS.tabInactiveBg[3], 0.65)
@@ -621,9 +628,19 @@ function TutorialPanel:CreateHub(parent)
             end
         end)
         row:SetScript("OnEnter", function()
+            self.wheelTarget = row
+            if ns.UI then
+                ns.UI.wheelHoverTarget = row
+            end
             row.bg:SetColorTexture(COLORS.cursorFill[1], COLORS.cursorFill[2], COLORS.cursorFill[3], 0.32)
         end)
         row:SetScript("OnLeave", function()
+            if self.wheelTarget == row then
+                self.wheelTarget = nil
+                if ns.UI and ns.UI.wheelHoverTarget == row then
+                    ns.UI.wheelHoverTarget = nil
+                end
+            end
             self:StyleHubRow(row)
         end)
         frame.rows[index] = row
@@ -854,6 +871,13 @@ function TutorialPanel:RenderHubLessons()
     setColor(frame.progress, COLORS.dim)
 end
 
+function TutorialPanel:HandleHubWheel(delta)
+    if ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta) then
+        return
+    end
+    self:ScrollToc((delta or 0) > 0 and -1 or 1)
+end
+
 function TutorialPanel:ScrollToc(delta)
     local frame = self.hubFrame
     local view = self.hubView
@@ -993,7 +1017,12 @@ function TutorialPanel:IsHubShown()
 end
 
 function TutorialPanel:Key(token)
-    if token == "Esc" or token == "q" or token == "Q" then
+    if token == "Esc" then
+        if ns.Tutorial then
+            ns.Tutorial:CloseHub(true)
+        end
+        return true
+    elseif token == "q" or token == "Q" then
         if ns.Tutorial then
             ns.Tutorial:CloseHub()
         end

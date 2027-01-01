@@ -19,6 +19,31 @@ end
 
 local setColor = ns.SetTextColor
 
+local function releaseEditorKeyboardLater(owner, edit)
+    local function release()
+        if owner.IsEditingText and owner:IsEditingText() then
+            return
+        end
+        if edit.HasFocus then
+            local ok, focused = pcall(edit.HasFocus, edit)
+            if ok and focused then
+                return
+            end
+        end
+        if edit.SetPropagateKeyboardInput then
+            pcall(edit.SetPropagateKeyboardInput, edit, true)
+        end
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, 0, release)
+        if ok then
+            return
+        end
+    end
+    release()
+end
+
 function SettingsPage:New(tools, parent, provider)
     local self = setmetatable({}, SettingsPage)
     self.tools = tools
@@ -28,10 +53,10 @@ function SettingsPage:New(tools, parent, provider)
     self.frame:EnableMouse(true)
     self.frame:EnableMouseWheel(true)
     self.frame:SetScript("OnMouseWheel", function(_, delta)
-        if self:IsValueHovered() then
+        if self.wheelTarget and self.wheelTarget:IsShown() then
             return
         end
-        self:Scroll(delta > 0 and -2 or 2)
+        self:HandleWheel(delta)
     end)
     self.frame:Hide()
 
@@ -43,6 +68,12 @@ function SettingsPage:New(tools, parent, provider)
         local row = CreateFrame("Frame", nil, self.frame)
         row:EnableMouse(true)
         row:EnableMouseWheel(true)
+        row:SetScript("OnMouseWheel", function(_, delta)
+            if self.wheelTarget and self.wheelTarget ~= row then
+                return
+            end
+            self:HandleWheel(delta)
+        end)
         row.hovered = false
         row.valueHovered = false
         row.bg = row:CreateTexture(nil, "BACKGROUND")
@@ -170,6 +201,10 @@ function SettingsPage:New(tools, parent, provider)
         row.valueHit:SetScript("OnEnter", function()
             row.valueHovered = true
             self.hoveredValueRow = row
+            self.wheelTarget = row.valueHit
+            if ns.UI then
+                ns.UI.wheelHoverTarget = row.valueHit
+            end
             if self:IsShown() then
                 self:Render()
             end
@@ -178,6 +213,12 @@ function SettingsPage:New(tools, parent, provider)
             row.valueHovered = false
             if self.hoveredValueRow == row then
                 self.hoveredValueRow = nil
+            end
+            if self.wheelTarget == row.valueHit then
+                self.wheelTarget = nil
+                if ns.UI and ns.UI.wheelHoverTarget == row.valueHit then
+                    ns.UI.wheelHoverTarget = nil
+                end
             end
             if self:IsShown() then
                 self:Render()
@@ -213,12 +254,22 @@ function SettingsPage:New(tools, parent, provider)
         end)
         row:SetScript("OnEnter", function()
             row.hovered = true
+            self.wheelTarget = row
+            if ns.UI then
+                ns.UI.wheelHoverTarget = row
+            end
             if self:IsShown() then
                 self:Render()
             end
         end)
         row:SetScript("OnLeave", function()
             row.hovered = false
+            if self.wheelTarget == row then
+                self.wheelTarget = nil
+                if ns.UI and ns.UI.wheelHoverTarget == row then
+                    ns.UI.wheelHoverTarget = nil
+                end
+            end
             if self:IsShown() then
                 self:Render()
             end
@@ -280,9 +331,7 @@ function SettingsPage:New(tools, parent, provider)
         end
     end)
     self.editorBox:SetScript("OnEditFocusLost", function()
-        if self.editorBox.SetPropagateKeyboardInput then
-            self.editorBox:SetPropagateKeyboardInput(true)
-        end
+        releaseEditorKeyboardLater(self, self.editorBox)
     end)
     self.editorBox:SetScript("OnTextChanged", function(_, userInput)
         if not self.editing then
@@ -410,6 +459,13 @@ function SettingsPage:IsValueHovered()
     return row ~= nil and row.valueHovered == true and row.definition ~= nil and row:IsShown()
 end
 
+function SettingsPage:HandleWheel(delta)
+    if self:IsValueHovered() then
+        return
+    end
+    self:Scroll(delta > 0 and -2 or 2)
+end
+
 function SettingsPage:Scroll(delta)
     local maxTop = math.max(1, #self.items - (self.visibleRows or 8) + 1)
     self.top = math.max(1, math.min(maxTop, (self.top or 1) + delta))
@@ -530,21 +586,25 @@ function SettingsPage:CloseLevelEdit(refocus)
     self.editing = nil
     self.editPreview = nil
     if self.editorBox then
-        self.editorBox:ClearFocus()
-        if self.editorBox.SetPropagateKeyboardInput then
-            self.editorBox:SetPropagateKeyboardInput(true)
+        if self.editorBox.ClearFocus then
+            self.editorBox:ClearFocus()
         end
+        if ns.Gamepad then
+            ns.Gamepad:SetFrameEnabled(self.editorBox, false)
+        end
+        releaseEditorKeyboardLater(self, self.editorBox)
         self.editorBox:SetText("")
     end
     if self.editorFrame then
         self.editorFrame:Hide()
     end
-    if ns.Gamepad then
-        ns.Gamepad:SetFrameEnabled(self.editorBox, false)
-    end
     self:Render()
     if refocus and ns.UI then
-        ns.UI:FocusKeys()
+        if ns.UI.RestoreInputFocus then
+            ns.UI:RestoreInputFocus()
+        else
+            ns.UI:FocusKeys()
+        end
     end
 end
 

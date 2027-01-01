@@ -136,6 +136,19 @@ function Gamepad:SetActive(active)
     end
 end
 
+local function restoreKeyboardPropagation(frame)
+    if type(frame) ~= "table" or type(frame.SetPropagateKeyboardInput) ~= "function" then
+        return
+    end
+    if type(frame.HasFocus) == "function" then
+        local ok, focused = pcall(frame.HasFocus, frame)
+        if ok and focused then
+            return
+        end
+    end
+    pcall(frame.SetPropagateKeyboardInput, frame, true)
+end
+
 function Gamepad:SetFrameEnabled(frame, enabled)
     if type(frame) ~= "table" or not rawget(frame, "__ahGamepadAttached") then
         return
@@ -146,16 +159,34 @@ function Gamepad:SetFrameEnabled(frame, enabled)
     if frame.EnableGamePadButton then
         frame:EnableGamePadButton(enabled)
     end
-    if frame.SetPropagateKeyboardInput then
-        frame:SetPropagateKeyboardInput(true)
-    end
-    if not enabled then
+    if enabled then
+        -- Captured frames own the keyboard while ActionHouse is shown. Never
+        -- re-enable propagation on focus/enable: doing so lets the default UI
+        -- handle Escape and close Blizzard's auction house behind our prompt.
+        if frame.SetPropagateKeyboardInput then
+            pcall(frame.SetPropagateKeyboardInput, frame, false)
+        end
+        if not wasEnabled then
+            self:StopRepeat()
+        end
+    else
         self:StopRepeat()
         if frame.ClearFocus then
             frame:ClearFocus()
         end
-    elseif not wasEnabled then
-        self:StopRepeat()
+        -- Restore propagation only after the current key event finishes, so
+        -- Escape that closed a prompt/editor cannot leak through to the
+        -- client's default Escape handling and close the auction house.
+        local timer = rawget(_G, "C_Timer")
+        if type(timer) == "table" and type(timer.After) == "function" then
+            local ok = pcall(timer.After, 0, function()
+                restoreKeyboardPropagation(frame)
+            end)
+            if ok then
+                return
+            end
+        end
+        restoreKeyboardPropagation(frame)
     end
 end
 

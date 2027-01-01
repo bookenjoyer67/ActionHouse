@@ -96,6 +96,15 @@ While the scan lock is active, ActionHouse keeps focus on the key catcher so
 `Esc` (and gamepad B/Back) dismisses the scan lock instead of reaching
 Blizzard's Escape handling; the auction house remains open.
 
+`Esc` never closes ActionHouse. Only `q`/`Q`, the `:q` command, and the title
+bar Exit control close it. In every state `Esc` backs out at most the topmost
+prompt/panel/editor (for example closing only the buy quantity prompt or a
+numeric editor) and then keeps ActionHouse open with focus returned to the key
+catcher; when nothing is open to back out of, `Esc` is a consumed no-op.
+Focused keyboard frames keep keyboard propagation disabled through the entire
+Escape event and restore it on a deferred frame, so the client's default Escape
+handling cannot close Blizzard's auction house behind ActionHouse.
+
 ## Mouse rules
 
 - Convert mouse button arguments through `ns.Keys.IsLeftClick`,
@@ -109,8 +118,34 @@ Blizzard's Escape handling; the auction house remains open.
   (`valueHovered`/`IsValueHovered`) and return without repeating the action.
   Wheel over a value box adjusts only that value and never also scrolls its
   row or panel. Wheel outside a value box scrolls the panel.
+- Middle-click on any ActionHouse-bound frame (except the blocker) maps to
+  `Backspace`/back exactly once per physical click. It does not use
+  `GetMouseFocus` or `OnEnter`/`OnLeave` hover ownership, and a click-lifecycle
+  latch prevents a child-then-ancestor event chain from firing twice. The
+  blocker keeps its middle click as a consumed no-op, and middle click cancels
+  any armed row drag.
 - A numeric value box opens its editor on `Enter`, `i`/`e`, right-click, or a
   direct digit typed while its row or value box is hovered.
+- List row children (`nameBox`, text regions) are click-transparent and forward
+  wheel events to the list scroll handler (including `Ctrl`+wheel zoom); do not
+  rely on wheel bubbling from a child frame to its parent. `Esc` or middle-click
+  closes the open prompt (including the buy quantity prompt) without closing the
+  auction house and restores key-catcher focus. In the buy quantity prompt,
+  pressing `Backspace` twice within 0.5 seconds also closes only the prompt and
+  restores key-catcher focus; a single `Backspace` still edits the text, and
+  search or command prompts keep normal Backspace editing.
+- While ActionHouse is shown live, its root frame is created at a high
+  `FULLSCREEN_DIALOG` frame level before any children/panels, and its
+  full-screen blocker is created one level below the root. Every row, panel,
+  and prompt is relative to that root, so ActionHouse sits permanently above
+  Blizzard's `AuctionHouseFrame` and its interactive descendants. Clicks outside
+  the ActionHouse window hit the blocker, never Blizzard auction house widgets
+  behind it; clicks inside ActionHouse hit rows/buttons. Blizzard's auction
+  house frame is never hidden, its strata/levels are never modified, and
+  show-time mouse suppression is only a minimal best-effort fallback that is
+  never re-applied from click, focus, refresh, periodic, or event handlers.
+  Blizzard `StaticPopup` action dialogs are raised above the ActionHouse frame
+  and blocker so buyout/bid/cancel confirmations stay clickable.
 
 ## Numeric editors
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.10
+
+- Mouse wheel scrolling (and ctrl+wheel zoom) now works while hovering over list rows and row children.
+- `Esc` never closes ActionHouse: only `q`/`Q`, `:q` (`/q` in the command prompt), and the Exit control close it. `Esc` backs out at most the topmost prompt/panel/editor (including the buy quantity prompt, where it closes only the prompt and returns focus to the key catcher), consumes the key so Blizzard's default Escape handling cannot close the auction house, and does nothing when there is nothing to back out of. Middle-click also closes the quantity prompt, and pressing Backspace twice quickly in the quantity prompt (single Backspace still deletes text normally) closes only the quantity prompt and restores key-catcher focus; double-Backspace detection works through both the prompt EditBox (including text-change fallback when keydown events are not delivered) and the ActionHouse key catcher, and shows a status hint after the first press.
+- Fix mouse button reliability: ActionHouse's root frame is now created at a high `FULLSCREEN_DIALOG` level before its child rows, panels, prompts, and lists, and its full-screen blocker sits one level below the root. ActionHouse therefore stays permanently above Blizzard's `AuctionHouseFrame` and its descendants (including widgets Blizzard rebuilds later) without fighting or re-layering Blizzard widgets. Blizzard's auction house frame is never hidden, and Blizzard `StaticPopup` buyout/bid/cancel dialogs are raised above the ActionHouse root and blocker so they remain clickable.
+- Removed the fragile `GetMouseFocus`/`ownsClickFocus` mouse-ownership gating from the focus bindings. Left and right clicks are handled deterministically by rows and buttons in Buy, Sell, Owned, and Bids, and middle click on any ActionHouse-bound frame (except the blocker) goes back like `Backspace` exactly once per physical click.
+- Removed per-click and periodic Blizzard auction-house suppression passes, cached re-application, and Blizzard frame-level lowering from click/focus/event/periodic paths. Suppression is now a single minimal best-effort mouse-inert pass when live ActionHouse is shown, restored on hide; refresh, row clicks, focus changes, and auction-house events never walk or mutate Blizzard's widget tree.
+- Fix live Sell tab row clicks: left-clicking a bag row selects it (cursor, highlight, and details), and right-clicking or pressing `p` opens the posting form.
+- Tolerate secret booleans on protected Blizzard frames instead of crashing while suppressing/restoring their mouse input.
+
 ## 1.1.9
 
 - Keep Blizzard's auction house open while ActionHouse is displayed: block the ConsolePort/gamepad cursor from interacting with Blizzard AH widgets by making the Blizzard auction house frame and its descendants mouse-inert while ActionHouse is displayed, without hiding the frame (which triggers its close handler and closes the auction house session). Blocker stacking changes are reverted so ActionHouse's own gamepad navigation and cursor clicks keep working.

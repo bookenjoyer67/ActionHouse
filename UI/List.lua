@@ -394,23 +394,30 @@ function List:New(parent, state)
         self:Refresh()
     end)
     self.frame:SetScript("OnMouseWheel", function(_, delta)
-        if ns.Gamepad then
-            ns.Gamepad:StopRepeat()
-        end
-        if self.mouseDrag then
-            self:EndMouseDrag()
-        end
-        if ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta) then
+        if self.wheelTarget and self.wheelTarget:IsShown() then
             return
         end
-        self.state:Move(delta > 0 and -3 or 3)
-        self:Refresh()
-        if ns.UI and ns.UI.RefreshDetails then
-            ns.UI:RefreshDetails()
-        end
+        self:HandleWheel(delta)
     end)
     self:SetColumns(self.columns)
     return self
+end
+
+function List:HandleWheel(delta)
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
+    if self.mouseDrag then
+        self:EndMouseDrag()
+    end
+    if ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta) then
+        return
+    end
+    self.state:Move(delta > 0 and -3 or 3)
+    self:Refresh()
+    if ns.UI and ns.UI.RefreshDetails then
+        ns.UI:RefreshDetails()
+    end
 end
 
 function List:SetColumns(spec)
@@ -581,6 +588,8 @@ function List:HandleRowMouseDown(row, button)
     elseif ns.Keys.IsRightClick(button) then
         self:EndMouseDrag()
         self:HandleRowRightClick(index)
+    elseif ns.Keys.IsMiddleClick(button) then
+        self:EndMouseDrag()
     end
 end
 
@@ -635,6 +644,13 @@ function List:CreateRow(index)
     row.index = index
     row:SetHeight(rowHeight())
     row:EnableMouse(true)
+    row:EnableMouseWheel(true)
+    row:SetScript("OnMouseWheel", function(_, delta)
+        if self.wheelTarget and self.wheelTarget ~= row then
+            return
+        end
+        self:HandleWheel(delta)
+    end)
 
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
@@ -705,6 +721,26 @@ function List:CreateRow(index)
     nameBoxEdge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
     nameBoxEdge("TOPLEFT", "BOTTOMLEFT", 1, nil)
     nameBoxEdge("TOPRIGHT", "BOTTOMRIGHT", 1, nil)
+    -- The name overlay keeps its default mouse-disabled state so left/right/
+    -- middle clicks always reach the row handler; it still owns wheel forwarding.
+    row.nameBox:EnableMouseWheel(true)
+    row.nameBox:SetScript("OnMouseWheel", function(_, delta)
+        self:HandleWheel(delta)
+    end)
+    row.nameBox:SetScript("OnEnter", function()
+        self.wheelTarget = row.nameBox
+        if ns.UI then
+            ns.UI.wheelHoverTarget = row.nameBox
+        end
+    end)
+    row.nameBox:SetScript("OnLeave", function()
+        if self.wheelTarget == row.nameBox then
+            self.wheelTarget = nil
+            if ns.UI and ns.UI.wheelHoverTarget == row.nameBox then
+                ns.UI.wheelHoverTarget = nil
+            end
+        end
+    end)
     row.nameBox:Hide()
 
     row.texts = {}
@@ -724,6 +760,10 @@ function List:CreateRow(index)
     end)
 
     row:SetScript("OnEnter", function()
+        self.wheelTarget = row
+        if ns.UI then
+            ns.UI.wheelHoverTarget = row
+        end
         if ns.Gamepad then
             ns.Gamepad:StopRepeat()
         end
@@ -741,6 +781,12 @@ function List:CreateRow(index)
     end)
 
     row:SetScript("OnLeave", function()
+        if self.wheelTarget == row then
+            self.wheelTarget = nil
+            if ns.UI and ns.UI.wheelHoverTarget == row then
+                ns.UI.wheelHoverTarget = nil
+            end
+        end
         local dataIndex = row.dataIndex
         local data = dataIndex and self.state.rows[dataIndex]
         if ns.UI and ns.UI.hoverUpgrade == data then
@@ -759,6 +805,9 @@ function List:CreateRow(index)
     self:LayoutRow(row)
     if ns.UI and ns.UI.BindKeyFocus then
         ns.UI:BindKeyFocus(row)
+        if row.nameBox then
+            ns.UI:BindKeyFocus(row.nameBox)
+        end
     end
     row.render = {
         text = {},

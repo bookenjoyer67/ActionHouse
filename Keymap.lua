@@ -86,6 +86,24 @@ function Keymap:OnKey(token, raw, isRepeat)
     end
 
     if ui:IsPromptOpen() then
+        if token == "Esc" then
+            if ui.prompt then
+                ui.prompt:Close(true)
+            end
+            return true
+        end
+        if token == "Backspace" or raw == "BACKSPACE" or raw == "Backspace" then
+            if raw == "MIDDLE" then
+                if ui.prompt then
+                    ui.prompt:Close(true)
+                end
+            elseif ui.prompt and ui.prompt.NoteQtyBackspace then
+                ui.prompt:NoteQtyBackspace("key")
+            elseif ui.prompt and ui.prompt.HandleQtyBackspace then
+                ui.prompt:HandleQtyBackspace()
+            end
+            return true
+        end
         if token == "Space" and ui.prompt and ui.prompt.historyKey == "qty" then
             ui.prompt:Submit()
         end
@@ -194,6 +212,13 @@ function Keymap:OnKey(token, raw, isRepeat)
     end
 
     if token == "Esc" then
+        -- Esc only backs out of transient pending input or visual mode. It
+        -- never closes ActionHouse or backs out of anything further; Q/:q quit.
+        local hadPending = state.pending ~= "" or state.count ~= ""
+        local hadVisual = state.visualAnchor ~= nil or state.mode == "VISUAL"
+        if not hadPending and not hadVisual then
+            return true
+        end
         state:ClearTransient()
         state:StopVisual()
         ui:SetMessage("")

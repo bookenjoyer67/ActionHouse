@@ -576,7 +576,10 @@ function Page:New(context)
     self.context = context
     self.frame = context.frame
     self.frame:SetScript("OnMouseWheel", function(_, delta)
-        self:Move(delta > 0 and -3 or 3)
+        if self.wheelTarget and self.wheelTarget:IsShown() then
+            return
+        end
+        self:HandleWheel(delta)
     end)
 
     self.note = self.context.createFont(self.frame, "ARTWORK", "GameFontHighlightSmall")
@@ -619,6 +622,12 @@ function Page:New(context)
         row:SetHeight(self:Scale(24))
         row:EnableMouse(true)
         row:EnableMouseWheel(true)
+        row:SetScript("OnMouseWheel", function(_, delta)
+            if self.wheelTarget and self.wheelTarget ~= row then
+                return
+            end
+            self:HandleWheel(delta)
+        end)
         row.bg = row:CreateTexture(nil, "BACKGROUND")
         row.bg:SetAllPoints()
         row.bar = row:CreateTexture(nil, "BORDER")
@@ -652,6 +661,10 @@ function Page:New(context)
             end
         end)
         row:SetScript("OnEnter", function()
+            self.wheelTarget = row
+            if ns.UI then
+                ns.UI.wheelHoverTarget = row
+            end
             local rowData = row.dataIndex and self.data[row.dataIndex]
             self.hoverData = rowData
             self.hoverFrame = row
@@ -660,6 +673,12 @@ function Page:New(context)
             end
         end)
         row:SetScript("OnLeave", function()
+            if self.wheelTarget == row then
+                self.wheelTarget = nil
+                if ns.UI and ns.UI.wheelHoverTarget == row then
+                    ns.UI.wheelHoverTarget = nil
+                end
+            end
             if self.hoverFrame == row then
                 self.hoverData = nil
                 self.hoverFrame = nil
@@ -999,6 +1018,10 @@ function Page:Render()
         self.detail:SetText("")
     end
     self.empty:SetShown(#self.data == 0)
+end
+
+function Page:HandleWheel(delta)
+    self:Move(delta > 0 and -3 or 3)
 end
 
 function Page:Move(delta)

@@ -99,6 +99,27 @@ function Board:New(parent)
         row:SetPoint("TOPRIGHT", -S(12), -(firstTop + (index - 1) * rowHeight))
         row:SetHeight(rowHeight)
         row:EnableMouse(true)
+        row:EnableMouseWheel(true)
+        row:SetScript("OnMouseWheel", function(_, delta)
+            if self.wheelTarget and self.wheelTarget ~= row then
+                return
+            end
+            self:HandleWheel(delta)
+        end)
+        row:SetScript("OnEnter", function()
+            self.wheelTarget = row
+            if ns.UI then
+                ns.UI.wheelHoverTarget = row
+            end
+        end)
+        row:SetScript("OnLeave", function()
+            if self.wheelTarget == row then
+                self.wheelTarget = nil
+                if ns.UI and ns.UI.wheelHoverTarget == row then
+                    ns.UI.wheelHoverTarget = nil
+                end
+            end
+        end)
         row.bg = row:CreateTexture(nil, "BACKGROUND")
         row.bg:SetAllPoints()
         row.bar = row:CreateTexture(nil, "BORDER")
@@ -133,12 +154,10 @@ function Board:New(parent)
     self.footer:SetWordWrap(false)
 
     self.frame:SetScript("OnMouseWheel", function(_, delta)
-        if ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta) then
+        if self.wheelTarget and self.wheelTarget:IsShown() then
             return
         end
-        if self:IsShown() and not self.busy then
-            self:Move(delta > 0 and -3 or 3)
-        end
+        self:HandleWheel(delta)
     end)
     self.frame:EnableMouseWheel(true)
 
@@ -157,6 +176,15 @@ end
 
 function Board:IsShown()
     return self.frame and self.frame:IsShown()
+end
+
+function Board:HandleWheel(delta)
+    if ns.UI and ns.UI.HandleZoomWheel and ns.UI:HandleZoomWheel(delta) then
+        return
+    end
+    if self:IsShown() and not self.busy then
+        self:Move(delta > 0 and -3 or 3)
+    end
 end
 
 function Board:SetBusy(busy)

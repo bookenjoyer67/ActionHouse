@@ -7,6 +7,10 @@ ns.UI.Prompt = Prompt
 
 local MAX_HISTORY = 100
 local GHOST_INSET = 2
+local QTY_BACKSPACE_WINDOW = 0.5
+local QTY_BACKSPACE_DEDUPE = 0.12
+local QTY_BACKSPACE_SAME_DEDUPE = 0.05
+local QTY_BACKSPACE_HINT = "Press Backspace again to cancel quantity."
 local COLORS = ns.Theme:Current()
 
 local trim = ns.Compat.Trim
@@ -26,6 +30,35 @@ local function consumeKeyboard(edit)
     if edit.SetPropagateKeyboardInput then
         edit:SetPropagateKeyboardInput(false)
     end
+end
+
+-- Restore keyboard propagation only after the current key event has finished,
+-- and only while the prompt is not shown/focused again. Restoring it inside
+-- OnEscapePressed makes the client's default Escape handler close Blizzard's
+-- auction house behind the prompt.
+local function releaseKeyboardLater(prompt, edit)
+    local function release()
+        if not prompt.frame or prompt.frame:IsShown() then
+            return
+        end
+        if edit.HasFocus then
+            local ok, focused = pcall(edit.HasFocus, edit)
+            if ok and focused then
+                return
+            end
+        end
+        if edit.SetPropagateKeyboardInput then
+            pcall(edit.SetPropagateKeyboardInput, edit, true)
+        end
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, 0, release)
+        if ok then
+            return
+        end
+    end
+    release()
 end
 
 function Prompt.GetHistory(key)
@@ -53,6 +86,12 @@ function Prompt:New(parent)
     self.frame:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", 10, 46)
     self.frame:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -10, 46)
     self.frame:SetFrameLevel(parent:GetFrameLevel() + 60)
+    self.frame:EnableMouse(true)
+    self.frame:SetScript("OnMouseUp", function(_, button)
+        if ns.Keys and ns.Keys.IsMiddleClick and ns.Keys.IsMiddleClick(button) and self.frame:IsShown() then
+            self:Close(true)
+        end
+    end)
     self.frame:Hide()
 
     self.bg = self.frame:CreateTexture(nil, "BACKGROUND")
@@ -86,7 +125,13 @@ function Prompt:New(parent)
     end)
     self.edit:SetScript("OnEscapePressed", function()
         consumeKeyboard(self.edit)
-        self:Close()
+        self:Close(true)
+    end)
+    self.edit:EnableMouse(true)
+    self.edit:SetScript("OnMouseUp", function(_, button)
+        if ns.Keys and ns.Keys.IsMiddleClick and ns.Keys.IsMiddleClick(button) and self.frame:IsShown() then
+            self:Close(true)
+        end
     end)
     self.ghost = ns.Fonts:Create(self.frame, "ARTWORK", "ChatFontNormal")
     self.ghost:SetHeight(20)
@@ -107,6 +152,17 @@ function Prompt:New(parent)
         self:RefreshSuggestion()
     end)
     self.edit:SetScript("OnTextChanged", function(_, userInput)
+        local text = self.edit:GetText() or ""
+        local previousLength = self.lastTextLength
+        if
+            self.historyKey == "qty"
+            and userInput
+            and previousLength
+            and #text < previousLength
+        then
+            self:NoteQtyBackspace("text")
+        end
+        self.lastTextLength = #text
         if userInput then
             self:ResetCompletion()
             self.suggestStack = {}
@@ -123,7 +179,9 @@ function Prompt:New(parent)
             ns.Gamepad:SetActive(false)
         end
         self:EnsureFocus()
-        if key == "SPACE" and self.historyKey == "qty" then
+        if (key == "BACKSPACE" or key == "Backspace") and self.historyKey == "qty" then
+            self:NoteQtyBackspace("key")
+        elseif key == "SPACE" and self.historyKey == "qty" then
             self:Submit()
         elseif key == "UP" then
             self:History(-1)
@@ -138,9 +196,7 @@ function Prompt:New(parent)
         end
     end)
     self.edit:SetScript("OnEditFocusLost", function()
-        if self.edit.SetPropagateKeyboardInput then
-            self.edit:SetPropagateKeyboardInput(true)
-        end
+        releaseKeyboardLater(self, self.edit)
         if ns.UI then
             ns.UI:UpdateStatus()
         end
@@ -230,6 +286,9 @@ end
 function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, selectAll, suggest, onChange, onClosed)
     self.openSeq = (self.openSeq or 0) + 1
     self.inputReady = false
+    self.qtyBackspaceAt = nil
+    self.qtyBackspaceSignalAt = nil
+    self.qtyBackspaceSignalSource = nil
     local openSeq = self.openSeq
 
     self.prefix:SetText(prefix or ":")
@@ -253,6 +312,7 @@ function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, sele
         ns.Gamepad:SetFrameEnabled(self.edit, true)
     end
     self.edit:SetText(initialText or "")
+    self.lastTextLength = #(self.edit:GetText() or "")
     self.edit:SetCursorPosition(#self.edit:GetText())
     self:RefreshSuggestion()
     if ns.UI then
@@ -278,18 +338,26 @@ end
 
 function Prompt:Close(restoreFocus)
     local onClosed = self.onClosed
+    local wasQty = self.historyKey == "qty"
     self.inputReady = false
+    self.qtyBackspaceAt = nil
+    self.qtyBackspaceSignalAt = nil
+    self.qtyBackspaceSignalSource = nil
+    self.lastTextLength = nil
+    if wasQty and ns.UI and ns.UI.SetMessage and ns.UI.messageText == QTY_BACKSPACE_HINT then
+        ns.UI:SetMessage("")
+    end
     if self.frame:IsShown() then
         self.frame:Hide()
     end
     if self.edit then
-        self.edit:ClearFocus()
-        if self.edit.SetPropagateKeyboardInput then
-            self.edit:SetPropagateKeyboardInput(true)
+        if self.edit.ClearFocus then
+            self.edit:ClearFocus()
         end
         if ns.Gamepad then
             ns.Gamepad:SetFrameEnabled(self.edit, false)
         end
+        releaseKeyboardLater(self, self.edit)
     end
     self.onSubmit = nil
     self.completion = nil
@@ -433,6 +501,51 @@ function Prompt:Submit()
             ns.UI:FocusKeys()
         end
     end
+end
+
+function Prompt:NoteQtyBackspace(source)
+    if self.historyKey ~= "qty" or not self:IsShown() then
+        return false
+    end
+    local now = ns.Compat.Now()
+    source = source or "key"
+    local signalAt = self.qtyBackspaceSignalAt
+    if signalAt then
+        local delta = now - signalAt
+        local lastSource = self.qtyBackspaceSignalSource
+        local duplicate = false
+        if source == "text" and lastSource ~= "text" then
+            -- OnKeyDown/Catcher followed by the text shrink from the same key.
+            duplicate = delta >= 0 and delta <= QTY_BACKSPACE_DEDUPE
+        elseif source ~= "text" and lastSource == "text" then
+            duplicate = delta >= 0 and delta <= QTY_BACKSPACE_DEDUPE
+        elseif source ~= "text" then
+            -- Same-frame duplicate delivery of a keyboard signal.
+            duplicate = delta >= 0 and delta <= QTY_BACKSPACE_SAME_DEDUPE
+        end
+        if duplicate then
+            return false
+        end
+    end
+    self.qtyBackspaceSignalAt = now
+    self.qtyBackspaceSignalSource = source
+    local last = self.qtyBackspaceAt
+    if last and now - last <= QTY_BACKSPACE_WINDOW then
+        self.qtyBackspaceAt = nil
+        self.qtyBackspaceSignalAt = nil
+        self.qtyBackspaceSignalSource = nil
+        self:Close(true)
+        return true
+    end
+    self.qtyBackspaceAt = now
+    if ns.UI and ns.UI.SetMessage then
+        ns.UI:SetMessage(QTY_BACKSPACE_HINT)
+    end
+    return false
+end
+
+function Prompt:HandleQtyBackspace()
+    return self:NoteQtyBackspace("key")
 end
 
 function Prompt:AdjustQuantity(delta)

@@ -40,6 +40,31 @@ local function copyFilterTable(source)
     return copy
 end
 
+local function releaseEditorKeyboardLater(owner, edit)
+    local function release()
+        if owner.IsEditingText and owner:IsEditingText() then
+            return
+        end
+        if edit.HasFocus then
+            local ok, focused = pcall(edit.HasFocus, edit)
+            if ok and focused then
+                return
+            end
+        end
+        if edit.SetPropagateKeyboardInput then
+            pcall(edit.SetPropagateKeyboardInput, edit, true)
+        end
+    end
+    local timer = rawget(_G, "C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then
+        local ok = pcall(timer.After, 0, release)
+        if ok then
+            return
+        end
+    end
+    release()
+end
+
 function Filters:New(parent)
     local self = setmetatable({}, Filters)
     self.frame = CreateFrame("Frame", nil, parent)
@@ -273,9 +298,7 @@ function Filters:New(parent)
         end
     end)
     self.editorBox:SetScript("OnEditFocusLost", function()
-        if self.editorBox.SetPropagateKeyboardInput then
-            self.editorBox:SetPropagateKeyboardInput(true)
-        end
+        releaseEditorKeyboardLater(self, self.editorBox)
     end)
     self.editorBox:SetScript("OnTextChanged", function(_, userInput)
         if not self.editing then
@@ -843,21 +866,25 @@ function Filters:CloseLevelEditor(refocus)
     self.editPreview = nil
     self.itemsDirty = true
     if self.editorBox then
-        self.editorBox:ClearFocus()
-        if self.editorBox.SetPropagateKeyboardInput then
-            self.editorBox:SetPropagateKeyboardInput(true)
+        if self.editorBox.ClearFocus then
+            self.editorBox:ClearFocus()
         end
+        if ns.Gamepad then
+            ns.Gamepad:SetFrameEnabled(self.editorBox, false)
+        end
+        releaseEditorKeyboardLater(self, self.editorBox)
         self.editorBox:SetText("")
     end
     if self.editorFrame then
         self.editorFrame:Hide()
     end
-    if ns.Gamepad then
-        ns.Gamepad:SetFrameEnabled(self.editorBox, false)
-    end
     self:Render()
     if refocus and ns.UI then
-        ns.UI:FocusKeys()
+        if ns.UI.RestoreInputFocus then
+            ns.UI:RestoreInputFocus()
+        else
+            ns.UI:FocusKeys()
+        end
     end
 end
 

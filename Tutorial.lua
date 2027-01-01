@@ -763,7 +763,7 @@ function Tutorial:HubPrimary()
     return self:Start(CORE_ID, { resume = false })
 end
 
-function Tutorial:CloseHub()
+function Tutorial:CloseHub(keepWindow)
     local ui = self.ui
     if self.hubMode == "toc" and self.active then
         if ui and ui.HideTutorialHub then
@@ -774,17 +774,46 @@ function Tutorial:CloseHub()
     end
     local hadSession = self.session
     local backdropOnly = not self.session and self.pendingOrigin ~= nil and self.pendingOrigin.shown == false
+    local origin = self.origin
     if ui and ui.HideTutorialHub then
         ui:HideTutorialHub()
     end
-    if hadSession then
-        self:RestoreOrigin()
-    elseif backdropOnly and ui and ui.Hide then
+    if keepWindow and hadSession and origin and not origin.shown then
+        -- Esc closes the tutorial hub without closing ActionHouse. Leave the
+        -- current demo view open instead of restoring a hidden origin.
+        self.active = false
+        self.lessonId = nil
+        self.stepIndex = nil
+        self.attempts = 0
+        self.paused = false
+        self.feedbackText = nil
+        self.session = false
+        self.origin = nil
         self.pendingOrigin = nil
-        if ui.SetTutorialInset then
+        self:RestoreTheme()
+        if ui and ui.SetTutorialInset then
             ui:SetTutorialInset(false)
         end
-        ui:Hide()
+        if ui and ui.SetMessage then
+            ui:SetMessage("Tutorial closed. ActionHouse stays open; press q or :q to quit.")
+        end
+        if ui and ui.FocusKeys then
+            ui:FocusKeys()
+        end
+        return
+    end
+    if hadSession then
+        self:RestoreOrigin()
+    elseif backdropOnly then
+        self.pendingOrigin = nil
+        if ui and ui.SetTutorialInset then
+            ui:SetTutorialInset(false)
+        end
+        if not keepWindow and ui and ui.Hide then
+            ui:Hide()
+        elseif keepWindow and ui and ui.FocusKeys then
+            ui:FocusKeys()
+        end
     else
         self.pendingOrigin = nil
     end

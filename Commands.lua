@@ -1581,6 +1581,9 @@ end
 
 function Commands:Run(text)
     text = ns.Compat.Trim(text)
+    -- Allow both ":q" and "/q" command spelling when entered through the
+    -- ActionHouse command prompt, without registering a global WoW slash key.
+    text = text:gsub("^/", "")
     ns.UI:Init()
     if text == "" then
         ns.UI:SetMessage("Type :help for commands.")

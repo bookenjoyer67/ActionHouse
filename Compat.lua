@@ -367,7 +367,12 @@ function Compat:IsThrottled()
     end
     local ok, ready = pcall(api.IsThrottledMessageSystemReady)
     if ok and type(ready) == "boolean" then
-        return ready
+        local testOk, result = pcall(function()
+            return ready == true
+        end)
+        if testOk then
+            return result
+        end
     end
     return nil
 end

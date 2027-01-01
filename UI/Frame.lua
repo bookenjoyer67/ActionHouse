@@ -5,6 +5,11 @@ ns.UI = UI
 
 local COLORS = ns.Theme:Current()
 
+-- Keep the whole ActionHouse window and all of its relative-level children
+-- permanently above Blizzard's auction house (including rebuilt widgets).
+local ROOT_FRAME_LEVEL = 1000
+local ROOT_FRAME_STRATA = "FULLSCREEN_DIALOG"
+
 local THEME_GAGS = {
     ["flash-bang"] = "flash",
     sap = "sap",
@@ -123,6 +128,24 @@ local function safeMoney()
     return 0
 end
 
+local function combatBlocksSuppression(ui)
+    if ui and ui.state and ui.state.paused then
+        return true
+    end
+    local lockdown = rawget(_G, "InCombatLockdown")
+    if type(lockdown) ~= "function" then
+        return false
+    end
+    local ok, value = pcall(lockdown)
+    if not ok then
+        return false
+    end
+    local compareOk, result = pcall(function()
+        return value == true
+    end)
+    return compareOk and result == true
+end
+
 function UI:Init()
     if self.frame then
         return
@@ -168,19 +191,15 @@ function UI:CreateFrame()
     local blocker = CreateFrame("Frame", nil, UIParent)
     self.blocker = blocker
     blocker:SetAllPoints(UIParent)
-    blocker:SetFrameStrata("FULLSCREEN_DIALOG")
-    blocker:SetFrameLevel(490)
+    blocker:SetFrameStrata(ROOT_FRAME_STRATA)
+    blocker:SetFrameLevel(ROOT_FRAME_LEVEL - 1)
     blocker:EnableMouse(true)
-    blocker:EnableMouseWheel(true)
     blocker.bg = blocker:CreateTexture(nil, "BACKGROUND")
     blocker.bg:SetAllPoints()
     blocker.bg:SetColorTexture(COLORS.blockerBg[1], COLORS.blockerBg[2], COLORS.blockerBg[3], COLORS.blockerBg[4])
     blocker:SetScript("OnMouseDown", function()
         if ns.Gamepad then
             ns.Gamepad:StopRepeat()
-        end
-        if self:OwnsLiveAuctionHouseUI() then
-            self:SuppressBlizzardAuctionHouse()
         end
         self:FocusKeys()
         return true
@@ -192,12 +211,6 @@ function UI:CreateFrame()
         self:FocusKeys()
         return true
     end)
-    blocker:SetScript("OnMouseWheel", function()
-        if ns.Gamepad then
-            ns.Gamepad:StopRepeat()
-        end
-        return true
-    end)
     blocker:Hide()
 
     local frame = CreateFrame("Frame", "ActionHouseVimFrame", UIParent)
@@ -205,13 +218,13 @@ function UI:CreateFrame()
     frame.ProtectedClick = function(_, kind)
         self:HandleProtectedClick(kind)
     end
-    frame:SetFrameLevel(500)
+    frame:SetFrameLevel(ROOT_FRAME_LEVEL)
+    frame:SetFrameStrata(ROOT_FRAME_STRATA)
     frame:SetSize(
         math.max(760, math.floor(UIParent:GetWidth() * 0.86)),
         math.max(520, math.floor(UIParent:GetHeight() * 0.82))
     )
     frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    frame:SetFrameStrata("FULLSCREEN_DIALOG")
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)
@@ -223,6 +236,9 @@ function UI:CreateFrame()
         self:FocusKeys()
     end)
     frame:SetScript("OnMouseWheel", function(_, delta)
+        if self.wheelHoverTarget and self.wheelHoverTarget:IsShown() then
+            return
+        end
         if ns.Gamepad then
             ns.Gamepad:StopRepeat()
         end
@@ -231,8 +247,8 @@ function UI:CreateFrame()
     frame:Hide()
 
     self.updateEvents = CreateFrame("Frame")
-    self.updateEvents:SetScript("OnEvent", function(_, _, key, down)
-        if key == "LSHIFT" or key == "RSHIFT" then
+    self.updateEvents:SetScript("OnEvent", function(_, event, key, down)
+        if event == "MODIFIER_STATE_CHANGED" and (key == "LSHIFT" or key == "RSHIFT") then
             local shift = down == 1 or down == true
             if self.frame and self.frame:IsShown() and self.state and not self.state.demo then
                 self:UpdateShiftComparison(shift)
@@ -520,7 +536,6 @@ function UI:CreateFrame()
         if self.blocker then
             self.blocker:Show()
         end
-        self:SuppressBlizzardAuctionHouse()
         if ns.Scan and self.SyncScanState then
             self:SyncScanState()
         end
@@ -550,8 +565,8 @@ end
 function UI:CreateScanUI(frame)
     local shield = CreateFrame("Frame", "ActionHouseScanShield", UIParent)
     shield:SetAllPoints(UIParent)
-    shield:SetFrameStrata("FULLSCREEN_DIALOG")
-    shield:SetFrameLevel(900)
+    shield:SetFrameStrata(ROOT_FRAME_STRATA)
+    shield:SetFrameLevel(frame:GetFrameLevel() + 130)
     shield:EnableMouse(true)
     shield:SetScript("OnMouseDown", function()
         if ns.Gamepad then
@@ -892,6 +907,9 @@ function UI:EnsureScanLockFocus()
             return
         end
         self.catcher:SetFocus()
+        if self.catcher.SetPropagateKeyboardInput then
+            self.catcher:SetPropagateKeyboardInput(false)
+        end
     end
     if C_Timer and C_Timer.After then
         C_Timer.After(0, apply)
@@ -1129,6 +1147,11 @@ function UI:CreateKeyCatcher()
     catcher:SetScript("OnChar", function(self)
         self:SetText("")
     end)
+    catcher:SetScript("OnEditFocusGained", function(self)
+        if self.SetPropagateKeyboardInput then
+            self:SetPropagateKeyboardInput(false)
+        end
+    end)
     catcher:SetScript("OnTabPressed", function(self)
         if self.SetPropagateKeyboardInput then
             self:SetPropagateKeyboardInput(false)
@@ -1150,7 +1173,9 @@ function UI:CreateKeyCatcher()
         if self.SetPropagateKeyboardInput then
             self:SetPropagateKeyboardInput(false)
         end
-        ns.Keymap:OnKey("Esc", "ESCAPE")
+        if ns.Keymap then
+            ns.Keymap:OnKey("Esc", "ESCAPE")
+        end
         if ns.UI then
             ns.UI:FocusKeys()
         end
@@ -1218,11 +1243,19 @@ end
 
 function UI:HandleZoomWheel(delta)
     local isControl = rawget(_G, "IsControlKeyDown")
-    if type(isControl) ~= "function" then
-        return false
+    local down = false
+    if type(isControl) == "function" then
+        local ok, value = pcall(isControl)
+        if ok then
+            local testOk, isDown = pcall(function()
+                return value == true
+            end)
+            if testOk and isDown then
+                down = true
+            end
+        end
     end
-    local ok, down = pcall(isControl)
-    if not ok or not down then
+    if not down then
         return false
     end
     local wheel = tonumber(delta) or 0
@@ -1272,6 +1305,9 @@ function UI:RestoreInputFocus()
     end
     if self.catcher and not self.state.paused then
         self.catcher:SetFocus()
+        if self.catcher.SetPropagateKeyboardInput then
+            self.catcher:SetPropagateKeyboardInput(false)
+        end
     end
     self:FocusKeys()
 end
@@ -1291,20 +1327,51 @@ function UI:BindKeyFocus(frame)
             ns.Gamepad:StopRepeat()
         end
     end
+    local function clearMiddleClick()
+        if ns.UI then
+            ns.UI.middleClickConsumed = nil
+            ns.UI.middleClickToken = nil
+        end
+    end
     if frame.HookScript then
         frame:HookScript("OnMouseDown", function(_, button)
             stopRepeat()
             restore()
             if
-                ns.Keys.IsMiddleClick(button)
+                ns.Keys
+                and ns.Keys.IsMiddleClick
+                and ns.Keys.IsMiddleClick(button)
                 and frame ~= ns.UI.blocker
                 and ns.Keymap
                 and ns.Keymap.OnKey
+                and not ns.UI.middleClickConsumed
             then
-                ns.Keymap:OnKey("Backspace", "BACKSPACE")
+                -- Mouse events can reach a child frame and its ancestors for
+                -- one physical click. Consume middle-click once per click
+                -- lifecycle, without relying on GetMouseFocus or timestamps.
+                ns.UI.middleClickConsumed = true
+                local token = {}
+                ns.UI.middleClickToken = token
+                if ns.UI.list and ns.UI.list.CancelMouseDrag then
+                    ns.UI.list:CancelMouseDrag()
+                end
+                ns.Keymap:OnKey("Backspace", "MIDDLE")
+                local function release()
+                    if ns.UI.middleClickToken == token then
+                        clearMiddleClick()
+                    end
+                end
+                if C_Timer and C_Timer.After then
+                    C_Timer.After(0, release)
+                else
+                    release()
+                end
             end
         end)
-        frame:HookScript("OnMouseUp", restore)
+        frame:HookScript("OnMouseUp", function()
+            restore()
+            clearMiddleClick()
+        end)
         frame:HookScript("OnMouseWheel", stopRepeat)
         frame:HookScript("OnEnter", stopRepeat)
         frame:HookScript("OnLeave", stopRepeat)
@@ -1381,6 +1448,9 @@ function UI:FocusKeys()
         if self.frame and self.frame:IsShown() and not self.state.paused and self.catcher then
             if not (self.prompt and self.prompt:IsShown()) then
                 self.catcher:SetFocus()
+                if self.catcher.SetPropagateKeyboardInput then
+                    self.catcher:SetPropagateKeyboardInput(false)
+                end
             end
         end
     end
@@ -3900,24 +3970,31 @@ function UI:SetSort(field, asc)
 end
 
 function UI:OwnsLiveAuctionHouseUI()
+    -- state.live tracks live Buy search results, not whether ActionHouse owns
+    -- the live auction house UI. Sell, Owned, Bids, and plugin tabs are also
+    -- live and must keep Blizzard's auction house suppressed.
     return self.frame ~= nil
         and self.frame:IsShown()
         and self.state ~= nil
-        and self.state.live == true
         and not self.state.demo
         and not self.state.keytest
 end
 
-local function widgetFlag(widget, method)
+local function widgetCall(widget, method, ...)
     local fn = widget and widget[method]
     if type(fn) ~= "function" then
-        return nil
+        return false
     end
-    local ok, value = pcall(fn, widget)
-    if ok and type(value) == "boolean" then
-        return value
+    local results = { pcall(fn, widget, ...) }
+    if not results[1] then
+        return false
     end
-    return nil
+    return true, results[2]
+end
+
+local function widgetSetFlag(widget, method, enabled)
+    local ok = widgetCall(widget, method, enabled)
+    return ok and true or false
 end
 
 local function widgetChildren(widget)
@@ -4000,6 +4077,13 @@ local function walkWidgetSubtree(root, visit)
     end
 end
 
+-- Forever clients can return secret booleans from IsMouseEnabled /
+-- IsMouseWheelEnabled on Blizzard frames; comparing them in addon-tainted code
+-- throws. Best-effort suppression records widgets from EnableMouse(Wheel)
+-- call success only (no getters) and restore re-enables the recorded flags.
+-- The full-screen blocker and high ActionHouse root level provide the actual
+-- click shield, so suppression never touches Blizzard widget strata/levels and
+-- is never re-applied from click or focus handlers.
 function UI:RestoreBlizzardAuctionHouseMouse()
     local records = self.blizzardMouseRecords
     if records then
@@ -4007,11 +4091,11 @@ function UI:RestoreBlizzardAuctionHouseMouse()
             local record = records[index]
             local widget = record.widget
             if widget then
-                if record.mouse ~= nil and type(widget.EnableMouse) == "function" then
-                    pcall(widget.EnableMouse, widget, record.mouse)
+                if record.mouse then
+                    widgetSetFlag(widget, "EnableMouse", true)
                 end
-                if record.wheel ~= nil and type(widget.EnableMouseWheel) == "function" then
-                    pcall(widget.EnableMouseWheel, widget, record.wheel)
+                if record.wheel then
+                    widgetSetFlag(widget, "EnableMouseWheel", true)
                 end
             end
             records[index] = nil
@@ -4023,11 +4107,14 @@ end
 
 -- Never hide Blizzard's AuctionHouseFrame while ActionHouse is shown: its
 -- OnHide handler calls C_AuctionHouse.CloseAuctionHouse(), which closes the
--- live auction house session. Instead make the Blizzard frame and its
--- descendants mouse-inert while ActionHouse owns the live UI, then restore
--- their prior mouse flags when returning to the Blizzard/Auctionator UI.
+-- live auction house session. Make its widgets mouse-inert once on show as a
+-- best-effort fallback and restore their mouse flags on hide; clicks are
+-- shielded permanently by ActionHouse's root/blocker frame levels instead.
 function UI:SuppressBlizzardAuctionHouse()
     if not self:OwnsLiveAuctionHouseUI() then
+        return false
+    end
+    if combatBlocksSuppression(self) then
         return false
     end
     local frame = rawget(_G, "AuctionHouseFrame")
@@ -4047,49 +4134,25 @@ function UI:SuppressBlizzardAuctionHouse()
     walkWidgetSubtree(frame, function(widget)
         local record = recordMap[widget]
         if record then
-            if record.mouse and type(widget.EnableMouse) == "function" then
-                pcall(widget.EnableMouse, widget, false)
+            if record.mouse then
+                widgetSetFlag(widget, "EnableMouse", false)
             end
-            if record.wheel and type(widget.EnableMouseWheel) == "function" then
-                pcall(widget.EnableMouseWheel, widget, false)
+            if record.wheel then
+                widgetSetFlag(widget, "EnableMouseWheel", false)
             end
             return
         end
-        local mousePrior = widgetFlag(widget, "IsMouseEnabled")
-        local wheelPrior = widgetFlag(widget, "IsMouseWheelEnabled")
-        local disableMouse = mousePrior ~= false and type(widget.EnableMouse) == "function"
-        local disableWheel = wheelPrior ~= false and type(widget.EnableMouseWheel) == "function"
-        if disableMouse then
-            pcall(widget.EnableMouse, widget, false)
-        end
-        if disableWheel then
-            pcall(widget.EnableMouseWheel, widget, false)
-        end
-        if disableMouse or disableWheel then
-            record = {
+        local disabledMouse = widgetSetFlag(widget, "EnableMouse", false)
+        local disabledWheel = widgetSetFlag(widget, "EnableMouseWheel", false)
+        if disabledMouse or disabledWheel then
+            records[#records + 1] = {
                 widget = widget,
-                mouse = disableMouse and (mousePrior ~= false) or nil,
-                wheel = disableWheel and (wheelPrior ~= false) or nil,
+                mouse = disabledMouse or nil,
+                wheel = disabledWheel or nil,
             }
-            records[#records + 1] = record
-            recordMap[widget] = record
+            recordMap[widget] = records[#records]
         end
     end)
-    local blocker = self.blocker
-    if blocker then
-        if type(blocker.EnableMouse) == "function" then
-            pcall(blocker.EnableMouse, blocker, true)
-        end
-        if type(blocker.EnableMouseWheel) == "function" then
-            pcall(blocker.EnableMouseWheel, blocker, true)
-        end
-        if type(blocker.IsShown) == "function" then
-            local ok, shown = pcall(blocker.IsShown, blocker)
-            if ok and not shown and type(blocker.Show) == "function" then
-                pcall(blocker.Show, blocker)
-            end
-        end
-    end
     return true
 end
 
@@ -5743,9 +5806,6 @@ function UI:OnCombat(disabled)
         self:SetMessage("Combat detected: keyboard capture paused.", true)
     else
         self:SetMessage("Combat ended: keyboard capture resumed.")
-        if self:OwnsLiveAuctionHouseUI() then
-            self:SuppressBlizzardAuctionHouse()
-        end
         if self.frame:IsShown() then
             self:FocusKeys()
         end
@@ -5779,9 +5839,6 @@ function UI:OnAuctionHouseShow()
     if ns.db and ns.db.autoShow then
         self:ShowReal()
         self:MaybeShowTutorialWelcome()
-    end
-    if self:OwnsLiveAuctionHouseUI() then
-        self:SuppressBlizzardAuctionHouse()
     end
     if ns.Scan and type(ns.Scan.ScheduleAutoStart) == "function" then
         ns.Scan:ScheduleAutoStart()
