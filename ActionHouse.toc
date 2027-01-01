@@ -47,6 +47,10 @@ AuctionBuyout.lua
 AuctionEvents.lua
 Auction.lua
 Sell.lua
+ManageNotices.lua
+ManageMarket.lua
+ManageRows.lua
+ManageCancel.lua
 Manage.lua
 Actions.lua
 Scan.lua

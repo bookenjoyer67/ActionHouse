@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split Manage chat notices/owned-status (ManageNotices.lua), market probe (ManageMarket.lua), owned/bid row building (ManageRows.lua), and cancel/bid job handling (ManageCancel.lua) out of Manage.lua (no behavior change).
 - Split Auction commodity purchase (AuctionCommodity.lua), item buyout/own-cancel jobs (AuctionBuyout.lua), and event handling (AuctionEvents.lua) out of Auction.lua (no behavior change).
 - Split Auction browse query/filter/search (AuctionQuery.lua) and rows/favorites/detail navigation (AuctionRows.lua) out of Auction.lua (no behavior change).
 - Split Auction item-meta cache (AuctionCache.lua) and throttle/timeout plumbing (AuctionThrottle.lua) out of Auction.lua (no behavior change).
