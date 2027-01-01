@@ -3434,9 +3434,16 @@ do
         CancelService = ns.CancelService,
         Scan = ns.Scan,
     }
-    local chunk, err = loadfile("Auction.lua")
-    assert(chunk, err)
-    chunk("ActionHouse", auctionNs)
+    for _, path in ipairs({
+        "AuctionCommodity.lua",
+        "AuctionBuyout.lua",
+        "AuctionEvents.lua",
+        "Auction.lua",
+    }) do
+        local chunk, err = loadfile(path)
+        assert(chunk, err)
+        chunk("ActionHouse", auctionNs)
+    end
     local Auction = auctionNs.Auction
     local itemKey = { itemID = 805, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
     local sackRow = { view = "item", auctionID = 501, qty = 4, buyout = 2500, status = "active" }

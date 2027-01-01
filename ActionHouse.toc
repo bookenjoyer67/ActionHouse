@@ -42,6 +42,9 @@ AuctionCache.lua
 AuctionThrottle.lua
 AuctionQuery.lua
 AuctionRows.lua
+AuctionCommodity.lua
+AuctionBuyout.lua
+AuctionEvents.lua
 Auction.lua
 Sell.lua
 Manage.lua
