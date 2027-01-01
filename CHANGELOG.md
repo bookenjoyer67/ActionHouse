@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.5
+
+- Route item buyout and bid confirmations through Blizzard's native `BUYOUT_AUCTION` and `BID_AUCTION` static popups so buying and bidding use the secure client path and no longer fail with "Interface action failed because of an addon"; the bulk buyout queue shows one popup per auction and advances only after the matching purchase settles, aborting cleanly on cancel, timeout, or error.
+- Fix non-commodity item buyouts falsely reporting "Bulk buyout complete" when the purchase was not confirmed: purchases now settle only on the matching `AUCTION_HOUSE_PURCHASE_COMPLETED` event, while timeouts, errors, and blocked protected actions abort the queue or single action with an explicit unconfirmed/error message instead of claiming success.
+
 ## 1.1.3
 
 - Add Back and Exit controls

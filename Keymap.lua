@@ -102,9 +102,19 @@ function Keymap:OnKey(token, raw, isRepeat)
         end
     end
 
-    if ns.ProtectedActions and ns.ProtectedActions:HasCancelPrompt() then
-        if ns.ProtectedActions:HandleCancelKey(token, isRepeat) then
-            return true
+    if ns.ProtectedActions then
+        if ns.ProtectedActions:HasCancelPrompt() then
+            if ns.ProtectedActions:HandleCancelKey(token, isRepeat) then
+                return true
+            end
+        elseif ns.ProtectedActions:HasBuyoutPrompt() then
+            if ns.ProtectedActions:HandleBuyoutKey(token, isRepeat) then
+                return true
+            end
+        elseif ns.ProtectedActions:HasBidPrompt() then
+            if ns.ProtectedActions:HandleBidKey(token, isRepeat) then
+                return true
+            end
         end
     end
 

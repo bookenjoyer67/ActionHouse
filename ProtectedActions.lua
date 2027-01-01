@@ -4,7 +4,10 @@ local ProtectedActions = {}
 ns.ProtectedActions = ProtectedActions
 
 ProtectedActions.cancelPrompt = nil
+ProtectedActions.buyoutPrompt = nil
+ProtectedActions.bidPrompt = nil
 ProtectedActions.popupHookInstalled = false
+ProtectedActions.keyboardAccept = false
 
 local CANCEL_POPUP_HINT = "|cff7cfc00y / Enter / Space|r confirm    |cffff6060n / Esc|r cancel"
 local CANCEL_POPUP_HINT_MARK = "|cff7cfc00y / Enter / Space|r confirm"
@@ -116,6 +119,99 @@ local function restoreMode(context)
             ns.UI:FocusKeys()
         end
     end
+end
+
+local function acceptPopupButton(dialog)
+    if type(dialog) ~= "table" then
+        return false
+    end
+    local onClick = rawget(_G, "StaticPopup_OnClick")
+    if type(onClick) == "function" then
+        local ok = pcall(onClick, dialog, 1)
+        if ok then
+            return true
+        end
+    end
+    local button
+    if type(dialog.GetButton1) == "function" then
+        local ok, result = pcall(dialog.GetButton1, dialog)
+        if ok then
+            button = result
+        end
+    end
+    button = button or dialog.button1
+    if type(button) ~= "table" then
+        return false
+    end
+    local script
+    if type(button.GetScript) == "function" then
+        local ok, result = pcall(button.GetScript, button, "OnClick")
+        if ok then
+            script = result
+        end
+    end
+    if type(script) == "function" then
+        local ok = pcall(script, button)
+        if ok then
+            return true
+        end
+    end
+    if type(button.Click) == "function" then
+        local ok = pcall(button.Click, button)
+        if ok then
+            return true
+        end
+    end
+    return false
+end
+
+local function showActionPrompt(self, promptKey, popupName, data, callbacks, returnMode, failMessage)
+    self:Init()
+    if promptKey == "buyoutPrompt" and self.buyoutPrompt then
+        self:ClearBuyout()
+    elseif promptKey == "bidPrompt" and self.bidPrompt then
+        self:ClearBid()
+    end
+    local show = rawget(_G, "StaticPopup_Show")
+    if type(show) ~= "function" or type(data) ~= "table" or data.auctionID == nil then
+        if callbacks and callbacks.onFailed then
+            callbacks.onFailed(failMessage)
+        end
+        return false
+    end
+    local ok, dialog = pcall(show, popupName, nil, nil, data)
+    if not ok or type(dialog) ~= "table" then
+        if callbacks and callbacks.onFailed then
+            callbacks.onFailed(failMessage)
+        end
+        return false
+    end
+    local state = ns.UI and ns.UI.state
+    local previousMode = state and state.mode or "NORMAL"
+    if previousMode == "CONFIRM" then
+        previousMode = "NORMAL"
+    end
+    local context = {
+        popupName = popupName,
+        auctionID = data.auctionID,
+        popup = dialog,
+        callbacks = callbacks or {},
+        returnMode = returnMode or previousMode,
+    }
+    self[promptKey] = context
+    self:InstallActionPopupHideHook(dialog)
+    raisePopup(dialog, context)
+    appendPopupHint(dialog)
+    if state then
+        state.mode = "CONFIRM"
+        if ns.UI.UpdateStatus then
+            ns.UI:UpdateStatus()
+        end
+        if ns.UI.FocusKeys then
+            ns.UI:FocusKeys()
+        end
+    end
+    return true
 end
 
 function ProtectedActions:Init()
@@ -257,12 +353,25 @@ function ProtectedActions:FinalizeCancelPrompt(result, viaKeyboard, detail)
 end
 
 function ProtectedActions:OnStaticPopupClick(dialog, which)
-    local context = self.cancelPrompt
-    if not context or context.popup ~= dialog or context.resolved then
+    local cancelContext = self.cancelPrompt
+    if cancelContext then
+        if cancelContext.popup ~= dialog or cancelContext.resolved then
+            return false
+        end
+        local result = which == 1 and "accepted" or "cancelled"
+        return self:FinalizeCancelPrompt(result, false)
+    end
+    local promptKey
+    if self.buyoutPrompt and self.buyoutPrompt.popup == dialog then
+        promptKey = "buyoutPrompt"
+    elseif self.bidPrompt and self.bidPrompt.popup == dialog then
+        promptKey = "bidPrompt"
+    end
+    if not promptKey then
         return false
     end
     local result = which == 1 and "accepted" or "cancelled"
-    return self:FinalizeCancelPrompt(result, false)
+    return self:FinalizeActionPrompt(promptKey, result, self.keyboardAccept == true)
 end
 
 function ProtectedActions:OnCancelPopupHidden(dialog)
@@ -331,4 +440,176 @@ function ProtectedActions:HandleCancelKey(token, isRepeat)
         self:CancelCancelPromptWithKey()
     end
     return true
+end
+
+
+function ProtectedActions:InstallActionPopupHideHook(dialog)
+    if type(dialog) ~= "table" or not dialog.HookScript then
+        return
+    end
+    if dialog.__ahActionPopupHooked then
+        return
+    end
+    dialog.__ahActionPopupHooked = true
+    dialog:HookScript("OnHide", function()
+        self:OnActionPopupHidden(dialog)
+    end)
+end
+
+function ProtectedActions:OnActionPopupHidden(dialog)
+    for _, promptKey in ipairs({ "buyoutPrompt", "bidPrompt" }) do
+        local context = self[promptKey]
+        if context and context.popup == dialog and not context.resolved then
+            restorePopup(context)
+            C_Timer.After(0, function()
+                local current = self[promptKey]
+                if current == context and not context.resolved then
+                    self:FinalizeActionPrompt(promptKey, "cancelled")
+                end
+            end)
+        end
+    end
+end
+
+function ProtectedActions:ShowBuyoutPrompt(auctionID, buyout, callbacks, returnMode)
+    local price = tonumber(buyout) or 0
+    return showActionPrompt(
+        self,
+        "buyoutPrompt",
+        "BUYOUT_AUCTION",
+        { auctionID = auctionID, buyout = price },
+        callbacks,
+        returnMode,
+        "Blizzard buyout confirmation is unavailable."
+    )
+end
+
+function ProtectedActions:ShowBidPrompt(auctionID, bid, callbacks, returnMode)
+    local price = tonumber(bid) or 0
+    return showActionPrompt(
+        self,
+        "bidPrompt",
+        "BID_AUCTION",
+        { auctionID = auctionID, bid = price },
+        callbacks,
+        returnMode,
+        "Blizzard bid confirmation is unavailable."
+    )
+end
+
+function ProtectedActions:FinalizeActionPrompt(promptKey, result, viaKeyboard, detail)
+    local context = self[promptKey]
+    if not context or context.resolved then
+        return false
+    end
+    context.resolved = result or "cancelled"
+    self[promptKey] = nil
+    restorePopup(context)
+    local callbacks = context.callbacks or {}
+    if result == "accepted" then
+        if callbacks.onAccepted then
+            callbacks.onAccepted(context.auctionID, viaKeyboard == true)
+        end
+    elseif result == "failed" then
+        if callbacks.onFailed then
+            callbacks.onFailed(detail or "Blizzard confirmation failed.")
+        end
+    else
+        if callbacks.onCancelled then
+            callbacks.onCancelled(context.auctionID)
+        end
+    end
+    restoreMode(context)
+    return true
+end
+
+function ProtectedActions:ClearActionPrompt(promptKey)
+    local context = self[promptKey]
+    if not context then
+        return false
+    end
+    context.resolved = "cleanup"
+    self[promptKey] = nil
+    local hide = rawget(_G, "StaticPopup_Hide")
+    if type(hide) == "function" and context.popupName then
+        pcall(hide, context.popupName)
+    end
+    restorePopup(context)
+    local callbacks = context.callbacks or {}
+    if callbacks.onCleaned then
+        pcall(callbacks.onCleaned)
+    end
+    restoreMode(context)
+    return true
+end
+
+function ProtectedActions:ClearBuyout()
+    return self:ClearActionPrompt("buyoutPrompt")
+end
+
+function ProtectedActions:ClearBid()
+    return self:ClearActionPrompt("bidPrompt")
+end
+
+function ProtectedActions:HasBuyoutPrompt()
+    return self.buyoutPrompt ~= nil
+end
+
+function ProtectedActions:HasBidPrompt()
+    return self.bidPrompt ~= nil
+end
+
+function ProtectedActions:ConfirmActionPromptWithKey(promptKey)
+    local context = self[promptKey]
+    if not context or context.resolved then
+        return false
+    end
+    local dialog = context.popup
+    local previous = self.keyboardAccept
+    self.keyboardAccept = true
+    local accepted = acceptPopupButton(dialog)
+    if accepted and not context.resolved then
+        self:OnStaticPopupClick(dialog, 1)
+    end
+    self.keyboardAccept = previous
+    if not accepted then
+        self:FinalizeActionPrompt(promptKey, "failed", true, "Blizzard confirmation is unavailable.")
+        return false
+    end
+    return true
+end
+
+function ProtectedActions:CancelActionPromptWithKey(promptKey)
+    local context = self[promptKey]
+    if not context or context.resolved then
+        return false
+    end
+    local hide = rawget(_G, "StaticPopup_Hide")
+    if type(hide) == "function" and context.popupName then
+        pcall(hide, context.popupName)
+    end
+    return self:FinalizeActionPrompt(promptKey, "cancelled", true)
+end
+
+function ProtectedActions:HandleActionKey(promptKey, token, isRepeat)
+    if not self[promptKey] then
+        return false
+    end
+    if isRepeat then
+        return true
+    end
+    if token == "y" or token == "Y" or token == "Enter" or token == "Space" then
+        self:ConfirmActionPromptWithKey(promptKey)
+    elseif token == "n" or token == "N" or token == "Esc" then
+        self:CancelActionPromptWithKey(promptKey)
+    end
+    return true
+end
+
+function ProtectedActions:HandleBuyoutKey(token, isRepeat)
+    return self:HandleActionKey("buyoutPrompt", token, isRepeat)
+end
+
+function ProtectedActions:HandleBidKey(token, isRepeat)
+    return self:HandleActionKey("bidPrompt", token, isRepeat)
 end

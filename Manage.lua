@@ -257,6 +257,7 @@ function Manage:Init()
     self.cancelTimerToken = 0
     self.cancelJob = nil
     self.bidPending = nil
+    self.bidAwaitingConfirm = false
     self.bidWaitingForSent = nil
     self.bidTimerToken = 0
     self.refreshToken = 0
@@ -460,7 +461,11 @@ function Manage:OnShow()
     self.cancelWaitingForSent = nil
     self.cancelPin = nil
     self.bidPending = nil
+    self.bidAwaitingConfirm = false
     self.bidWaitingForSent = nil
+    if ns.ProtectedActions and ns.ProtectedActions.ClearBid then
+        ns.ProtectedActions:ClearBid()
+    end
     self.lastError = nil
 end
 
@@ -502,7 +507,11 @@ function Manage:OnClose()
     self.cancelWaitingForSent = nil
     self.cancelPin = nil
     self.bidPending = nil
+    self.bidAwaitingConfirm = false
     self.bidWaitingForSent = nil
+    if ns.ProtectedActions and ns.ProtectedActions.ClearBid then
+        ns.ProtectedActions:ClearBid()
+    end
 end
 
 function Manage:ClearPending()
@@ -568,6 +577,8 @@ function Manage:ArmBidFallback(row)
         end
         if self.bidPending == row.auctionID then
             self.bidPending = nil
+            self.bidAwaitingConfirm = false
+            self.bidWaitingForSent = nil
             self:RefreshBids()
         end
     end)
@@ -626,6 +637,7 @@ function Manage:OnThrottleEvent(kind)
         if self.bidWaitingForSent then
             self.bidWaitingForSent = nil
             self.bidPending = nil
+            self.bidAwaitingConfirm = false
             self.lastError = "Auction house dropped the bid; try again."
             self:Notify(self.lastError, true)
         end
@@ -1954,24 +1966,68 @@ function Manage:RaiseBid(row, amount)
         self:Notify("That auction has no valid bid price.", true)
         return false
     end
-
-    local sent, err = call("PlaceBid", row.auctionID, amount)
-    if not sent then
-        self:Notify("Bid failed: " .. tostring(err), true)
+    if not ns.ProtectedActions or not ns.ProtectedActions.ShowBidPrompt then
+        self:Notify("Blizzard bid confirmation is unavailable.", true)
         return false
     end
-
     self.bidPending = row.auctionID
+    self.bidAwaitingConfirm = true
+    self.bidWaitingForSent = nil
     self.lastError = nil
-    self:Notify("Bid sent; refreshing...")
-    if ns.Throttle and ns.Throttle:IsQueued() then
-        self.bidWaitingForSent = row
-    else
+    local function clearBid()
+        self.bidPending = nil
+        self.bidAwaitingConfirm = false
         self.bidWaitingForSent = nil
-        self:ArmBidFallback(row)
+        self.bidTimerToken = (self.bidTimerToken or 0) + 1
     end
-    self:Touch()
-    return true
+    local callbacks = {
+        onAccepted = function(confirmedID)
+            if
+                self.bidPending == nil
+                or tostring(self.bidPending) ~= tostring(confirmedID)
+                or not self.bidAwaitingConfirm
+            then
+                return
+            end
+            self.bidAwaitingConfirm = false
+            self.lastError = nil
+            self:Notify("Bid sent; refreshing...")
+            if ns.Throttle and ns.Throttle:IsQueued() then
+                self.bidWaitingForSent = row
+            else
+                self.bidWaitingForSent = nil
+                self:ArmBidFallback(row)
+            end
+            self:Touch()
+        end,
+        onCancelled = function()
+            if not self.bidAwaitingConfirm then
+                return
+            end
+            clearBid()
+            self:Notify("Bid cancelled.")
+            self:Touch()
+        end,
+        onFailed = function(message)
+            if not self.bidAwaitingConfirm then
+                return
+            end
+            clearBid()
+            self.lastError = "Bid failed: " .. tostring(message or "confirmation unavailable")
+            self:Notify(self.lastError, true)
+            self:Touch()
+        end,
+        onCleaned = function()
+            if self.bidAwaitingConfirm then
+                clearBid()
+            end
+        end,
+    }
+    local shown = ns.ProtectedActions:ShowBidPrompt(row.auctionID, amount, callbacks)
+    if not shown and self.bidAwaitingConfirm then
+        self:Notify("Blizzard bid confirmation is unavailable.", true)
+    end
+    return shown == true
 end
 
 function Manage:ScheduleCurrentRefresh()
@@ -2299,6 +2355,21 @@ function Manage:OnEvent(event, ...)
                 self:Notify(self.lastError, true)
                 self:Touch()
             end
+            return
+        end
+        if ours and (self.bidPending or self.bidAwaitingConfirm) then
+            local detail = functionText ~= "" and (" (" .. tostring(functionName) .. ")") or ""
+            self.lastError = "Protected auction action was blocked by the client" .. detail .. "."
+            self.bidPending = nil
+            self.bidAwaitingConfirm = false
+            self.bidWaitingForSent = nil
+            self.bidTimerToken = (self.bidTimerToken or 0) + 1
+            if ns.ProtectedActions and ns.ProtectedActions.ClearBid then
+                ns.ProtectedActions:ClearBid()
+            end
+            self:Notify(self.lastError, true)
+            self:Touch()
+            return
         end
         return
     end
@@ -2326,8 +2397,10 @@ function Manage:OnEvent(event, ...)
         end
         self:BuildBidRows()
         self.lastError = nil
-        if self.bidPending then
+        local completedBid = self.bidPending ~= nil and not self.bidAwaitingConfirm
+        if completedBid then
             self.bidPending = nil
+            self.bidWaitingForSent = nil
             self:Notify("Bid action completed.")
             if ns.Scan and ns.Scan.NotifyAuctionAction then
                 ns.Scan:NotifyAuctionAction()
@@ -2335,7 +2408,11 @@ function Manage:OnEvent(event, ...)
         elseif wasPending then
             self:Notify(string.format("%d active bids.", #self.bidRows))
         end
-        if wasPending or self.bidPending or (ns.UI and ns.UI.state and ns.UI.state.tab == "bids") then
+        if wasPending
+            or completedBid
+            or self.bidPending
+            or (ns.UI and ns.UI.state and ns.UI.state.tab == "bids")
+        then
             self:Changed("bids", true)
         end
         self:Touch()
@@ -2514,6 +2591,12 @@ function Manage:OnEvent(event, ...)
             end
             if self.bidPending then
                 self.bidPending = nil
+                self.bidAwaitingConfirm = false
+                self.bidWaitingForSent = nil
+                self.bidTimerToken = (self.bidTimerToken or 0) + 1
+                if ns.ProtectedActions and ns.ProtectedActions.ClearBid then
+                    ns.ProtectedActions:ClearBid()
+                end
             end
             if self.pendingKind and message:lower():find("database", 1, true) then
                 self:ClearPending()

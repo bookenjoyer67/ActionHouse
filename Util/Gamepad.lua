@@ -41,7 +41,13 @@ local REPEATABLE = {
 }
 
 local function protectedPrompt()
-    return ns.ProtectedActions and ns.ProtectedActions.HasCancelPrompt and ns.ProtectedActions:HasCancelPrompt()
+    local actions = ns.ProtectedActions
+    if not actions then
+        return false
+    end
+    return (actions.HasCancelPrompt and actions:HasCancelPrompt())
+        or (actions.HasBuyoutPrompt and actions:HasBuyoutPrompt())
+        or (actions.HasBidPrompt and actions:HasBidPrompt())
 end
 
 local function editingNumber(ui)

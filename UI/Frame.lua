@@ -4412,59 +4412,17 @@ function UI:ShowNextItemBuyoutPrompt(job, row, token, waiting)
     if not ns.Auction or ns.Auction.mode ~= "detail" then
         return false
     end
-    token = token or job.promptToken
-    self:OpenConfirm(itemBuyoutPromptText(job, row, waiting), function()
-        if ns.Auction and ns.Auction.ContinueItemBuyoutPurchase then
-            ns.Auction:ContinueItemBuyoutPurchase(job, token)
-        end
-    end, function()
-        if ns.Auction and ns.Auction.StopItemBuyout then
-            ns.Auction:StopItemBuyout(job, token)
-        end
-    end, nil, {
-        action = "buyout",
-        visual = true,
-        lots = job.total,
-        source = "bulk-buyout",
-        itemBuyout = true,
-        promptToken = token,
-        cooldown = 0.2,
-        canResolve = function()
-            return ns.Auction
-                and ns.Auction.CanContinueItemBuyout
-                and ns.Auction:CanContinueItemBuyout(job, token) == true
-        end,
-        onBlocked = function()
-            if ns.Auction and ns.Auction.NotifyBlockedItemBuyoutPrompt then
-                ns.Auction:NotifyBlockedItemBuyoutPrompt(job, token)
-            end
-        end,
-    })
-    if waiting then
-        self.confirm:SetHint("Waiting for previous buyout...  y when ready")
-    else
-        self.confirm:ResetHint()
+    if ns.Auction and ns.Auction.RefreshNextItemBuyoutPromptIfWaiting then
+        return ns.Auction:RefreshNextItemBuyoutPromptIfWaiting(job) and true or false
     end
-    self.confirm:SetConfirmBusy(waiting)
-    return true
+    return false
 end
 
 function UI:RefreshNextItemBuyoutPrompt(job, row, token, waiting)
-    if not self.confirm or not self.confirm:IsShown() then
+    if not ns.Auction or not ns.Auction.RefreshNextItemBuyoutPromptIfWaiting then
         return false
     end
-    local meta = self.confirm.meta
-    if not meta or not meta.itemBuyout or meta.promptToken ~= token then
-        return false
-    end
-    self.confirm.text:SetText(itemBuyoutPromptText(job, row, waiting))
-    if waiting then
-        self.confirm:SetHint("Waiting for previous buyout...  y when ready")
-    else
-        self.confirm:ResetHint()
-    end
-    self.confirm:SetConfirmBusy(waiting)
-    return true
+    return ns.Auction:RefreshNextItemBuyoutPromptIfWaiting(job) and true or false
 end
 
 function UI:ConfirmRaiseBid(row, amount)
@@ -4477,21 +4435,7 @@ function UI:ConfirmRaiseBid(row, amount)
         self:SetMessage("That bid has no valid amount.", true)
         return
     end
-    if not self:ConfirmRequired() then
-        ns.Manage:RaiseBid(row, amount)
-        return
-    end
-    local text = string.format(
-        "Raise bid to %s on %s? Current bid: %s",
-        ns.Money.Format(amount),
-        tostring(row.name or "auction"),
-        ns.Money.Format(row.price or 0)
-    )
-    self:OpenConfirm(text, function()
-        ns.Manage:RaiseBid(row, amount)
-    end, function()
-        self:SetMessage("Bid cancelled.")
-    end)
+    ns.Manage:RaiseBid(row, amount)
 end
 
 function UI:PromptCommodityQuantity(row, defaultQuantity)
@@ -4608,21 +4552,7 @@ function UI:ConfirmBid(row, amount)
         self:SetMessage("That auction has no valid bid price.", true)
         return
     end
-    if not self:ConfirmRequired() then
-        ns.Auction:PlaceBid(row.auctionID, amount, "bid")
-        return
-    end
-    local text = string.format(
-        "Place bid of %s on %s? Current bid: %s",
-        ns.Money.Format(amount),
-        tostring(row.name or "item"),
-        ns.Money.FormatShort(row.currentBid or row.bidAmount or 0)
-    )
-    self:OpenConfirm(text, function()
-        ns.Auction:PlaceBid(row.auctionID, amount, "bid")
-    end, function()
-        self:SetMessage("Bid cancelled.")
-    end)
+    ns.Auction:PromptBid(row.auctionID, amount)
 end
 
 function UI:ConfirmBuyout(row)
@@ -4632,19 +4562,10 @@ function UI:ConfirmBuyout(row)
     end
     local amount = math.floor(tonumber(row.buyout) or 0)
     if amount < 1 then
-        self:SetMessage("That auction has no buyout.", true)
+        self:SetMessage("That auction has no valid buyout.", true)
         return
     end
-    if not self:ConfirmRequired() then
-        ns.Auction:PlaceBid(row.auctionID, amount, "buyout")
-        return
-    end
-    local text = string.format("Buy out %s for %s?", tostring(row.name or "item"), ns.Money.Format(amount))
-    self:OpenConfirm(text, function()
-        ns.Auction:PlaceBid(row.auctionID, amount, "buyout")
-    end, function()
-        self:SetMessage("Buyout cancelled.")
-    end)
+    ns.Auction:PromptBuyout(row.auctionID, amount)
 end
 
 function UI:ShowCommodityQuote(quote)
@@ -5345,6 +5266,12 @@ function UI:Hide()
     end
     if ns.ProtectedActions then
         ns.ProtectedActions:ClearCancel()
+        if ns.ProtectedActions.ClearBuyout then
+            ns.ProtectedActions:ClearBuyout()
+        end
+        if ns.ProtectedActions.ClearBid then
+            ns.ProtectedActions:ClearBid()
+        end
     end
     if self.list and self.list.CancelMouseDrag then
         self.list:CancelMouseDrag()

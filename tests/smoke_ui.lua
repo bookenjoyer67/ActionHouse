@@ -736,17 +736,56 @@ C_AuctionHouse = {
 }
 
 __securePopups = {}
+StaticPopupDialogs = {
+    CANCEL_AUCTION = {
+        OnAccept = function(_, data)
+            if data and data.auctionID then
+                C_AuctionHouse.CancelAuction(data.auctionID)
+            end
+        end,
+    },
+    BUYOUT_AUCTION = {
+        OnAccept = function(popup, data)
+            local payload = data or (popup and popup.data)
+            if payload and payload.auctionID and payload.buyout then
+                C_AuctionHouse.PlaceBid(payload.auctionID, payload.buyout)
+            end
+            return true
+        end,
+    },
+    BID_AUCTION = {
+        OnAccept = function(_, data)
+            if data and data.auctionID and data.bid then
+                C_AuctionHouse.PlaceBid(data.auctionID, data.bid)
+            end
+        end,
+    },
+}
+function StaticPopup_OnClick(dialog, index)
+    if not dialog then
+        return
+    end
+    if index == 1 then
+        local info = StaticPopupDialogs[dialog.which]
+        if info and type(info.OnAccept) == "function" then
+            info.OnAccept(dialog, dialog.data)
+        end
+    end
+    StaticPopup_Hide(dialog.which)
+end
 function StaticPopup_Show(which, _arg1, _arg2, data)
     local button = newObject("Button", "StaticPopup1Button1")
     button.__scripts.OnClick = function()
-        if which == "CANCEL_AUCTION" and data and data.auctionID then
-            C_AuctionHouse.CancelAuction(data.auctionID)
-        end
+        StaticPopup_OnClick({ which = which, data = data }, 1)
         StaticPopup_Hide(which)
     end
     local popupText = newObject("FontString", "StaticPopup1Text")
     if which == "CANCEL_AUCTION" then
         popupText:SetText("Cancel this auction?")
+    elseif which == "BUYOUT_AUCTION" then
+        popupText:SetText("Buy this item?")
+    elseif which == "BID_AUCTION" then
+        popupText:SetText("Place this bid?")
     end
     local dialog = {
         __kind = "Frame",
@@ -889,8 +928,9 @@ C_Container = {
 }
 
 local ns = {}
-function SimulateSecurePopupClick()
-    local dialog = __securePopups.CANCEL_AUCTION
+function SimulateSecurePopupClick(which)
+    which = which or "CANCEL_AUCTION"
+    local dialog = __securePopups[which]
     if not dialog then
         return
     end
@@ -902,12 +942,13 @@ function SimulateSecurePopupClick()
     end
 end
 
-function SimulatePopupCancel()
-    local dialog = __securePopups.CANCEL_AUCTION
+function SimulatePopupCancel(which)
+    which = which or "CANCEL_AUCTION"
+    local dialog = __securePopups[which]
     if not dialog then
         return
     end
-    StaticPopup_Hide("CANCEL_AUCTION")
+    StaticPopup_Hide(which)
     if ns and ns.ProtectedActions then
         ns.ProtectedActions:OnStaticPopupClick(dialog, 2)
     end
@@ -3288,9 +3329,18 @@ check("item rows", #ns.UI.state.rows == 1 and ns.UI.state.rows[1].view == "item"
 ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 ns.Commands:Run("bid")
-check("bid confirm", ns.UI.confirm:IsShown())
-ns.UI.confirm:Resolve(true)
+check(
+    "bid confirm uses Blizzard bid popup",
+    not ns.UI.confirm:IsShown()
+        and __securePopups.BID_AUCTION ~= nil
+        and __securePopups.BID_AUCTION.data.auctionID == 201
+        and __securePopups.BID_AUCTION.data.bid == 100000
+        and calls.placeBid == nil,
+    tostring(__securePopups.BID_AUCTION and __securePopups.BID_AUCTION.data.bid)
+)
+SimulateSecurePopupClick("BID_AUCTION")
 check("bid sent", calls.placeBid ~= nil and calls.placeBid.amount == 100000)
+ns.Auction:OnEvent("BIDS_UPDATED")
 
 calls.search = nil
 calls.browse = nil
@@ -5049,10 +5099,20 @@ end
 check("outbid row", outbidIndex ~= nil)
 ns.UI.state:SetCursor(outbidIndex or 1)
 ns.UI:Refresh()
+calls.placeBid = nil
 ns.UI:PrimaryAction("bid")
-check("bid raise confirm", ns.UI.confirm:IsShown())
-ns.UI.confirm:Resolve(true)
+check(
+    "bid raise confirm uses Blizzard bid popup",
+    not ns.UI.confirm:IsShown()
+        and __securePopups.BID_AUCTION ~= nil
+        and __securePopups.BID_AUCTION.data.auctionID == 402
+        and __securePopups.BID_AUCTION.data.bid == 1300
+        and calls.placeBid == nil,
+    tostring(__securePopups.BID_AUCTION and __securePopups.BID_AUCTION.data.bid)
+)
+SimulateSecurePopupClick("BID_AUCTION")
 check("bid raised", calls.placeBid ~= nil and calls.placeBid.amount == 1300, calls.placeBid and calls.placeBid.amount)
+ns.Manage:OnEvent("BIDS_UPDATED")
 
 ns.UI:OnAuctionHouseClosed()
 check("closed hides live", not ns.UI:IsShown())
@@ -5164,8 +5224,16 @@ ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 calls.placeBid = nil
 ns.UI:ConfirmBuyout(ns.UI.state:GetSelected())
-check("buyout regression confirm shown", ns.UI.confirm:IsShown())
-ns.UI.confirm:Resolve(true)
+check(
+    "buyout regression uses Blizzard buyout popup",
+    not ns.UI.confirm:IsShown()
+        and __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 201
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 300000
+        and calls.placeBid == nil,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.buyout)
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 check(
     "buyout regression sent",
     calls.placeBid ~= nil and calls.placeBid.auctionID == 201 and calls.placeBid.amount == 300000,
@@ -5173,7 +5241,7 @@ check(
 )
 local savedItemResult = table.remove(itemResults, 1)
 calls.browse = nil
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 201)
 check(
     "buyout regression delays detail refresh after action",
     ns.Auction.mode == "detail" and ns.Auction.pending == nil,
@@ -5251,11 +5319,19 @@ ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 calls.placeBid = nil
 ns.UI:ConfirmBuyout(ns.UI.state:GetSelected())
-ns.UI.confirm:Resolve(true)
+check(
+    "single buyout opens Blizzard popup without sending from addon",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 201
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 300000
+        and calls.placeBid == nil,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 table.remove(itemResults, 1)
 table.remove(itemResults, 1)
 calls.browse = nil
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 201)
 flushTimers(0.5)
 check(
     "remaining-lot buyout refreshes detail after action",
@@ -5315,10 +5391,18 @@ ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 calls.placeBid = nil
 ns.UI:ConfirmBuyout(ns.UI.state:GetSelected())
-ns.UI.confirm:Resolve(true)
+check(
+    "single buyout opens Blizzard popup without sending from addon",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 201
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 300000
+        and calls.placeBid == nil,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 table.remove(itemResults, 1)
 calls.browse = nil
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 201)
 flushTimers(0.5)
 flushTimers(10)
 check(
@@ -5343,9 +5427,17 @@ ns.UI.state:SetCursor(1)
 ns.UI:Refresh()
 calls.placeBid = nil
 ns.UI:ConfirmBuyout(ns.UI.state:GetSelected())
-ns.UI.confirm:Resolve(true)
+check(
+    "single buyout opens Blizzard popup without sending from addon",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 201
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 300000
+        and calls.placeBid == nil,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 table.remove(itemResults, 1)
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 201)
 ns.UI:Back()
 calls.search = nil
 calls.browse = nil
@@ -5456,28 +5548,35 @@ check(
 )
 ns.UI.confirm:Resolve(true)
 check(
-    "first bucket purchase sent",
+    "first bucket buyout opens Blizzard popup without addon PlaceBid",
+    not ns.UI.confirm:IsShown()
+        and __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 300
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+        and #(calls.placeBids or {}) == 0,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
+check(
+    "first bucket purchase sent from Blizzard popup",
     #(calls.placeBids or {}) == 1
         and calls.placeBids[1].auctionID == 300
         and calls.placeBids[1].amount == 250,
     calls.placeBids[1] and calls.placeBids[1].amount
 )
-flushTimers(0)
 check(
-    "next bucket purchase prompt opens waiting",
-    ns.UI.confirm:IsShown()
-        and type(ns.UI.confirm.text:GetText()) == "string"
-        and ns.UI.confirm.text:GetText():find("Buy item 2 of 4", 1, true) ~= nil
-        and ns.UI.confirm.text:GetText():find("[waiting]", 1, true) ~= nil,
-    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
-)
-ns.UI.confirm:Resolve(true)
-check(
-    "waiting bucket prompt blocks y",
-    ns.UI.confirm:IsShown() and #(calls.placeBids or {}) == 1,
-    #(calls.placeBids or {})
+    "queue shows one buyout popup at a time",
+    __securePopups.BUYOUT_AUCTION == nil and not ns.UI.confirm:IsShown()
 )
 ns.Auction:OnEvent("BIDS_UPDATED")
+check(
+    "bid update before settlement does not advance the bucket queue",
+    #calls.placeBids == 1
+        and ns.Auction.itemBuyout ~= nil
+        and __securePopups.BUYOUT_AUCTION == nil
+        and not ns.UI.confirm:IsShown()
+)
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 300)
 check(
     "bucket settlement refreshes the next listing",
     ns.Auction.pending == "detail" and ns.Auction.pendingDetailReason == "buyout-refresh",
@@ -5486,27 +5585,38 @@ check(
 bucket.auctionID = 301
 purchaseItemResultsRefresh()
 check(
-    "refreshed bucket row makes next prompt ready",
-    ns.UI.confirm:IsShown()
-        and type(ns.UI.confirm.text:GetText()) == "string"
-        and not ns.UI.confirm.text:GetText():find("[waiting]", 1, true),
-    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    "refreshed bucket row opens next Blizzard buyout popup",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 301
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+        and #calls.placeBids == 1,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
 )
-ns.UI.confirm:Resolve(true)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 check("second bucket item sent", #calls.placeBids == 2 and calls.placeBids[2].auctionID == 301)
-flushTimers(0)
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 301)
 bucket.auctionID = 302
 purchaseItemResultsRefresh()
-ns.UI.confirm:Resolve(true)
+check(
+    "third bucket Blizzard popup targets next auction",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 302
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 check("third bucket item sent", #calls.placeBids == 3 and calls.placeBids[3].auctionID == 302)
-flushTimers(0)
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 302)
 bucket.auctionID = 303
 purchaseItemResultsRefresh()
-ns.UI.confirm:Resolve(true)
+check(
+    "fourth bucket Blizzard popup targets next auction",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 303
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 check("fourth bucket item sent", #calls.placeBids == 4 and calls.placeBids[4].auctionID == 303)
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 303)
 check(
     "bucket bulk buyout completes at selected price",
     ns.Auction.itemBuyout == nil
@@ -5548,6 +5658,15 @@ do
     )
     ns.UI.confirm:Resolve(true)
     check(
+        "4x sack first auction opens Blizzard popup",
+        __securePopups.BUYOUT_AUCTION ~= nil
+            and __securePopups.BUYOUT_AUCTION.data.auctionID == 400
+            and __securePopups.BUYOUT_AUCTION.data.buyout == 2500
+            and #calls.placeBids == 0,
+        tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+    )
+    SimulateSecurePopupClick("BUYOUT_AUCTION")
+    check(
         "4x sack first auction sent",
         #calls.placeBids == 1
             and calls.placeBids[1].auctionID == 400
@@ -5556,31 +5675,29 @@ do
     )
     local sackIDs = { 400, 401, 402, 403 }
     for index = 1, 3 do
-        flushTimers(0)
-        local promptText = ns.UI.confirm.text:GetText()
         check(
-            "4x sack prompt " .. (index + 1) .. " of 4 opens",
-            ns.UI.confirm:IsShown()
-                and promptText:find("Buy item " .. (index + 1) .. " of 4", 1, true) ~= nil,
-            promptText
+            "4x sack waits for settlement before next popup " .. index,
+            __securePopups.BUYOUT_AUCTION == nil and #calls.placeBids == index
         )
-        ns.Auction:OnEvent("BIDS_UPDATED")
+        ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", sackIDs[index])
         purchaseItemResultsRefresh()
         check(
             "4x sack stale refresh keeps queue active",
-            ns.Auction.itemBuyout ~= nil,
+            ns.Auction.itemBuyout ~= nil and __securePopups.BUYOUT_AUCTION == nil,
             tostring(ns.UI.messageText)
         )
         sack.auctionID = sackIDs[index + 1]
         sack.quantity = 4 - index
         purchaseItemResultsRefresh()
-        local readyText = ns.UI.confirm.text:GetText()
         check(
-            "4x sack refreshed auction " .. (index + 1) .. " prompt ready",
-            ns.UI.confirm:IsShown() and not readyText:find("[waiting]", 1, true),
-            readyText
+            "4x sack refreshed auction " .. (index + 1) .. " popup opens",
+            __securePopups.BUYOUT_AUCTION ~= nil
+                and __securePopups.BUYOUT_AUCTION.data.auctionID == sackIDs[index + 1]
+                and __securePopups.BUYOUT_AUCTION.data.buyout == 2500
+                and #calls.placeBids == index,
+            tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
         )
-        ns.UI.confirm:Resolve(true)
+        SimulateSecurePopupClick("BUYOUT_AUCTION")
         check(
             "4x sack auction " .. (index + 1) .. " sent",
             #calls.placeBids == index + 1
@@ -5590,7 +5707,7 @@ do
                 and (tostring(calls.placeBids[index + 1].auctionID) .. "/" .. tostring(calls.placeBids[index + 1].amount))
         )
     end
-    ns.Auction:OnEvent("BIDS_UPDATED")
+    ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", sackIDs[4])
     check(
         "4x sack bulk buyout completes all four at 25s",
         ns.Auction.itemBuyout == nil
@@ -5630,24 +5747,32 @@ check(
     visualConfirmText
 )
 ns.UI.confirm:Resolve(true)
+check(
+    "visual first buyout opens Blizzard popup",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 320
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+        and #calls.placeBids == 0
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 check("visual first purchase sent", #calls.placeBids == 1 and calls.placeBids[1].auctionID == 320)
-flushTimers(0)
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 320)
 purchaseItemResultsRefresh()
 check(
-    "visual next bucket prompt becomes ready",
-    ns.UI.confirm:IsShown()
-        and type(ns.UI.confirm.text:GetText()) == "string"
-        and not ns.UI.confirm.text:GetText():find("[waiting]", 1, true),
-    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    "visual next bucket Blizzard popup becomes ready",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 321
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 500
+        and #calls.placeBids == 1,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
 )
-ns.UI.confirm:Resolve(true)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 check(
     "visual second purchase uses next price bucket",
     #calls.placeBids == 2 and calls.placeBids[2].auctionID == 321 and calls.placeBids[2].amount == 500,
     calls.placeBids[2] and calls.placeBids[2].amount
 )
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 321)
 check("visual bucket buyout completes", ns.Auction.itemBuyout == nil and #calls.placeBids == 2)
 flushTimers(0.5)
 purchaseItemResultsRefresh()
@@ -5709,7 +5834,15 @@ ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("2")
 ns.UI.prompt:Submit()
 ns.UI.confirm:Resolve(true)
-ns.Auction:OnEvent("BIDS_UPDATED")
+check(
+    "failure test buyout popup opens",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 330
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+        and #calls.placeBids == 0
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 330)
 ns.Auction:OnEvent("UI_ERROR_MESSAGE", "Auction not available.")
 check(
     "refresh failure stops remaining bucket purchases",
@@ -5738,31 +5871,44 @@ ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("2")
 ns.UI.prompt:Submit()
 ns.UI.confirm:Resolve(true)
-flushTimers(0)
-ns.Auction:OnEvent("BIDS_UPDATED")
+check(
+    "throttle test first popup opens",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 340
+        and #calls.placeBids == 0
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 340)
 throttleReady = false
 throttleBucket.auctionID = 341
 purchaseItemResultsRefresh()
 check(
-    "throttle wait keeps next bucket prompt waiting",
-    ns.UI.confirm:IsShown()
-        and type(ns.UI.confirm.text:GetText()) == "string"
-        and ns.UI.confirm.text:GetText():find("[waiting]", 1, true) ~= nil,
-    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    "throttle wait keeps next bucket popup from opening",
+    __securePopups.BUYOUT_AUCTION == nil
+        and not ns.UI.confirm:IsShown()
+        and ns.Auction.itemBuyout ~= nil
+        and ns.Auction.itemBuyout.awaitingConfirm == true
+        and #calls.placeBids == 1,
+    tostring(ns.UI.messageText)
 )
-ns.UI.confirm:Resolve(true)
-check("throttle wait blocks next bucket purchase", #calls.placeBids == 1)
 throttleReady = true
 ns.Auction:RefreshNextItemBuyoutPromptIfWaiting(ns.Auction.itemBuyout)
-ns.UI.confirm:Resolve(true)
+check(
+    "ready next bucket popup opens after throttle clears",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 341
+        and #calls.placeBids == 1,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
 check("ready next bucket prompt sends second purchase", #calls.placeBids == 2 and calls.placeBids[2].auctionID == 341)
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 341)
 check("throttled bucket flow completes", ns.Auction.itemBuyout == nil and #calls.placeBids == 2)
 flushTimers(0.5)
 purchaseItemResultsRefresh()
 ns.UI:Back()
 
--- Fallback settlement refreshes the next bucket listing without auto-sending.
+-- Regression: an unconfirmed purchase times out without claiming success.
 local fallbackBucket = copyItemResult(savedItemResult)
 fallbackBucket.auctionID = 350
 fallbackBucket.quantity = 2
@@ -5776,29 +5922,26 @@ ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("2")
 ns.UI.prompt:Submit()
 ns.UI.confirm:Resolve(true)
-flushTimers(0)
-check("fallback test sent first purchase", #calls.placeBids == 1 and ns.UI.confirm:IsShown())
+check(
+    "fallback test popup opens before sending",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 350
+        and #calls.placeBids == 0
+)
+SimulateSecurePopupClick("BUYOUT_AUCTION")
+check("fallback test sent first purchase", #calls.placeBids == 1 and __securePopups.BUYOUT_AUCTION == nil)
 flushTimers(1.5)
 check(
-    "fallback settlement refreshes next listing without auto-send",
-    #calls.placeBids == 1
-        and ns.Auction.pending == "detail"
-        and ns.Auction.pendingDetailReason == "buyout-refresh",
-    tostring(ns.Auction.pending) .. "/" .. tostring(ns.Auction.pendingDetailReason)
+    "unconfirmed buyout timeout aborts without reporting success",
+    ns.Auction.itemBuyout == nil
+        and #calls.placeBids == 1
+        and not ns.UI.confirm:IsShown()
+        and __securePopups.BUYOUT_AUCTION == nil
+        and type(ns.UI.messageText) == "string"
+        and ns.UI.messageText:find("not confirmed", 1, true) ~= nil
+        and ns.UI.messageText:find("Bulk buyout complete", 1, true) == nil,
+    tostring(ns.UI.messageText)
 )
-fallbackBucket.auctionID = 351
-purchaseItemResultsRefresh()
-check(
-    "fallback refresh makes prompt ready",
-    ns.UI.confirm:IsShown()
-        and type(ns.UI.confirm.text:GetText()) == "string"
-        and not ns.UI.confirm.text:GetText():find("[waiting]", 1, true),
-    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
-)
-ns.UI.confirm:Resolve(true)
-check("fallback confirmation sends second purchase", #calls.placeBids == 2 and calls.placeBids[2].auctionID == 351)
-ns.Auction:OnEvent("BIDS_UPDATED")
-check("fallback bucket flow completes", ns.Auction.itemBuyout == nil)
 flushTimers(0.5)
 purchaseItemResultsRefresh()
 ns.UI:Back()
@@ -5819,24 +5962,30 @@ ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("2")
 ns.UI.prompt:Submit()
 check(
-    "confirm off sends first item from quantity prompt",
-    #calls.placeBids == 1 and not ns.UI.confirm:IsShown(),
-    #(calls.placeBids or {})
+    "confirm off opens secure Blizzard buyout popup for first item",
+    not ns.UI.confirm:IsShown()
+        and __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 360
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+        and #calls.placeBids == 0,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
 )
-flushTimers(0)
-ns.Auction:OnEvent("BIDS_UPDATED")
+SimulateSecurePopupClick("BUYOUT_AUCTION")
+check("confirm-off first popup sends first item", #calls.placeBids == 1 and calls.placeBids[1].auctionID == 360)
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 360)
 confirmOffBucket.auctionID = 361
 purchaseItemResultsRefresh()
 check(
-    "confirm off still prompts for next item",
-    ns.UI.confirm:IsShown()
-        and type(ns.UI.confirm.text:GetText()) == "string"
-        and ns.UI.confirm.text:GetText():find("Buy item 2 of 2", 1, true) ~= nil,
-    ns.UI.confirm.text and ns.UI.confirm.text:GetText()
+    "confirm off still opens Blizzard popup for next item",
+    __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 361
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+        and #calls.placeBids == 1,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
 )
-ns.UI.confirm:Resolve(true)
-check("confirm-off prompt sends second item", #calls.placeBids == 2 and calls.placeBids[2].auctionID == 361)
-ns.Auction:OnEvent("BIDS_UPDATED")
+SimulateSecurePopupClick("BUYOUT_AUCTION")
+check("confirm-off popup sends second item", #calls.placeBids == 2 and calls.placeBids[2].auctionID == 361)
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 361)
 check("confirm-off bucket flow completes", ns.Auction.itemBuyout == nil)
 ns.db.confirm = previousConfirmSetting
 flushTimers(0.5)
@@ -5857,16 +6006,316 @@ ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("2")
 ns.UI.prompt:Submit()
 ns.UI.confirm:Resolve(true)
-flushTimers(0)
-check("abort test sent first item", #calls.placeBids == 1 and ns.UI.confirm:IsShown())
+SimulateSecurePopupClick("BUYOUT_AUCTION")
+check(
+    "abort test sent first item",
+    #calls.placeBids == 1 and __securePopups.BUYOUT_AUCTION == nil and ns.Auction.itemBuyout ~= nil
+)
 ns.UI:Back()
 check(
     "leaving detail aborts bucket buyout",
-    ns.Auction.itemBuyout == nil and ns.Auction.mode == "browse" and not ns.UI.confirm:IsShown(),
+    ns.Auction.itemBuyout == nil
+        and ns.Auction.mode == "browse"
+        and not ns.UI.confirm:IsShown()
+        and __securePopups.BUYOUT_AUCTION == nil,
     tostring(ns.Auction.itemBuyout) .. "/" .. tostring(ns.Auction.mode)
 )
-ns.Auction:OnEvent("BIDS_UPDATED")
+ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 370)
 check("aborted bucket buyout sends no remaining item", #calls.placeBids == 1)
+
+;(function()
+    -- Regression: BIDS_UPDATED alone does not settle a pending buyout.
+    local bidsOnlyBucket = copyItemResult(savedItemResult)
+    bidsOnlyBucket.auctionID = 380
+    bidsOnlyBucket.quantity = 2
+    bidsOnlyBucket.buyoutAmount = 250
+    bidsOnlyBucket.containsOwnerItem = false
+    openItemDetail({ bidsOnlyBucket })
+    calls.placeBids = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("buyout")
+    ns.UI.prompt.edit:SetText("2")
+    ns.UI.prompt:Submit()
+    ns.UI.confirm:Resolve(true)
+    SimulateSecurePopupClick("BUYOUT_AUCTION")
+    ns.Auction:OnEvent("BIDS_UPDATED")
+    local bidsOnlyJob = ns.Auction.itemBuyout
+    check(
+        "BIDS_UPDATED alone does not complete the bulk buyout",
+        bidsOnlyJob ~= nil
+            and bidsOnlyJob.succeeded == 0
+            and bidsOnlyJob.quantity == 0
+            and ns.CancelService.PendingCount(bidsOnlyJob) == 1
+            and #calls.placeBids == 1
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("Bulk buyout complete", 1, true) == nil,
+        tostring(ns.UI.messageText)
+    )
+    ns.Auction:AbortItemBuyout("test cleanup", false, true)
+    ns.UI:Back()
+
+    -- Regression: a completion for an unrelated auction is ignored.
+    local wrongIDBucket = copyItemResult(savedItemResult)
+    wrongIDBucket.auctionID = 390
+    wrongIDBucket.quantity = 2
+    wrongIDBucket.buyoutAmount = 250
+    wrongIDBucket.containsOwnerItem = false
+    openItemDetail({ wrongIDBucket })
+    calls.placeBids = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("buyout")
+    ns.UI.prompt.edit:SetText("2")
+    ns.UI.prompt:Submit()
+    ns.UI.confirm:Resolve(true)
+    SimulateSecurePopupClick("BUYOUT_AUCTION")
+    ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 999)
+    local wrongIDJob = ns.Auction.itemBuyout
+    check(
+        "completion for an unrelated auction does not settle pending purchase",
+        wrongIDJob ~= nil
+            and wrongIDJob.succeeded == 0
+            and wrongIDJob.quantity == 0
+            and ns.CancelService.PendingCount(wrongIDJob) == 1
+            and #calls.placeBids == 1
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("Bulk buyout complete", 1, true) == nil,
+        tostring(ns.UI.messageText)
+    )
+    ns.Auction:OnEvent("BIDS_UPDATED")
+    check(
+        "wrong-auction completion and bid update leave pending purchase",
+        ns.Auction.itemBuyout == wrongIDJob
+            and wrongIDJob.succeeded == 0
+            and wrongIDJob.quantity == 0
+            and ns.CancelService.PendingCount(wrongIDJob) == 1
+            and #calls.placeBids == 1
+            and ns.UI.messageText:find("Bulk buyout complete", 1, true) == nil,
+        tostring(ns.UI.messageText)
+    )
+    ns.Auction:AbortItemBuyout("test cleanup", false, true)
+    ns.UI:Back()
+
+    -- Regression: a blocked protected action aborts the active buyout.
+    local blockedBucket = copyItemResult(savedItemResult)
+    blockedBucket.auctionID = 395
+    blockedBucket.quantity = 2
+    blockedBucket.buyoutAmount = 250
+    blockedBucket.containsOwnerItem = false
+    openItemDetail({ blockedBucket })
+    calls.placeBids = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("buyout")
+    ns.UI.prompt.edit:SetText("2")
+    ns.UI.prompt:Submit()
+    ns.UI.confirm:Resolve(true)
+    SimulateSecurePopupClick("BUYOUT_AUCTION")
+    ns.Auction:OnEvent("ADDON_ACTION_BLOCKED", "ActionHouse", "PlaceBid")
+    check(
+        "blocked action event aborts the active buyout with an error",
+        ns.Auction.itemBuyout == nil
+            and #calls.placeBids == 1
+            and not ns.UI.confirm:IsShown()
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("blocked", 1, true) ~= nil
+            and ns.UI.messageText:find("Bulk buyout complete", 1, true) == nil,
+        tostring(ns.UI.messageText)
+    )
+    flushTimers(0.5)
+    purchaseItemResultsRefresh()
+    ns.UI:Back()
+
+    -- Single-action PlaceBid settles only on a matching purchase completion.
+    local singleActionRow = copyItemResult(savedItemResult)
+    singleActionRow.auctionID = 399
+    singleActionRow.quantity = 1
+    singleActionRow.buyoutAmount = 250
+    singleActionRow.containsOwnerItem = false
+    openItemDetail({ singleActionRow })
+    calls.placeBid = nil
+    calls.placeBids = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    ns.UI:ConfirmBuyout(ns.UI.state:GetSelected())
+    check(
+        "single action opens Blizzard buyout popup without addon PlaceBid",
+        not ns.UI.confirm:IsShown()
+            and __securePopups.BUYOUT_AUCTION ~= nil
+            and __securePopups.BUYOUT_AUCTION.data.auctionID == 399
+            and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+            and calls.placeBid == nil
+            and ns.Auction.actionPending == true,
+        tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+    )
+    SimulateSecurePopupClick("BUYOUT_AUCTION")
+    check(
+        "single action sends buyout from Blizzard popup",
+        calls.placeBid ~= nil and calls.placeBid.auctionID == 399 and ns.Auction.actionPending == true,
+        calls.placeBid and calls.placeBid.auctionID
+    )
+    ns.Auction:OnEvent("BIDS_UPDATED")
+    check(
+        "BIDS_UPDATED does not complete a single auction action",
+        ns.Auction.actionPending == true
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("Auction action completed", 1, true) == nil,
+        tostring(ns.UI.messageText)
+    )
+    ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 399)
+    check(
+        "single auction action completes on matching purchase event",
+        ns.Auction.actionPending == false
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("Auction action completed.", 1, true) ~= nil,
+        tostring(ns.UI.messageText)
+    )
+    flushTimers(0.5)
+    purchaseItemResultsRefresh()
+    ns.UI:Back()
+end)()
+
+-- Secure Blizzard BUYOUT_AUCTION popup flow regressions ---------------------
+do
+    local secureBucket = copyItemResult(savedItemResult)
+    secureBucket.auctionID = 500
+    secureBucket.quantity = 2
+    secureBucket.buyoutAmount = 750
+    secureBucket.containsOwnerItem = false
+    openItemDetail({ secureBucket })
+    calls.placeBids = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("buyout")
+    ns.UI.prompt.edit:SetText("2")
+    ns.UI.prompt:Submit()
+    ns.UI.confirm:Resolve(true)
+    check(
+        "secure buyout opens Blizzard popup for first auction",
+        not ns.UI.confirm:IsShown()
+            and __securePopups.BUYOUT_AUCTION ~= nil
+            and __securePopups.BUYOUT_AUCTION.data.auctionID == 500
+            and __securePopups.BUYOUT_AUCTION.data.buyout == 750
+            and #(calls.placeBids or {}) == 0,
+        tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+    )
+    ns.UI.frame:ProtectedClick("confirm")
+    check(
+        "addon confirm macro does not call PlaceBid for a secure buyout popup",
+        #(calls.placeBids or {}) == 0
+            and __securePopups.BUYOUT_AUCTION ~= nil
+            and ns.UI.confirm.confirmButton:GetAttribute("macrotext")
+                == '/run ActionHouseVimFrame:ProtectedClick("confirm")'
+    )
+    InputSim.pressKey("y")
+    check(
+        "keyboard y accepts Blizzard buyout popup through Blizzard OnAccept",
+        #(calls.placeBids or {}) == 1
+            and calls.placeBids[1].auctionID == 500
+            and calls.placeBids[1].amount == 750
+            and __securePopups.BUYOUT_AUCTION == nil
+            and ns.Auction.itemBuyout ~= nil,
+        calls.placeBids[1] and calls.placeBids[1].amount
+    )
+    ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 500)
+    secureBucket.auctionID = 501
+    secureBucket.quantity = 1
+    purchaseItemResultsRefresh()
+    check(
+        "second secure buyout popup uses refreshed auction and step price",
+        __securePopups.BUYOUT_AUCTION ~= nil
+            and __securePopups.BUYOUT_AUCTION.data.auctionID == 501
+            and __securePopups.BUYOUT_AUCTION.data.buyout == 750
+            and #calls.placeBids == 1,
+        tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+    )
+    InputSim.pressKey("n")
+    check(
+        "cancelling Blizzard buyout popup stops queue without claiming completion",
+        ns.Auction.itemBuyout == nil
+            and __securePopups.BUYOUT_AUCTION == nil
+            and #calls.placeBids == 1
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("cancelled", 1, true) ~= nil
+            and ns.UI.messageText:find("Bulk buyout complete", 1, true) == nil,
+        tostring(ns.UI.messageText)
+    )
+    ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 501)
+    check("late completion after popup cancel sends nothing more", #calls.placeBids == 1)
+    flushTimers(0.5)
+    purchaseItemResultsRefresh()
+    ns.UI:Back()
+
+    -- Controller A confirms the secure popup through the same key path.
+    local padBucket = copyItemResult(savedItemResult)
+    padBucket.auctionID = 510
+    padBucket.quantity = 1
+    padBucket.buyoutAmount = 250
+    padBucket.containsOwnerItem = false
+    openItemDetail({ padBucket })
+    calls.placeBids = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("buyout")
+    ns.UI.prompt.edit:SetText("1")
+    ns.UI.prompt:Submit()
+    ns.UI.confirm:Resolve(true)
+    check(
+        "controller test opens Blizzard buyout popup",
+        __securePopups.BUYOUT_AUCTION ~= nil
+            and __securePopups.BUYOUT_AUCTION.data.auctionID == 510
+            and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+            and #(calls.placeBids or {}) == 0
+    )
+    InputSim.simulateGamepadButton("PAD1")
+    check(
+        "controller A confirms Blizzard buyout popup once",
+        #(calls.placeBids or {}) == 1
+            and calls.placeBids[1].auctionID == 510
+            and calls.placeBids[1].amount == 250
+            and __securePopups.BUYOUT_AUCTION == nil,
+        calls.placeBids[1] and calls.placeBids[1].amount
+    )
+    ns.Gamepad:SetActive(false)
+    ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 510)
+    check("controller buyout completes on confirmed purchase", ns.Auction.itemBuyout == nil)
+    flushTimers(0.5)
+    purchaseItemResultsRefresh()
+    ns.UI:Back()
+
+    -- Missing Blizzard popup support aborts the queue with a clear error.
+    local missingBucket = copyItemResult(savedItemResult)
+    missingBucket.auctionID = 520
+    missingBucket.quantity = 1
+    missingBucket.buyoutAmount = 250
+    missingBucket.containsOwnerItem = false
+    openItemDetail({ missingBucket })
+    calls.placeBids = {}
+    ns.UI.state:SetCursor(1)
+    ns.UI:Refresh()
+    ns.UI:PrimaryAction("buyout")
+    ns.UI.prompt.edit:SetText("1")
+    ns.UI.prompt:Submit()
+    local savedPopupShow = StaticPopup_Show
+    StaticPopup_Show = function()
+        return nil
+    end
+    ns.UI.confirm:Resolve(true)
+    StaticPopup_Show = savedPopupShow
+    check(
+        "unavailable Blizzard buyout popup aborts without purchase",
+        ns.Auction.itemBuyout == nil
+            and #(calls.placeBids or {}) == 0
+            and type(ns.UI.messageText) == "string"
+            and ns.UI.messageText:find("unavailable", 1, true) ~= nil
+            and ns.UI.messageText:find("Bulk buyout complete", 1, true) == nil,
+        tostring(ns.UI.messageText)
+    )
+    flushTimers(0.5)
+    purchaseItemResultsRefresh()
+    ns.UI:Back()
+end
 setItemResults({ savedItemResult })
 
 ns.Manage.optimisticCancelled = {}
@@ -9494,13 +9943,22 @@ RunDealFinderTests()
     )
     InputSim.pressKey("y")
     check(
-        "plugin bulk buy hardware confirm places the first buyout",
+        "plugin bulk buy hardware confirm opens Blizzard buyout popup",
+        __securePopups.BUYOUT_AUCTION ~= nil
+            and __securePopups.BUYOUT_AUCTION.data.auctionID == 602
+            and __securePopups.BUYOUT_AUCTION.data.buyout == 100000
+            and #(calls.placeBids or {}) == 0,
+        tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+    )
+    SimulateSecurePopupClick("BUYOUT_AUCTION")
+    check(
+        "plugin bulk buy Blizzard popup places the first buyout",
         #(calls.placeBids or {}) == 1
             and calls.placeBids[1].auctionID == 602
             and calls.placeBids[1].amount == 100000,
         calls.placeBids and calls.placeBids[1] and calls.placeBids[1].amount
     )
-    ns.Auction:OnEvent("BIDS_UPDATED")
+    ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 602)
     check(
         "plugin bulk buy advances after first purchase settles",
         calls.browse ~= nil

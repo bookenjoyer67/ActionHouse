@@ -54,7 +54,7 @@ local LINES = {
     "  LB / RB         previous / next tab; LT / RT page up / down",
     "  qty / number    left/right adjusts the value without typing",
     "  free text       search, commands, and names still need the keyboard",
-    "  protected cancel  A confirms, B cancels (same protected path as y)",
+    "  protected popups  A confirms, B cancels (same protected path as y)",
     "",
     "MOUSE",
     "  left click      select a row",
