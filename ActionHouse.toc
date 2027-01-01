@@ -66,6 +66,8 @@ UI/Prompt.lua
 UI/Help.lua
 UI/CategorySheet.lua
 UI/Confirm.lua
+UI/SellFormLayout.lua
+UI/SellFormInput.lua
 UI/SellForm.lua
 UI/ThemePicker.lua
 UI/History.lua

@@ -1167,6 +1167,8 @@ local files = {
     "UI/Help.lua",
     "UI/CategorySheet.lua",
     "UI/Confirm.lua",
+    "UI/SellFormLayout.lua",
+    "UI/SellFormInput.lua",
     "UI/SellForm.lua",
     "UI/ThemePicker.lua",
     "UI/History.lua",
@@ -15066,7 +15068,7 @@ function InputSim.runContractTests()
         ["UI/Board.lua"] = true,
         ["UI/History.lua"] = true,
         ["UI/ThemePicker.lua"] = true,
-        ["UI/SellForm.lua"] = true,
+        ["UI/SellFormInput.lua"] = true,
     }
     for _, path in ipairs(tocFiles) do
         local handle = assert(io.open(path, "rb"))

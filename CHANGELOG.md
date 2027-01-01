@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split SellForm widget construction/styling/layout (UI/SellFormLayout.lua) and keyboard/input handling (UI/SellFormInput.lua) out of UI/SellForm.lua (no behavior change).
 - Split Actions parsing/rules/repeat (ActionsParse.lua), plugin buy queue (ActionsPluginBuy.lua), and quote/kit callbacks (ActionsKits.lua) out of Actions.lua (no behavior change).
 - Split Sell pricing/price handlers (SellPricing.lua), bag refresh (SellBags.lua), form fields/validation (SellFields.lua), and posting job flow (SellPost.lua) out of Sell.lua (no behavior change).
 - Split Manage chat notices/owned-status (ManageNotices.lua), market probe (ManageMarket.lua), owned/bid row building (ManageRows.lua), and cancel/bid job handling (ManageCancel.lua) out of Manage.lua (no behavior change).
