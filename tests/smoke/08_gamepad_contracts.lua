@@ -833,7 +833,7 @@ function InputSim.runContractTests()
         ["UI/Filters.lua"] = true,
         ["UI/PanelNavigation.lua"] = true,
         ["UI/PluginManager.lua"] = true,
-        ["UI/Board.lua"] = true,
+        ["UI/BoardNavigation.lua"] = true,
         ["UI/History.lua"] = true,
         ["UI/ThemePicker.lua"] = true,
         ["UI/SellFormInput.lua"] = true,

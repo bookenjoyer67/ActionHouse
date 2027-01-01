@@ -1407,6 +1407,8 @@ files = {
     "UI/ThemePicker.lua",
     "UI/History.lua",
     "UI/Board.lua",
+    "UI/BoardRender.lua",
+    "UI/BoardNavigation.lua",
     "UI/FiltersLayout.lua",
     "UI/FiltersEdit.lua",
     "UI/Filters.lua",
