@@ -1634,46 +1634,28 @@ function Actions:HandlePluginBuyItemDetail(queue, entry, rows)
         self:SkipPluginBuyItem(err or "could not plan the purchase", false)
         return
     end
-    queue.stage = "confirm"
-    queue.promptToken = (queue.promptToken or 0) + 1
-    local token = queue.promptToken
-    local text = string.format(
-        "Buy %d %s for %s? Listed price cap: %s.",
-        tonumber(plan.quantity) or 1,
-        tostring(plan.name or entry.name),
-        ns.Money.Format(plan.totalCost),
-        ns.Money.FormatShort(entry.maxPrice)
+    message(
+        string.format(
+            "Buy %d %s for %s in Blizzard's dialog (cap %s, y confirms each auction).",
+            tonumber(plan.quantity) or 1,
+            tostring(plan.name or entry.name),
+            ns.Money.Format(plan.totalCost),
+            ns.Money.FormatShort(entry.maxPrice)
+        )
     )
-    ns.UI:OpenConfirm(text, function()
-        local current = self.buyQueue
-        if current ~= queue or queue.current ~= entry or queue.promptToken ~= token then
-            return
+    queue.stage = "buyout"
+    plan.onComplete = function(job)
+        self:HandlePluginBuyItemComplete(queue, entry, job)
+    end
+    plan.onAbort = function(job, reason, silent)
+        self:HandlePluginBuyItemAborted(queue, entry, reason, silent)
+    end
+    plan.pluginBuyQueue = queue
+    if not Auction:StartItemBuyoutPlan(plan) then
+        if self.buyQueue == queue and queue.current == entry then
+            self:SkipPluginBuyItem("the listing was no longer available", false)
         end
-        plan.onComplete = function(job)
-            self:HandlePluginBuyItemComplete(queue, entry, job)
-        end
-        plan.onAbort = function(job, reason, silent)
-            self:HandlePluginBuyItemAborted(queue, entry, reason, silent)
-        end
-        plan.pluginBuyQueue = queue
-        if not Auction:StartItemBuyoutPlan(plan) then
-            if self.buyQueue == queue and queue.current == entry then
-                self:SkipPluginBuyItem("the listing was no longer available", false)
-            end
-        end
-    end, function()
-        local current = self.buyQueue
-        if current == queue and queue.current == entry and queue.promptToken == token then
-            self:AbortPluginBuyQueue("Bulk buy cancelled.", false)
-        end
-    end, nil, {
-        action = "buyout",
-        visual = true,
-        lots = tonumber(plan.quantity) or 1,
-        source = "plugin-buy-queue",
-        pluginBuyQueue = queue,
-        promptToken = token,
-    })
+    end
 end
 
 function Actions:HandlePluginBuyCommodityDetail(queue, entry, rows)

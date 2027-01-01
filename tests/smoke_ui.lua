@@ -5538,15 +5538,26 @@ check(
 )
 ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("4")
+local preConfirmOpenCount = 0
+local savedOpenConfirm = ns.UI.OpenConfirm
+ns.UI.OpenConfirm = function(ui, ...)
+    preConfirmOpenCount = preConfirmOpenCount + 1
+    return savedOpenConfirm(ui, ...)
+end
 ns.UI.prompt:Submit()
-local bucketConfirmText = ns.UI.confirm.text:GetText()
+ns.UI.OpenConfirm = savedOpenConfirm
 check(
-    "bucket confirmation prices four items at the unit buyout",
-    ns.UI.confirm:IsShown()
-        and bucketConfirmText:find("Buy 4 Test Item at 2s 50c each for 10s", 1, true) ~= nil,
-    bucketConfirmText
+    "bucket buyout goes straight to Blizzard popup without addon confirmation",
+    preConfirmOpenCount == 0
+        and not ns.UI.confirm:IsShown()
+        and __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 300
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+        and #(calls.placeBids or {}) == 0,
+    tostring(preConfirmOpenCount)
+        .. "/"
+        .. tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
 )
-ns.UI.confirm:Resolve(true)
 check(
     "first bucket buyout opens Blizzard popup without addon PlaceBid",
     not ns.UI.confirm:IsShown()
@@ -5649,17 +5660,10 @@ do
     check("4x sack quantity prompt opens", ns.UI:IsPromptOpen(), tostring(ns.UI.messageText))
     ns.UI.prompt.edit:SetText("4")
     ns.UI.prompt:Submit()
-    local sackConfirmText = ns.UI.confirm.text:GetText()
     check(
-        "4x sack confirmation prices four auctions at 25s",
-        ns.UI.confirm:IsShown()
-            and sackConfirmText:find("Buy 4 Test Item at 25s each for 1g", 1, true) ~= nil,
-        sackConfirmText
-    )
-    ns.UI.confirm:Resolve(true)
-    check(
-        "4x sack first auction opens Blizzard popup",
-        __securePopups.BUYOUT_AUCTION ~= nil
+        "4x sack goes straight to first Blizzard popup without addon confirmation",
+        not ns.UI.confirm:IsShown()
+            and __securePopups.BUYOUT_AUCTION ~= nil
             and __securePopups.BUYOUT_AUCTION.data.auctionID == 400
             and __securePopups.BUYOUT_AUCTION.data.buyout == 2500
             and #calls.placeBids == 0,
@@ -5738,15 +5742,16 @@ ns.UI.state:StartVisual()
 ns.UI.state:SetCursor(2)
 ns.UI:Refresh()
 InputSim.pressKey("b")
-local visualConfirmText = ns.UI.confirm.text:GetText()
 check(
-    "visual item buy skips quantity prompt and selects all rows",
+    "visual item buy skips quantity prompt and addon confirmation",
     not ns.UI:IsPromptOpen()
-        and ns.UI.confirm:IsShown()
-        and visualConfirmText:find("Buy 2 Test Item from selected prices for 7s 50c", 1, true) ~= nil,
-    visualConfirmText
+        and not ns.UI.confirm:IsShown()
+        and __securePopups.BUYOUT_AUCTION ~= nil
+        and __securePopups.BUYOUT_AUCTION.data.auctionID == 320
+        and __securePopups.BUYOUT_AUCTION.data.buyout == 250
+        and #calls.placeBids == 0,
+    tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
 )
-ns.UI.confirm:Resolve(true)
 check(
     "visual first buyout opens Blizzard popup",
     __securePopups.BUYOUT_AUCTION ~= nil
@@ -5797,17 +5802,25 @@ do
     ns.UI.state:SetCursor(2)
     ns.UI:Refresh()
     InputSim.pressKey("B")
-    local visualManyText = ns.UI.confirm.text:GetText()
     check(
         "visual item buy includes bucket quantities",
         not ns.UI:IsPromptOpen()
-            and ns.UI.confirm:IsShown()
-            and visualManyText:find("Buy 3 Test Item from selected prices for 10s", 1, true) ~= nil
+            and not ns.UI.confirm:IsShown()
+            and __securePopups.BUYOUT_AUCTION ~= nil
+            and __securePopups.BUYOUT_AUCTION.data.auctionID == 322
+            and __securePopups.BUYOUT_AUCTION.data.buyout == 250
             and #calls.placeBids == 0,
-        visualManyText
+        tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
     )
     InputSim.pressKey("n")
-    check("cancelled visual item buy places no bids", #calls.placeBids == 0)
+    check(
+        "cancelled visual item buy places no bids",
+        #calls.placeBids == 0
+            and __securePopups.BUYOUT_AUCTION == nil
+            and ns.Auction.itemBuyout == nil
+            and not ns.UI.confirm:IsShown(),
+        tostring(ns.Auction.itemBuyout)
+    )
     ns.UI:Back()
 end
 
@@ -5833,7 +5846,6 @@ ns.UI:Refresh()
 ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("2")
 ns.UI.prompt:Submit()
-ns.UI.confirm:Resolve(true)
 check(
     "failure test buyout popup opens",
     __securePopups.BUYOUT_AUCTION ~= nil
@@ -5870,7 +5882,6 @@ ns.UI:Refresh()
 ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("2")
 ns.UI.prompt:Submit()
-ns.UI.confirm:Resolve(true)
 check(
     "throttle test first popup opens",
     __securePopups.BUYOUT_AUCTION ~= nil
@@ -5921,7 +5932,6 @@ ns.UI:Refresh()
 ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("2")
 ns.UI.prompt:Submit()
-ns.UI.confirm:Resolve(true)
 check(
     "fallback test popup opens before sending",
     __securePopups.BUYOUT_AUCTION ~= nil
@@ -6005,7 +6015,6 @@ ns.UI:Refresh()
 ns.UI:PrimaryAction("buyout")
 ns.UI.prompt.edit:SetText("2")
 ns.UI.prompt:Submit()
-ns.UI.confirm:Resolve(true)
 SimulateSecurePopupClick("BUYOUT_AUCTION")
 check(
     "abort test sent first item",
@@ -6037,7 +6046,6 @@ check("aborted bucket buyout sends no remaining item", #calls.placeBids == 1)
     ns.UI:PrimaryAction("buyout")
     ns.UI.prompt.edit:SetText("2")
     ns.UI.prompt:Submit()
-    ns.UI.confirm:Resolve(true)
     SimulateSecurePopupClick("BUYOUT_AUCTION")
     ns.Auction:OnEvent("BIDS_UPDATED")
     local bidsOnlyJob = ns.Auction.itemBuyout
@@ -6068,7 +6076,6 @@ check("aborted bucket buyout sends no remaining item", #calls.placeBids == 1)
     ns.UI:PrimaryAction("buyout")
     ns.UI.prompt.edit:SetText("2")
     ns.UI.prompt:Submit()
-    ns.UI.confirm:Resolve(true)
     SimulateSecurePopupClick("BUYOUT_AUCTION")
     ns.Auction:OnEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 999)
     local wrongIDJob = ns.Auction.itemBuyout
@@ -6110,7 +6117,6 @@ check("aborted bucket buyout sends no remaining item", #calls.placeBids == 1)
     ns.UI:PrimaryAction("buyout")
     ns.UI.prompt.edit:SetText("2")
     ns.UI.prompt:Submit()
-    ns.UI.confirm:Resolve(true)
     SimulateSecurePopupClick("BUYOUT_AUCTION")
     ns.Auction:OnEvent("ADDON_ACTION_BLOCKED", "ActionHouse", "PlaceBid")
     check(
@@ -6190,7 +6196,6 @@ do
     ns.UI:PrimaryAction("buyout")
     ns.UI.prompt.edit:SetText("2")
     ns.UI.prompt:Submit()
-    ns.UI.confirm:Resolve(true)
     check(
         "secure buyout opens Blizzard popup for first auction",
         not ns.UI.confirm:IsShown()
@@ -6260,7 +6265,6 @@ do
     ns.UI:PrimaryAction("buyout")
     ns.UI.prompt.edit:SetText("1")
     ns.UI.prompt:Submit()
-    ns.UI.confirm:Resolve(true)
     check(
         "controller test opens Blizzard buyout popup",
         __securePopups.BUYOUT_AUCTION ~= nil
@@ -6296,12 +6300,11 @@ do
     ns.UI:Refresh()
     ns.UI:PrimaryAction("buyout")
     ns.UI.prompt.edit:SetText("1")
-    ns.UI.prompt:Submit()
     local savedPopupShow = StaticPopup_Show
     StaticPopup_Show = function()
         return nil
     end
-    ns.UI.confirm:Resolve(true)
+    ns.UI.prompt:Submit()
     StaticPopup_Show = savedPopupShow
     check(
         "unavailable Blizzard buyout popup aborts without purchase",
@@ -9902,7 +9905,7 @@ RunDealFinderTests()
     )
     InputSim.pressKey("n")
 
-    -- Buy the first selected item, then cancel the second confirmation.
+    -- Buy the first selected item, then cancel the second Blizzard popup.
     probeRows = {
         probeRow("Copper Claymore", 2772, key2, 150000),
         probeRow("Test Item", 2771, key1, 300000),
@@ -9935,20 +9938,15 @@ RunDealFinderTests()
     setItemResults({ itemResult(602, key2, 100000) })
     ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", key2)
     check(
-        "plugin bulk buy shows a per-item confirmation before buying",
-        ns.UI.confirm:IsShown()
-            and tostring(ns.UI.confirm.text:GetText()):find("Copper Claymore", 1, true) ~= nil
-            and #(calls.placeBids or {}) == 0,
-        tostring(ns.UI.confirm.text and ns.UI.confirm.text:GetText())
-    )
-    InputSim.pressKey("y")
-    check(
-        "plugin bulk buy hardware confirm opens Blizzard buyout popup",
-        __securePopups.BUYOUT_AUCTION ~= nil
+        "plugin bulk buy goes straight to Blizzard popup without addon confirmation",
+        not ns.UI.confirm:IsShown()
+            and __securePopups.BUYOUT_AUCTION ~= nil
             and __securePopups.BUYOUT_AUCTION.data.auctionID == 602
             and __securePopups.BUYOUT_AUCTION.data.buyout == 100000
             and #(calls.placeBids or {}) == 0,
-        tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
+        tostring(ns.UI.confirm:IsShown())
+            .. "/"
+            .. tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
     )
     SimulateSecurePopupClick("BUYOUT_AUCTION")
     check(
@@ -9980,19 +9978,24 @@ RunDealFinderTests()
     setItemResults({ itemResult(601, key1, 250000) })
     ns.Auction:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", key1)
     check(
-        "plugin bulk buy prompts for the second item",
-        ns.UI.confirm:IsShown()
-            and tostring(ns.UI.confirm.text:GetText()):find("Test Item", 1, true) ~= nil
+        "plugin bulk buy opens Blizzard popup for the second item without addon confirmation",
+        not ns.UI.confirm:IsShown()
+            and __securePopups.BUYOUT_AUCTION ~= nil
+            and __securePopups.BUYOUT_AUCTION.data.auctionID == 601
+            and __securePopups.BUYOUT_AUCTION.data.buyout == 250000
             and #(calls.placeBids or {}) == 1,
-        tostring(ns.UI.confirm.text and ns.UI.confirm.text:GetText())
+        tostring(ns.UI.confirm:IsShown())
+            .. "/"
+            .. tostring(__securePopups.BUYOUT_AUCTION and __securePopups.BUYOUT_AUCTION.data.auctionID)
     )
     InputSim.pressKey("n")
     check(
         "plugin bulk buy cancel stops remaining purchases",
         not ns.UI.confirm:IsShown()
+            and __securePopups.BUYOUT_AUCTION == nil
             and not ns.Actions.buyQueue
             and #(calls.placeBids or {}) == 1
-            and tostring(ns.UI.messageText):find("Bulk buy cancelled", 1, true) ~= nil
+            and tostring(ns.UI.messageText):find("cancelled", 1, true) ~= nil
             and tostring(ns.UI.messageText):find("Bought 1 of 2", 1, true) ~= nil,
         tostring(ns.UI.messageText)
     )

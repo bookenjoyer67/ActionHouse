@@ -4510,20 +4510,17 @@ function UI:ConfirmItemQuantityPurchase(row, quantity, visualRows)
         ns.Auction:Notify(err, true)
         return
     end
-    local function start()
-        ns.Auction:StartItemBuyoutPlan(plan)
-    end
-    if not self:ConfirmRequired() then
-        start()
-        return
-    end
     local name = plan.name or "item"
     local text
     if plan.quantity == 1 then
-        text = string.format("Buy 1 %s for %s?", name, ns.Money.Format(plan.totalCost))
+        text = string.format(
+            "Buy 1 %s for %s in Blizzard's dialog (y confirms).",
+            name,
+            ns.Money.Format(plan.totalCost)
+        )
     elseif plan.restrictPrice or plan.singlePrice then
         text = string.format(
-            "Buy %d %s at %s each for %s?",
+            "Buy %d %s at %s each for %s in Blizzard's dialog (y confirms each auction).",
             plan.quantity,
             name,
             ns.Money.Format(plan.price),
@@ -4531,15 +4528,14 @@ function UI:ConfirmItemQuantityPurchase(row, quantity, visualRows)
         )
     else
         text = string.format(
-            "Buy %d %s from selected prices for %s?",
+            "Buy %d %s from selected prices for %s in Blizzard's dialog (y confirms each auction).",
             plan.quantity,
             name,
             ns.Money.Format(plan.totalCost)
         )
     end
-    self:OpenConfirm(text, start, function()
-        self:SetMessage("Bulk buyout cancelled.")
-    end)
+    self:SetMessage(text)
+    ns.Auction:StartItemBuyoutPlan(plan)
 end
 
 function UI:ConfirmBid(row, amount)
