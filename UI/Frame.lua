@@ -171,6 +171,7 @@ function UI:CreateFrame()
     blocker:SetFrameStrata("FULLSCREEN_DIALOG")
     blocker:SetFrameLevel(490)
     blocker:EnableMouse(true)
+    blocker:EnableMouseWheel(true)
     blocker.bg = blocker:CreateTexture(nil, "BACKGROUND")
     blocker.bg:SetAllPoints()
     blocker.bg:SetColorTexture(COLORS.blockerBg[1], COLORS.blockerBg[2], COLORS.blockerBg[3], COLORS.blockerBg[4])
@@ -178,7 +179,24 @@ function UI:CreateFrame()
         if ns.Gamepad then
             ns.Gamepad:StopRepeat()
         end
+        if self:OwnsLiveAuctionHouseUI() then
+            self:SuppressBlizzardAuctionHouse()
+        end
         self:FocusKeys()
+        return true
+    end)
+    blocker:SetScript("OnMouseUp", function()
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
+        self:FocusKeys()
+        return true
+    end)
+    blocker:SetScript("OnMouseWheel", function()
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
+        return true
     end)
     blocker:Hide()
 
@@ -502,6 +520,7 @@ function UI:CreateFrame()
         if self.blocker then
             self.blocker:Show()
         end
+        self:SuppressBlizzardAuctionHouse()
         if ns.Scan and self.SyncScanState then
             self:SyncScanState()
         end
@@ -518,6 +537,7 @@ function UI:CreateFrame()
         if self.blocker then
             self.blocker:Hide()
         end
+        self:RestoreBlizzardAuctionHouseMouse()
         self:HideScanOverlay()
         if self.categorySheet then
             self.categorySheet:HideSearchHint()
@@ -3879,6 +3899,200 @@ function UI:SetSort(field, asc)
     self:Refresh()
 end
 
+function UI:OwnsLiveAuctionHouseUI()
+    return self.frame ~= nil
+        and self.frame:IsShown()
+        and self.state ~= nil
+        and self.state.live == true
+        and not self.state.demo
+        and not self.state.keytest
+end
+
+local function widgetFlag(widget, method)
+    local fn = widget and widget[method]
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(fn, widget)
+    if ok and type(value) == "boolean" then
+        return value
+    end
+    return nil
+end
+
+local function widgetChildren(widget)
+    local getChildren = widget and widget.GetChildren
+    if type(getChildren) ~= "function" then
+        return nil
+    end
+    local results = { pcall(getChildren, widget) }
+    if not results[1] then
+        return nil
+    end
+    if #results == 2 then
+        local value = results[2]
+        if type(value) == "table" and value[1] == nil and next(value) == nil then
+            return nil
+        end
+        return results, 2
+    end
+    return results, 2
+end
+
+local function isStaticPopupWidget(widget)
+    local current = widget
+    local seen = {}
+    local staticPopup = rawget(_G, "StaticPopup")
+    while current and not seen[current] do
+        if current == staticPopup then
+            return true
+        end
+        local getName = current.GetName
+        if type(getName) == "function" then
+            local ok, name = pcall(getName, current)
+            if ok and type(name) == "string" and name:match("^StaticPopup") then
+                return true
+            end
+        end
+        local getParent = current.GetParent
+        if type(getParent) ~= "function" then
+            break
+        end
+        local ok, parent = pcall(getParent, current)
+        if not ok or not parent or parent == current then
+            break
+        end
+        seen[current] = true
+        current = parent
+    end
+    return false
+end
+
+local function walkWidgetSubtree(root, visit)
+    local stack = { root }
+    local seen = {}
+    while #stack > 0 do
+        local widget = table.remove(stack)
+        if widget and type(widget) == "table" and not seen[widget] then
+            seen[widget] = true
+            if not isStaticPopupWidget(widget) then
+                visit(widget)
+                local results, first = widgetChildren(widget)
+                if results then
+                    for index = first, #results do
+                        local value = results[index]
+                        if type(value) == "table" then
+                            if value[1] ~= nil then
+                                for childIndex = 1, #value do
+                                    local child = value[childIndex]
+                                    if child then
+                                        stack[#stack + 1] = child
+                                    end
+                                end
+                            elseif next(value) ~= nil then
+                                stack[#stack + 1] = value
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+function UI:RestoreBlizzardAuctionHouseMouse()
+    local records = self.blizzardMouseRecords
+    if records then
+        for index = #records, 1, -1 do
+            local record = records[index]
+            local widget = record.widget
+            if widget then
+                if record.mouse ~= nil and type(widget.EnableMouse) == "function" then
+                    pcall(widget.EnableMouse, widget, record.mouse)
+                end
+                if record.wheel ~= nil and type(widget.EnableMouseWheel) == "function" then
+                    pcall(widget.EnableMouseWheel, widget, record.wheel)
+                end
+            end
+            records[index] = nil
+        end
+        self.blizzardMouseRecords = nil
+    end
+    self.blizzardMouseRecordMap = nil
+end
+
+-- Never hide Blizzard's AuctionHouseFrame while ActionHouse is shown: its
+-- OnHide handler calls C_AuctionHouse.CloseAuctionHouse(), which closes the
+-- live auction house session. Instead make the Blizzard frame and its
+-- descendants mouse-inert while ActionHouse owns the live UI, then restore
+-- their prior mouse flags when returning to the Blizzard/Auctionator UI.
+function UI:SuppressBlizzardAuctionHouse()
+    if not self:OwnsLiveAuctionHouseUI() then
+        return false
+    end
+    local frame = rawget(_G, "AuctionHouseFrame")
+    if not frame then
+        return false
+    end
+    local records = self.blizzardMouseRecords
+    if not records then
+        records = {}
+        self.blizzardMouseRecords = records
+    end
+    local recordMap = self.blizzardMouseRecordMap
+    if not recordMap then
+        recordMap = {}
+        self.blizzardMouseRecordMap = recordMap
+    end
+    walkWidgetSubtree(frame, function(widget)
+        local record = recordMap[widget]
+        if record then
+            if record.mouse and type(widget.EnableMouse) == "function" then
+                pcall(widget.EnableMouse, widget, false)
+            end
+            if record.wheel and type(widget.EnableMouseWheel) == "function" then
+                pcall(widget.EnableMouseWheel, widget, false)
+            end
+            return
+        end
+        local mousePrior = widgetFlag(widget, "IsMouseEnabled")
+        local wheelPrior = widgetFlag(widget, "IsMouseWheelEnabled")
+        local disableMouse = mousePrior ~= false and type(widget.EnableMouse) == "function"
+        local disableWheel = wheelPrior ~= false and type(widget.EnableMouseWheel) == "function"
+        if disableMouse then
+            pcall(widget.EnableMouse, widget, false)
+        end
+        if disableWheel then
+            pcall(widget.EnableMouseWheel, widget, false)
+        end
+        if disableMouse or disableWheel then
+            record = {
+                widget = widget,
+                mouse = disableMouse and (mousePrior ~= false) or nil,
+                wheel = disableWheel and (wheelPrior ~= false) or nil,
+            }
+            records[#records + 1] = record
+            recordMap[widget] = record
+        end
+    end)
+    local blocker = self.blocker
+    if blocker then
+        if type(blocker.EnableMouse) == "function" then
+            pcall(blocker.EnableMouse, blocker, true)
+        end
+        if type(blocker.EnableMouseWheel) == "function" then
+            pcall(blocker.EnableMouseWheel, blocker, true)
+        end
+        if type(blocker.IsShown) == "function" then
+            local ok, shown = pcall(blocker.IsShown, blocker)
+            if ok and not shown and type(blocker.Show) == "function" then
+                pcall(blocker.Show, blocker)
+            end
+        end
+    end
+    return true
+end
+
 function UI:CanUse()
     local inCombat = _G.InCombatLockdown and _G.InCombatLockdown() or false
     if inCombat then
@@ -3966,6 +4180,7 @@ function UI:ShowReal(options)
     self.state:SetTab("buy")
     self:LoadRows(true)
     self.frame:Show()
+    self:SuppressBlizzardAuctionHouse()
     if not options or options.favorites ~= false then
         ns.Auction:SearchFavorites()
     elseif #ns.Auction:GetRows() == 0 then
@@ -5361,6 +5576,7 @@ end
 function UI:CloseAH()
     local wasReal = not self.state.demo
     self:Hide()
+    self:RestoreBlizzardAuctionHouseMouse()
     if wasReal then
         ns.Compat:CloseAuctionHouse()
     end
@@ -5370,6 +5586,7 @@ function UI:Hide()
     if ns.Gamepad then
         ns.Gamepad:StopRepeat()
     end
+    self:RestoreBlizzardAuctionHouseMouse()
     if ns.Auction and ns.Auction.ownCancel and ns.Auction.AbortOwnCancel then
         ns.Auction:AbortOwnCancel(nil)
     end
@@ -5445,6 +5662,7 @@ end
 
 function UI:ShowBlizzard()
     self:Hide()
+    self:RestoreBlizzardAuctionHouseMouse()
     ns.Compat:RevealBlizzard()
     ns:Print("Returned to the normal auction house UI. Use /ahv or :live to bring ActionHouse back.")
 end
@@ -5466,6 +5684,7 @@ function UI:ShowAuctionator()
         return false
     end
     self:Hide()
+    self:RestoreBlizzardAuctionHouseMouse()
     ns.Compat:RevealBlizzard()
     ns:Print("Switched to Auctionator's auction house UI. Use /ahv or :live to return.")
     return true
@@ -5500,6 +5719,7 @@ function UI:ShowAuctionatorSearch(terms, exact)
     end
     local label = table.concat(cleaned, ", ")
     self:Hide()
+    self:RestoreBlizzardAuctionHouseMouse()
     ns.Compat:RevealBlizzard()
     local ok, err = ns.Market:MultiSearch(cleaned, exact)
     if ok then
@@ -5523,6 +5743,9 @@ function UI:OnCombat(disabled)
         self:SetMessage("Combat detected: keyboard capture paused.", true)
     else
         self:SetMessage("Combat ended: keyboard capture resumed.")
+        if self:OwnsLiveAuctionHouseUI() then
+            self:SuppressBlizzardAuctionHouse()
+        end
         if self.frame:IsShown() then
             self:FocusKeys()
         end
@@ -5532,6 +5755,9 @@ end
 
 function UI:OnAuctionHouseShow()
     self:Init()
+    if ns.Compat then
+        ns.Compat.ahOpen = true
+    end
     if ns.Memory and type(ns.Memory.CancelScheduledGC) == "function" then
         ns.Memory:CancelScheduledGC()
     end
@@ -5554,6 +5780,9 @@ function UI:OnAuctionHouseShow()
         self:ShowReal()
         self:MaybeShowTutorialWelcome()
     end
+    if self:OwnsLiveAuctionHouseUI() then
+        self:SuppressBlizzardAuctionHouse()
+    end
     if ns.Scan and type(ns.Scan.ScheduleAutoStart) == "function" then
         ns.Scan:ScheduleAutoStart()
     end
@@ -5566,6 +5795,10 @@ function UI:OnAuctionHouseShow()
 end
 
 function UI:OnAuctionHouseClosed()
+    if ns.Compat then
+        ns.Compat.ahOpen = false
+    end
+    self:RestoreBlizzardAuctionHouseMouse()
     if not self.frame then
         return
     end

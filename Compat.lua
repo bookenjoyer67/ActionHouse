@@ -311,10 +311,6 @@ function Compat:LoadAuctionHouseUI()
 end
 
 function Compat:IsAuctionHouseOpen()
-    if self.ahOpen ~= nil then
-        return self.ahOpen
-    end
-
     local api = getGlobal("C_AuctionHouse")
     if api and type(api.IsAuctionHouseOpen) == "function" then
         local ok, open = pcall(api.IsAuctionHouseOpen)
@@ -323,13 +319,10 @@ function Compat:IsAuctionHouseOpen()
         end
     end
 
-    local frame = getGlobal("AuctionHouseFrame")
-    if frame and frame.IsShown then
-        local ok, shown = pcall(frame.IsShown, frame)
-        if ok then
-            return shown and true or false
-        end
+    if self.ahOpen ~= nil then
+        return self.ahOpen and true or false
     end
+
     return false
 end
 

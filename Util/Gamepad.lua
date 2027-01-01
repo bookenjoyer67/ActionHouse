@@ -72,45 +72,50 @@ local function queryButtonHeld(button)
     if cg then
         local toIndex = cg.ButtonBindingToIndex
         local getState = cg.GetDeviceMappedState
-        if type(toIndex) == "function" and type(getState) == "function" then
-            local okIndex, index = pcall(toIndex, button)
-            if okIndex and type(index) == "number" then
-                local state
-                local getDevice = cg.GetActiveDeviceID
-                if type(getDevice) == "function" then
-                    local okDevice, deviceID = pcall(getDevice)
-                    if okDevice and deviceID ~= nil then
-                        local okState, result = pcall(getState, deviceID)
-                        if okState then
-                            state = result
-                        end
-                    end
-                end
-                if type(state) ~= "table" then
-                    local okState, result = pcall(getState)
-                    if okState then
-                        state = result
-                    end
-                end
-                if type(state) == "table" and type(state.buttons) == "table" then
-                    local buttons = state.buttons
-                    local down = buttons[index + 1]
-                    if down == nil and index >= 1 then
-                        down = buttons[index]
-                    end
-                    return down == true, true
+        if type(toIndex) ~= "function" or type(getState) ~= "function" then
+            return false, false, false
+        end
+        local okIndex, index = pcall(toIndex, button)
+        if not okIndex or type(index) ~= "number" then
+            return false, false, false
+        end
+        local state
+        local getDevice = cg.GetActiveDeviceID
+        if type(getDevice) == "function" then
+            local okDevice, deviceID = pcall(getDevice)
+            if okDevice and deviceID ~= nil then
+                local okState, result = pcall(getState, deviceID)
+                if okState and type(result) == "table" then
+                    state = result
                 end
             end
         end
+        if type(state) ~= "table" then
+            local okState, result = pcall(getState)
+            if okState and type(result) == "table" then
+                state = result
+            end
+        end
+        if type(state) == "table" and type(state.buttons) == "table" then
+            local buttons = state.buttons
+            local down = buttons[index + 1]
+            if down == nil and index >= 1 then
+                down = buttons[index]
+            end
+            if type(down) == "boolean" then
+                return down, true, false
+            end
+        end
+        return false, false, false
     end
     local isKeyDown = rawget(_G, "IsKeyDown")
     if type(isKeyDown) == "function" then
         local ok, down = pcall(isKeyDown, button)
-        if ok then
-            return down == true, true
+        if ok and type(down) == "boolean" then
+            return down, true, false
         end
     end
-    return false, false
+    return false, false, true
 end
 
 function Gamepad:IsActive()
@@ -307,15 +312,17 @@ function Gamepad:OnUpdate(elapsed)
         return
     end
     local dt = tonumber(elapsed) or 0
-    local held, reliable = queryButtonHeld(self.repeatButton)
+    local held, reliable, boundedFallback = queryButtonHeld(self.repeatButton)
     if reliable and not held then
         self:StopRepeat()
         return
     end
-    self.repeatHoldElapsed = (self.repeatHoldElapsed or 0) + dt
-    if not reliable and self.repeatHoldElapsed >= self.MAX_REPEAT_HOLD then
-        self:StopRepeat()
-        return
+    if not reliable and boundedFallback then
+        self.repeatHoldElapsed = (self.repeatHoldElapsed or 0) + dt
+        if self.repeatHoldElapsed >= self.MAX_REPEAT_HOLD then
+            self:StopRepeat()
+            return
+        end
     end
     self.repeatElapsed = self.repeatElapsed + dt
     if self.repeatElapsed < self.repeatWait then

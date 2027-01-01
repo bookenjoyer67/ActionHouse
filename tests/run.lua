@@ -35,6 +35,39 @@ eq("compat auction time band has fallback", ns.Compat.FormatAuctionTime(2), "Lon
 _G.AUCTION_TIME_LEFT3 = savedTimeLeft
 _G.GetNormalizedRealmName = nil
 ns.Compat.ahOpen = true
+do
+    local oldFrame = rawget(_G, "AuctionHouseFrame")
+    local oldAPI = rawget(_G, "C_AuctionHouse")
+    local oldAhOpen = ns.Compat.ahOpen
+    _G.AuctionHouseFrame = {
+        IsShown = function()
+            return false
+        end,
+    }
+    _G.C_AuctionHouse = nil
+    ns.Compat.ahOpen = true
+    eq("compat AH open uses tracked AUCTION_HOUSE_SHOW state", ns.Compat:IsAuctionHouseOpen(), true)
+    ns.Compat.ahOpen = false
+    eq("compat AH closed uses tracked AUCTION_HOUSE_CLOSED state", ns.Compat:IsAuctionHouseOpen(), false)
+    ns.Compat.ahOpen = nil
+    eq("compat AH open defaults false without API or tracked state", ns.Compat:IsAuctionHouseOpen(), false)
+    _G.C_AuctionHouse = {
+        IsAuctionHouseOpen = function()
+            return true
+        end,
+    }
+    eq("compat AH open prefers C_AuctionHouse", ns.Compat:IsAuctionHouseOpen(), true)
+    _G.C_AuctionHouse = {
+        IsAuctionHouseOpen = function()
+            return false
+        end,
+    }
+    ns.Compat.ahOpen = true
+    eq("compat AH closed prefers C_AuctionHouse", ns.Compat:IsAuctionHouseOpen(), false)
+    _G.AuctionHouseFrame = oldFrame
+    _G.C_AuctionHouse = oldAPI
+    ns.Compat.ahOpen = oldAhOpen
+end
 loadModule("Util/Money.lua")
 loadModule("Util/Keys.lua")
 loadModule("Util/Gamepad.lua")

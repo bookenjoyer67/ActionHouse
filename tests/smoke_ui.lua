@@ -83,8 +83,17 @@ local function newObject(kind, name)
         RegisterForClicks = function(self, ...)
             self.__clicks = { ... }
         end,
+        EnableMouse = function(self, enabled)
+            self.__mouseEnabled = enabled and true or false
+        end,
+        IsMouseEnabled = function(self)
+            return rawget(self, "__mouseEnabled") == true
+        end,
         EnableMouseWheel = function(self, enabled)
-            self.__mouseWheel = enabled
+            self.__mouseWheel = enabled and true or false
+        end,
+        IsMouseWheelEnabled = function(self)
+            return rawget(self, "__mouseWheel") == true
         end,
         SetAttribute = function(self, key, value)
             self.__attributes[key] = value
@@ -251,15 +260,53 @@ local function newObject(kind, name)
 end
 
 UIParent = newObject("Frame", "UIParent")
+UIParent.__createdFrames = {}
 
 function CreateFrame(kind, name, parent, template)
     local obj = newObject(kind, name)
     obj.__template = template
     obj.__parent = parent
+    if parent and type(parent.GetFrameLevel) == "function" then
+        obj.__level = parent:GetFrameLevel() + 1
+    end
     if parent and parent.__children then
         parent.__children[#parent.__children + 1] = obj
     end
+    local created = UIParent.__createdFrames
+    created[#created + 1] = obj
     return obj
+end
+
+function hooksecurefunc(target, name, callback)
+    if type(target) == "string" then
+        return
+    end
+    if type(target) ~= "table" or type(name) ~= "string" or type(callback) ~= "function" then
+        return
+    end
+    local original = target[name]
+    if type(original) ~= "function" then
+        return
+    end
+    local byName = rawget(target, "__secureMethodHooks")
+    if not byName then
+        byName = {}
+        rawset(target, "__secureMethodHooks", byName)
+    end
+    local hooks = byName[name]
+    if not hooks then
+        hooks = {}
+        byName[name] = hooks
+        target[name] = function(self, ...)
+            local result = original(self, ...)
+            for _, hook in ipairs(hooks) do
+                hook(self, ...)
+            end
+            return result
+        end
+    end
+    hooks[#hooks + 1] = callback
+    return target[name]
 end
 
 local gameTooltip = {
@@ -533,10 +580,80 @@ local function pendingPostFrame(commodity)
     }
 end
 
-_G.AuctionHouseFrame = {
-    CommoditiesSellFrame = pendingPostFrame(true),
-    ItemSellFrame = pendingPostFrame(false),
-}
+do
+    local auctionHouseFrame = newObject("Frame", "AuctionHouseFrame")
+    auctionHouseFrame.__shown = false
+    auctionHouseFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+    auctionHouseFrame:SetFrameLevel(100)
+    auctionHouseFrame.__showCount = 0
+    auctionHouseFrame.__hideCount = 0
+    local baseShow = auctionHouseFrame.Show
+    local baseHide = auctionHouseFrame.Hide
+    auctionHouseFrame.Show = function(self)
+        baseShow(self)
+        self.__showCount = (self.__showCount or 0) + 1
+        for _, handler in ipairs((self.__hooks and self.__hooks.OnShow) or {}) do
+            handler(self)
+        end
+        local script = self.__scripts and self.__scripts.OnShow
+        if script then
+            script(self)
+        end
+    end
+    auctionHouseFrame.Hide = function(self)
+        baseHide(self)
+        self.__hideCount = (self.__hideCount or 0) + 1
+        for _, handler in ipairs((self.__hooks and self.__hooks.OnHide) or {}) do
+            handler(self)
+        end
+        -- Blizzard's AuctionHouseFrameMixin:OnHide closes the live AH session.
+        if _G.C_AuctionHouse and type(_G.C_AuctionHouse.CloseAuctionHouse) == "function" then
+            _G.C_AuctionHouse.CloseAuctionHouse()
+        end
+        if InputSim and type(InputSim.dispatchEvent) == "function" then
+            InputSim.dispatchEvent("AUCTION_HOUSE_CLOSED")
+        end
+    end
+    auctionHouseFrame.SetShown = function(self, shown)
+        if shown then
+            self:Show()
+        else
+            self:Hide()
+        end
+    end
+    auctionHouseFrame:EnableMouse(true)
+    auctionHouseFrame:EnableMouseWheel(true)
+    local ahButton = CreateFrame("Button", "AuctionHouseFrameButton", auctionHouseFrame)
+    ahButton:EnableMouse(true)
+    ahButton:EnableMouseWheel(true)
+    local ahRow = CreateFrame("Button", "AuctionHouseFrameRow", auctionHouseFrame)
+    ahRow:EnableMouse(true)
+    ahRow:EnableMouseWheel(false)
+    local ahScroll = CreateFrame("ScrollFrame", "AuctionHouseFrameScroll", auctionHouseFrame)
+    ahScroll:EnableMouse(true)
+    ahScroll:EnableMouseWheel(true)
+    local ahScrollChild = CreateFrame("Button", "AuctionHouseFrameScrollChild", ahScroll)
+    ahScrollChild:EnableMouse(false)
+    ahScrollChild:EnableMouseWheel(true)
+    local plainChild = { __name = "AuctionHouseFramePlainChild" }
+    auctionHouseFrame.__children[#auctionHouseFrame.__children + 1] = plainChild
+    auctionHouseFrame.__testWidgets = {
+        button = ahButton,
+        row = ahRow,
+        scroll = ahScroll,
+        scrollChild = ahScrollChild,
+        plain = plainChild,
+    }
+    local staticPopup = CreateFrame("Frame", "StaticPopup", UIParent)
+    local staticPopupButton = CreateFrame("Button", "StaticPopup1Button1", staticPopup)
+    staticPopupButton:EnableMouse(true)
+    staticPopupButton:EnableMouseWheel(true)
+    staticPopup.__testButton = staticPopupButton
+    _G.StaticPopup = staticPopup
+    auctionHouseFrame.CommoditiesSellFrame = pendingPostFrame(true)
+    auctionHouseFrame.ItemSellFrame = pendingPostFrame(false)
+    _G.AuctionHouseFrame = auctionHouseFrame
+end
 
 C_AuctionHouse = {
     IsThrottledMessageSystemReady = function()
@@ -726,6 +843,10 @@ C_AuctionHouse = {
     end,
     CancelSell = function()
         calls.cancelSell = true
+    end,
+    CloseAuctionHouse = function()
+        calls.closeAuctionHouse = true
+        calls.closeAuctionHouseCount = (calls.closeAuctionHouseCount or 0) + 1
     end,
     QueryBids = function(sorts, auctionIDs)
         if type(auctionIDs) ~= "table" then
@@ -1460,29 +1581,125 @@ function InputSim.simulateClick(frame, button)
     if InputSim.pointer ~= frame then
         InputSim.simulatePointer(frame)
     end
+    local handled = false
     local chain = {}
     InputSim.walk(frame, function(ancestor)
         chain[#chain + 1] = ancestor
     end)
     for _, ancestor in ipairs(chain) do
-        InputSim.fire(ancestor, "OnMouseDown", button)
+        if InputSim.fire(ancestor, "OnMouseDown", button) == true then
+            handled = true
+        end
         InputSim.hooks(ancestor, "OnMouseDown", button)
     end
-    InputSim.fire(frame, "OnMouseUp", button)
+    if InputSim.fire(frame, "OnMouseUp", button) == true then
+        handled = true
+    end
     InputSim.hooks(frame, "OnMouseUp", button)
     if frame.__scripts and frame.__scripts.OnClick then
-        InputSim.fire(frame, "OnClick", button)
+        if InputSim.fire(frame, "OnClick", button) == true then
+            handled = true
+        end
     end
     InputSim.hooks(frame, "OnClick", button)
+    return handled
 end
 function InputSim.simulateWheel(frame, delta)
     if InputSim.pointer ~= frame then
         InputSim.simulatePointer(frame)
     end
+    local handled = false
     InputSim.walk(frame, function(ancestor)
-        InputSim.fire(ancestor, "OnMouseWheel", delta)
+        if InputSim.fire(ancestor, "OnMouseWheel", delta) == true then
+            handled = true
+        end
         InputSim.hooks(ancestor, "OnMouseWheel", delta)
     end)
+    return handled
+end
+function InputSim.hitTest(rootFrames)
+    local strataOrder = {
+        BACKGROUND = 1,
+        LOW = 2,
+        MEDIUM = 3,
+        HIGH = 4,
+        DIALOG = 5,
+        FULLSCREEN = 6,
+        FULLSCREEN_DIALOG = 7,
+        TOOLTIP = 8,
+    }
+    local frames = {}
+    local seen = {}
+    local function add(frame)
+        if type(frame) ~= "table" or seen[frame] then
+            return
+        end
+        seen[frame] = true
+        frames[#frames + 1] = frame
+        if type(frame.GetChildren) == "function" then
+            local children = frame:GetChildren()
+            if type(children) == "table" then
+                for _, child in ipairs(children) do
+                    if type(child) == "table" and type(child.GetFrameLevel) == "function" then
+                        add(child)
+                    end
+                end
+            end
+        end
+    end
+    for _, root in ipairs(rootFrames) do
+        add(root)
+    end
+    local function chainVisible(frame)
+        local current = frame
+        local visited = {}
+        while current and current ~= UIParent and not visited[current] do
+            visited[current] = true
+            if type(current.IsShown) == "function" and not current:IsShown() then
+                return false
+            end
+            current = rawget(current, "__parent")
+        end
+        return true
+    end
+    local function effectiveStrata(frame)
+        local current = frame
+        local visited = {}
+        while type(current) == "table" and not visited[current] do
+            visited[current] = true
+            local strata = rawget(current, "__strata")
+            if strata then
+                return strata
+            end
+            current = rawget(current, "__parent")
+        end
+        return "MEDIUM"
+    end
+    local best, bestRank, bestLevel
+    for _, frame in ipairs(frames) do
+        if frame ~= UIParent
+            and chainVisible(frame)
+            and type(frame.IsMouseEnabled) == "function"
+            and frame:IsMouseEnabled() then
+            local strata = effectiveStrata(frame)
+            local rank = strataOrder[strata] or 0
+            local level = type(frame.GetFrameLevel) == "function" and frame:GetFrameLevel() or 0
+            if not best or rank > bestRank or (rank == bestRank and level > bestLevel) then
+                best, bestRank, bestLevel = frame, rank, level
+            end
+        end
+    end
+    return best
+end
+function InputSim.dispatchEvent(event, ...)
+    local fired = 0
+    for _, frame in ipairs(UIParent.__createdFrames) do
+        if frame.__events and frame.__events[event] and frame.__scripts and frame.__scripts.OnEvent then
+            frame.__scripts.OnEvent(frame, event, ...)
+            fired = fired + 1
+        end
+    end
+    return fired
 end
 function InputSim.pressKey(key)
     catcher.__heldKeys = {}
@@ -14404,18 +14621,34 @@ function InputSim.runGamepadRepeatLifecycleTests()
         PADRTRIGGER = 5,
     }
     local mappedState = { buttons = { false, false, false, false, false, false, false, false } }
+    local mappedStateMode = "ok"
     local function setHeld(button, down)
         local index = buttonIndex[button]
         mappedState.buttons[index + 1] = down == true
     end
     _G.C_GamePad = {
         ButtonBindingToIndex = function(button)
+            if mappedStateMode == "badIndex" then
+                return nil
+            end
             return buttonIndex[button]
         end,
         GetActiveDeviceID = function()
+            if mappedStateMode == "unknownDevice" then
+                return nil
+            end
             return 1
         end,
         GetDeviceMappedState = function()
+            if mappedStateMode == "error" then
+                error("controller state unavailable")
+            elseif mappedStateMode == "nilState" or mappedStateMode == "unknownDevice" then
+                return nil
+            elseif mappedStateMode == "noButtons" then
+                return {}
+            elseif mappedStateMode == "missingSlot" then
+                return { buttons = {} }
+            end
             return mappedState
         end,
     }
@@ -14448,6 +14681,37 @@ function InputSim.runGamepadRepeatLifecycleTests()
         "gamepad repeat: stopped repeat does not scroll endlessly",
         ui.state.cursor == 2,
         tostring(ui.state.cursor)
+    )
+
+    -- Unreadable mapped state must not be treated as a released button.
+    setHeld("PADDDOWN", true)
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    local unavailableModes = { "nilState", "error", "noButtons", "missingSlot", "unknownDevice", "badIndex" }
+    for _, mode in ipairs(unavailableModes) do
+        mappedStateMode = mode
+        InputSim.fire(gamepad.driver, "OnUpdate", 0.01)
+        check(
+            "gamepad repeat: unavailable state keeps repeat (" .. mode .. ")",
+            gamepad.repeatButton == "PADDDOWN"
+                and gamepad.held["PADDDOWN"] == true
+                and ui.state.cursor == 2,
+            tostring(gamepad.repeatButton) .. "/" .. tostring(gamepad.held["PADDDOWN"]) .. "/" .. tostring(ui.state.cursor)
+        )
+    end
+    mappedStateMode = "nilState"
+    InputSim.fire(gamepad.driver, "OnUpdate", (gamepad.MAX_REPEAT_HOLD or 5) + 1)
+    check(
+        "gamepad repeat: unavailable state does not hit the no-API hold cap",
+        gamepad.repeatButton == "PADDDOWN" and gamepad.held["PADDDOWN"] == true,
+        tostring(gamepad.repeatButton) .. "/" .. tostring(gamepad.held["PADDDOWN"])
+    )
+    mappedStateMode = "ok"
+    InputSim.simulateGamepadButtonUp("PADDDOWN")
+    check(
+        "gamepad repeat: unavailable state still stops on Up",
+        gamepad.repeatButton == nil and not gamepad.held["PADDDOWN"],
+        tostring(gamepad.repeatButton) .. "/" .. tostring(gamepad.held["PADDDOWN"])
     )
 
     -- Up delivered to a different attached ActionHouse gamepad frame.
@@ -15211,6 +15475,502 @@ function InputSim.runContractTests()
     ns.UI:Hide()
     flushTimers()
 end
+-- Blizzard auction house stays open; ActionHouse blocks input with the blocker
+(function()
+    local ui = ns.UI
+    local ahFrame = _G.AuctionHouseFrame
+    local oldAutoShow = ns.db.autoShow
+    local oldAhOpen = ns.Compat.ahOpen
+    local oldMarketAvailable = ns.Market.Available
+    local oldMarketMultiSearch = ns.Market.MultiSearch
+    local oldFrameLevel = ui.frame:GetFrameLevel()
+    local oldFrameStrata = ui.frame:GetFrameStrata()
+    local oldBlockerLevel = ui.blocker:GetFrameLevel()
+    local oldBlockerStrata = ui.blocker:GetFrameStrata()
+    local oldBlizzardLevel = ahFrame:GetFrameLevel()
+    local oldBlizzardStrata = ahFrame:GetFrameStrata()
+    local oldCloseAuctionHouse = calls.closeAuctionHouse
+    local oldCloseAuctionHouseCount = calls.closeAuctionHouseCount
+    local ahWidgets = ahFrame.__testWidgets
+    local staticPopup = rawget(_G, "StaticPopup")
+    local staticPopupButton = staticPopup and staticPopup.__testButton
+    local function blizzardMouseFlags()
+        return table.concat({
+            tostring(ahFrame:IsMouseEnabled()),
+            tostring(ahFrame:IsMouseWheelEnabled()),
+            tostring(ahWidgets.button:IsMouseEnabled()),
+            tostring(ahWidgets.button:IsMouseWheelEnabled()),
+            tostring(ahWidgets.row:IsMouseEnabled()),
+            tostring(ahWidgets.row:IsMouseWheelEnabled()),
+            tostring(ahWidgets.scroll:IsMouseEnabled()),
+            tostring(ahWidgets.scroll:IsMouseWheelEnabled()),
+            tostring(ahWidgets.scrollChild:IsMouseEnabled()),
+            tostring(ahWidgets.scrollChild:IsMouseWheelEnabled()),
+            tostring(staticPopupButton:IsMouseEnabled()),
+            tostring(staticPopupButton:IsMouseWheelEnabled()),
+        }, "/")
+    end
+    local function checkBlizzardMouseDisabled(label)
+        check(
+            label,
+            not ahFrame:IsMouseEnabled()
+                and not ahFrame:IsMouseWheelEnabled()
+                and not ahWidgets.button:IsMouseEnabled()
+                and not ahWidgets.button:IsMouseWheelEnabled()
+                and not ahWidgets.row:IsMouseEnabled()
+                and not ahWidgets.row:IsMouseWheelEnabled()
+                and not ahWidgets.scroll:IsMouseEnabled()
+                and not ahWidgets.scroll:IsMouseWheelEnabled()
+                and not ahWidgets.scrollChild:IsMouseEnabled()
+                and not ahWidgets.scrollChild:IsMouseWheelEnabled()
+                and staticPopupButton:IsMouseEnabled()
+                and staticPopupButton:IsMouseWheelEnabled(),
+            blizzardMouseFlags()
+        )
+    end
+    local function checkBlizzardMouseRestored(label)
+        check(
+            label,
+            ahFrame:IsMouseEnabled()
+                and ahFrame:IsMouseWheelEnabled()
+                and ahWidgets.button:IsMouseEnabled()
+                and ahWidgets.button:IsMouseWheelEnabled()
+                and ahWidgets.row:IsMouseEnabled()
+                and not ahWidgets.row:IsMouseWheelEnabled()
+                and ahWidgets.scroll:IsMouseEnabled()
+                and ahWidgets.scroll:IsMouseWheelEnabled()
+                and not ahWidgets.scrollChild:IsMouseEnabled()
+                and ahWidgets.scrollChild:IsMouseWheelEnabled()
+                and staticPopupButton:IsMouseEnabled()
+                and staticPopupButton:IsMouseWheelEnabled(),
+            blizzardMouseFlags()
+        )
+    end
+    local function checkBlockerLayering(label)
+        check(
+            label,
+            ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
+                and ui.blocker:GetFrameLevel() == 490
+                and ui.frame:GetFrameStrata() == "FULLSCREEN_DIALOG"
+                and ui.frame:GetFrameLevel() == 500
+                and ui.frame:GetFrameLevel() > ui.blocker:GetFrameLevel(),
+            tostring(ui.blocker:GetFrameStrata())
+                .. "/"
+                .. tostring(ui.blocker:GetFrameLevel())
+                .. "/"
+                .. tostring(ui.frame:GetFrameStrata())
+                .. "/"
+                .. tostring(ui.frame:GetFrameLevel())
+        )
+    end
+
+    ns.db.autoShow = false
+    ns.Compat.ahOpen = true
+    ui:Hide()
+    ahFrame.__shown = true
+    local hidesBeforeShowReal = ahFrame.__hideCount
+    local closesBeforeShowReal = calls.closeAuctionHouseCount or 0
+    ui:ShowReal({ favorites = false })
+    check(
+        "AH stay open: ShowReal live keeps Blizzard AuctionHouseFrame shown",
+        ahFrame:IsShown(),
+        tostring(ahFrame:IsShown())
+    )
+    checkBlizzardMouseDisabled(
+        "AH stay open: ShowReal live makes Blizzard AH frame and descendants mouse-inert"
+    )
+    checkBlockerLayering("AH stay open: blocker and ActionHouse frame keep their original strata/levels")
+    check(
+        "AH stay open: ShowReal live never calls AuctionHouseFrame:Hide",
+        ahFrame.__hideCount == hidesBeforeShowReal,
+        tostring(ahFrame.__hideCount - hidesBeforeShowReal)
+    )
+    check(
+        "AH stay open: ShowReal live produces no AUCTION_HOUSE_CLOSED close",
+        ns.Compat.ahOpen == true
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal
+            and ns.Compat:IsAuctionHouseOpen() == true,
+        tostring(ns.Compat.ahOpen)
+            .. "/"
+            .. tostring((calls.closeAuctionHouseCount or 0) - closesBeforeShowReal)
+            .. "/"
+            .. tostring(ns.Compat:IsAuctionHouseOpen())
+    )
+    ahFrame:Show()
+    ahFrame:SetShown(true)
+    check(
+        "AH stay open: external Show/SetShown(true) stay shown without re-hide hooks",
+        ahFrame:IsShown()
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal,
+        tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(ahFrame.__hideCount - hidesBeforeShowReal)
+    )
+    check(
+        "AH stay open: no hide/re-hide hooks installed on Blizzard AH Show or mouse scripts",
+        ahFrame.__hooks.OnShow == nil
+            and ahFrame.__hooks.OnHide == nil
+            and ahFrame.__hooks.OnMouseDown == nil
+            and ahFrame.__hooks.OnMouseUp == nil
+            and ahFrame.__hooks.OnMouseWheel == nil
+            and rawget(ahFrame, "__secureMethodHooks") == nil,
+        tostring(ahFrame.__hooks.OnShow)
+    )
+
+    ui:Hide()
+    check(
+        "AH stay open: hiding ActionHouse keeps Blizzard AH shown and session open",
+        not ui:IsShown()
+            and ahFrame:IsShown()
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal
+            and ns.Compat.ahOpen == true
+            and ns.Compat:IsAuctionHouseOpen() == true,
+        tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(ahFrame.__hideCount - hidesBeforeShowReal)
+    )
+    checkBlizzardMouseRestored("AH stay open: hiding ActionHouse restores Blizzard AH mouse flags")
+    ui:Hide()
+    checkBlizzardMouseRestored("AH stay open: repeated hide keeps Blizzard AH mouse flags restored")
+    ui:ShowReal({ favorites = false })
+    checkBlizzardMouseDisabled("AH stay open: second live show disables Blizzard AH widgets again")
+    ui:Hide()
+    checkBlizzardMouseRestored("AH stay open: second hide restores Blizzard AH mouse flags")
+    ui:ShowReal({ favorites = false })
+    check(
+        "AH stay open: show/hide/show cycle never hides or closes Blizzard AH",
+        ui:IsShown()
+            and ahFrame:IsShown()
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal
+            and ns.Compat.ahOpen == true,
+        tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(ahFrame.__hideCount - hidesBeforeShowReal)
+            .. "/"
+            .. tostring((calls.closeAuctionHouseCount or 0) - closesBeforeShowReal)
+    )
+    checkBlizzardMouseDisabled("AH stay open: show/hide/show cycle leaves Blizzard AH mouse-inert while displayed")
+
+    ahFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+    ahFrame:SetFrameLevel(600)
+    ui.blocker:SetFrameStrata(oldBlockerStrata)
+    ui.blocker:SetFrameLevel(oldBlockerLevel)
+    ui.frame:SetFrameStrata(oldFrameStrata)
+    ui.frame:SetFrameLevel(oldFrameLevel)
+    ui:ShowReal({ favorites = false })
+    check(
+        "AH stay open: high Blizzard AH level does not raise blocker or ActionHouse frame",
+        ui.blocker:IsShown()
+            and ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and ui.blocker:GetFrameLevel() == 490
+            and ui.frame:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and ui.frame:GetFrameLevel() == 500
+            and ui.frame:GetFrameLevel() > ui.blocker:GetFrameLevel()
+            and ahFrame:IsShown()
+            and ahFrame.__hideCount == hidesBeforeShowReal,
+        tostring(ui.blocker:GetFrameStrata())
+            .. "/"
+            .. tostring(ui.blocker:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.frame:GetFrameStrata())
+            .. "/"
+            .. tostring(ui.frame:GetFrameLevel())
+    )
+    checkBlizzardMouseDisabled("AH stay open: high-level Blizzard AH remains mouse-inert")
+
+    ahFrame:SetFrameStrata("TOOLTIP")
+    ahFrame:SetFrameLevel(40)
+    ui:ShowReal({ favorites = false })
+    check(
+        "AH stay open: higher Blizzard strata leaves blocker and ActionHouse strata/levels unchanged",
+        ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and ui.blocker:GetFrameLevel() == 490
+            and ui.frame:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and ui.frame:GetFrameLevel() == 500
+            and ui.frame:GetFrameLevel() > ui.blocker:GetFrameLevel(),
+        tostring(ui.blocker:GetFrameStrata())
+            .. "/"
+            .. tostring(ui.blocker:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.frame:GetFrameStrata())
+            .. "/"
+            .. tostring(ui.frame:GetFrameLevel())
+    )
+    checkBlockerLayering("AH stay open: higher Blizzard strata keeps blocker and frame layering")
+
+    ahFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+    ahFrame:SetFrameLevel(100)
+    ui.blocker:SetFrameStrata(oldBlockerStrata)
+    ui.blocker:SetFrameLevel(oldBlockerLevel)
+    ui.frame:SetFrameStrata(oldFrameStrata)
+    ui.frame:SetFrameLevel(oldFrameLevel)
+    ui:ShowReal({ favorites = false })
+    ui:SetTab("buy")
+    ui.state:StopVisual()
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local rowCountBefore = ui.state:GetRowCount()
+    InputSim.simulateGamepadButton("PADDDOWN")
+    check(
+        "AH stay open: gamepad D-pad row navigation works while Blizzard AH is mouse-inert",
+        rowCountBefore > 1 and ui.state.cursor == 2,
+        tostring(rowCountBefore) .. "/" .. tostring(ui.state.cursor)
+    )
+    check(
+        "AH stay open: blocker sits above default Blizzard AH and below ActionHouse frame",
+        ui.blocker:GetFrameLevel() == 490
+            and ui.blocker:GetFrameLevel() > ahFrame:GetFrameLevel()
+            and ui.frame:GetFrameLevel() == 500,
+        tostring(ui.blocker:GetFrameLevel())
+            .. "/"
+            .. tostring(ahFrame:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.frame:GetFrameLevel())
+    )
+    local row = ui.list.rowFrames[1]
+    local targetIndex = row and row.dataIndex
+    ui.state:SetCursor(math.min(ui.state:GetRowCount(), 3))
+    ui:Refresh()
+    local hit = InputSim.hitTest({ ahFrame, ui.blocker, ui.frame })
+    check(
+        "AH stay open: ActionHouse row is topmost at its points under gamepad cursor hit testing",
+        row ~= nil and row:IsShown() and row:IsMouseEnabled() and hit == row,
+        tostring(hit and (hit.__name or hit.index)) .. "/" .. tostring(row and row.index)
+    )
+    local cursorBeforeClick = ui.state.cursor
+    InputSim.simulatePointer(hit or row)
+    InputSim.simulateClick(hit or row, "LeftButton")
+    check(
+        "AH stay open: gamepad cursor click on ActionHouse row selects it",
+        hit == row
+            and targetIndex ~= nil
+            and cursorBeforeClick ~= targetIndex
+            and ui.state.cursor == targetIndex
+            and ui:IsShown(),
+        tostring(hit == row)
+            .. "/"
+            .. tostring(cursorBeforeClick)
+            .. "/"
+            .. tostring(targetIndex)
+            .. "/"
+            .. tostring(ui.state.cursor)
+    )
+
+    ns.Gamepad.repeatButton = "PADDDOWN"
+    ns.Gamepad.repeatElapsed = 0.4
+    ns.Gamepad.repeatWait = 0.12
+    ns.Gamepad.held = { PADDDOWN = true }
+    local clickHandled = InputSim.simulateClick(ui.blocker, "LeftButton")
+    check(
+        "AH stay open: blocker swallows clicks and stops gamepad repeat",
+        clickHandled == true
+            and ns.Gamepad.repeatButton == nil
+            and next(ns.Gamepad.held) == nil
+            and ui.blocker:IsShown()
+            and ui.blocker:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and ui.blocker:GetFrameLevel() == 490
+            and ui.frame:GetFrameLevel() == 500
+            and ui.frame:GetFrameLevel() > ui.blocker:GetFrameLevel()
+            and ahFrame:IsShown()
+            and ahFrame.__hideCount == hidesBeforeShowReal,
+        tostring(clickHandled)
+            .. "/"
+            .. tostring(ns.Gamepad.repeatButton)
+            .. "/"
+            .. tostring(ui.blocker:GetFrameLevel())
+            .. "/"
+            .. tostring(ui.frame:GetFrameLevel())
+    )
+    ns.Gamepad.repeatButton = "PADDRIGHT"
+    ns.Gamepad.repeatElapsed = 0.4
+    ns.Gamepad.repeatWait = 0.12
+    ns.Gamepad.held = { PADDRIGHT = true }
+    local wheelHandled = InputSim.simulateWheel(ui.blocker, 1)
+    check(
+        "AH stay open: blocker swallows wheel and stops gamepad repeat",
+        wheelHandled == true
+            and ns.Gamepad.repeatButton == nil
+            and next(ns.Gamepad.held) == nil
+            and ui.blocker:IsShown()
+            and ahFrame:IsShown()
+            and ahFrame.__hideCount == hidesBeforeShowReal,
+        tostring(wheelHandled)
+            .. "/"
+            .. tostring(ns.Gamepad.repeatButton)
+            .. "/"
+            .. tostring(ahFrame.__hideCount - hidesBeforeShowReal)
+    )
+
+    ui:ShowBlizzard()
+    check(
+        "AH stay open: :blizzard restores normal Blizzard UI without hiding its frame",
+        ahFrame:IsShown()
+            and not ui:IsShown()
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal
+            and ns.Compat.ahOpen == true,
+        tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame.__hideCount - hidesBeforeShowReal)
+    )
+    checkBlizzardMouseRestored("AH stay open: :blizzard restores Blizzard AH mouse flags")
+    ui:ShowBlizzard()
+    checkBlizzardMouseRestored("AH stay open: repeated :blizzard leaves Blizzard AH mouse flags restored")
+
+    ns.Market.Available = function()
+        return true
+    end
+    ns.Market.MultiSearch = function()
+        return true
+    end
+    ahFrame.__shown = true
+    ns.Compat.ahOpen = true
+    ui:ShowReal({ favorites = false })
+    check(
+        "AH stay open: ShowAuctionator precondition keeps Blizzard AH open",
+        ahFrame:IsShown() and ahFrame.__hideCount == hidesBeforeShowReal,
+        tostring(ahFrame:IsShown())
+    )
+    checkBlizzardMouseDisabled("AH stay open: ShowAuctionator precondition disables Blizzard AH mouse")
+    check("AH stay open: ShowAuctionator switches", ui:ShowAuctionator() == true)
+    check(
+        "AH stay open: ShowAuctionator restores normal Blizzard UI without hiding its frame",
+        ahFrame:IsShown()
+            and not ui:IsShown()
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal,
+        tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame.__hideCount - hidesBeforeShowReal)
+    )
+    checkBlizzardMouseRestored("AH stay open: ShowAuctionator restores Blizzard AH mouse flags")
+
+    ahFrame.__shown = true
+    ns.Compat.ahOpen = true
+    ui:ShowReal({ favorites = false })
+    check(
+        "AH stay open: ShowAuctionatorSearch precondition keeps Blizzard AH open",
+        ahFrame:IsShown() and ahFrame.__hideCount == hidesBeforeShowReal,
+        tostring(ahFrame:IsShown())
+    )
+    checkBlizzardMouseDisabled("AH stay open: ShowAuctionatorSearch precondition disables Blizzard AH mouse")
+    check("AH stay open: ShowAuctionatorSearch switches", ui:ShowAuctionatorSearch("copper", true) == true)
+    check(
+        "AH stay open: ShowAuctionatorSearch restores normal Blizzard UI without hiding its frame",
+        ahFrame:IsShown()
+            and not ui:IsShown()
+            and ahFrame.__hideCount == hidesBeforeShowReal
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeShowReal,
+        tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame.__hideCount - hidesBeforeShowReal)
+    )
+    checkBlizzardMouseRestored("AH stay open: ShowAuctionatorSearch restores Blizzard AH mouse flags")
+    ns.Market.Available = oldMarketAvailable
+    ns.Market.MultiSearch = oldMarketMultiSearch
+
+    ahFrame.__shown = true
+    ns.Compat.ahOpen = true
+    ui:ShowReal({ favorites = false })
+    checkBlizzardMouseDisabled("AH stay open: CloseAH precondition disables Blizzard AH mouse")
+    local hidesBeforeClose = ahFrame.__hideCount
+    calls.closeAuctionHouse = nil
+    ui:CloseAH()
+    check(
+        "AH stay open: CloseAH closes the session explicitly without our code hiding Blizzard AH",
+        ahFrame:IsShown()
+            and not ui:IsShown()
+            and calls.closeAuctionHouse == true
+            and ahFrame.__hideCount == hidesBeforeClose,
+        tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(calls.closeAuctionHouse)
+            .. "/"
+            .. tostring(ahFrame.__hideCount - hidesBeforeClose)
+    )
+    checkBlizzardMouseRestored("AH stay open: CloseAH restores Blizzard AH mouse flags")
+
+    ui:Hide()
+    ahFrame.__shown = true
+    ns.Compat.ahOpen = false
+    local hidesBeforeEvents = ahFrame.__hideCount
+    local closesBeforeEvents = calls.closeAuctionHouseCount or 0
+    ns.db.autoShow = true
+    check(
+        "AH stay open: AUCTION_HOUSE_SHOW event dispatched",
+        InputSim.dispatchEvent("AUCTION_HOUSE_SHOW") > 0
+    )
+    check(
+        "AH stay open: AUCTION_HOUSE_SHOW tracks open and auto-shows ActionHouse without hiding Blizzard AH",
+        ns.Compat.ahOpen == true
+            and ns.Compat:IsAuctionHouseOpen() == true
+            and ui:IsShown()
+            and not ui.state.demo
+            and ahFrame:IsShown()
+            and ahFrame.__hideCount == hidesBeforeEvents
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeEvents,
+        tostring(ns.Compat.ahOpen)
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame:IsShown())
+            .. "/"
+            .. tostring(ahFrame.__hideCount - hidesBeforeEvents)
+    )
+    checkBlizzardMouseDisabled("AH stay open: AUCTION_HOUSE_SHOW re-applies Blizzard AH mouse suppression")
+    ns.db.autoShow = false
+    check(
+        "AH stay open: AUCTION_HOUSE_CLOSED event dispatched",
+        InputSim.dispatchEvent("AUCTION_HOUSE_CLOSED") > 0
+    )
+    check(
+        "AH stay open: AUCTION_HOUSE_CLOSED tracks closed and hides ActionHouse without touching Blizzard AH",
+        ns.Compat.ahOpen == false
+            and ns.Compat:IsAuctionHouseOpen() == false
+            and not ui:IsShown()
+            and ahFrame:IsShown()
+            and ahFrame.__hideCount == hidesBeforeEvents
+            and (calls.closeAuctionHouseCount or 0) == closesBeforeEvents,
+        tostring(ns.Compat.ahOpen)
+            .. "/"
+            .. tostring(ns.Compat:IsAuctionHouseOpen())
+            .. "/"
+            .. tostring(ui:IsShown())
+            .. "/"
+            .. tostring(ahFrame:IsShown())
+    )
+    checkBlizzardMouseRestored("AH stay open: AUCTION_HOUSE_CLOSED restores Blizzard AH mouse flags")
+    checkBlizzardMouseRestored("AH stay open: AUCTION_HOUSE_CLOSED leaves Blizzard AH mouse flags restored")
+    flushTimers()
+
+    ns.Gamepad:StopRepeat()
+    ui:Hide()
+    ahFrame.__shown = false
+    ahFrame:SetFrameStrata(oldBlizzardStrata)
+    ahFrame:SetFrameLevel(oldBlizzardLevel)
+    ui.blocker:SetFrameStrata(oldBlockerStrata)
+    ui.blocker:SetFrameLevel(oldBlockerLevel)
+    ui.frame:SetFrameStrata(oldFrameStrata)
+    ui.frame:SetFrameLevel(oldFrameLevel)
+    ns.db.autoShow = oldAutoShow
+    ns.Compat.ahOpen = oldAhOpen
+    calls.closeAuctionHouse = oldCloseAuctionHouse
+    calls.closeAuctionHouseCount = oldCloseAuctionHouseCount
+    flushTimers()
+end)()
 InputSim.runContractTests()
 InputSim.runGamepadContractTests()
 

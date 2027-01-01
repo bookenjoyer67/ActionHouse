@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.9
+
+- Keep Blizzard's auction house open while ActionHouse is displayed: block the ConsolePort/gamepad cursor from interacting with Blizzard AH widgets by making the Blizzard auction house frame and its descendants mouse-inert while ActionHouse is displayed, without hiding the frame (which triggers its close handler and closes the auction house session). Blocker stacking changes are reverted so ActionHouse's own gamepad navigation and cursor clicks keep working.
+- Stop held gamepad repeat only when the mapped controller state explicitly reports the button released; unavailable or unreadable state no longer cancels a hold.
+
 ## 1.1.8
 
 - Stop gamepad direction/trigger auto-repeat from scrolling endlessly when a release event is missed (for example with ConsolePort installed): repeat now verifies the physical button state each tick and stops on capture/focus loss, keyboard or mouse input, prompts, protected popups, scan lock, and controller disconnect.
