@@ -1193,6 +1193,13 @@ local files = {
     "Keymap.lua",
     "Memory.lua",
     "UpdateCheck.lua",
+    "CommandsCore.lua",
+    "CommandsPlugins.lua",
+    "CommandsBrowse.lua",
+    "CommandsAuction.lua",
+    "CommandsTargets.lua",
+    "CommandsHistory.lua",
+    "CommandsTheme.lua",
     "Commands.lua",
     "Core.lua",
 }

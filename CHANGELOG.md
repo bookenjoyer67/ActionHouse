@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split command definitions into per-domain tables under Commands*.lua, assembled in original order by Commands.lua (no behavior change).
 - Split Frame tutorial glue (UI/TutorialGlue.lua), detail/status/theme (UI/Detail.lua), Blizzard-AH shield (UI/BlizzardShield.lua), and protected actions (UI/Protected.lua) out of UI/Frame.lua (no behavior change).
 - Split SellForm widget construction/styling/layout (UI/SellFormLayout.lua) and keyboard/input handling (UI/SellFormInput.lua) out of UI/SellForm.lua (no behavior change).
 - Split Actions parsing/rules/repeat (ActionsParse.lua), plugin buy queue (ActionsPluginBuy.lua), and quote/kit callbacks (ActionsKits.lua) out of Actions.lua (no behavior change).

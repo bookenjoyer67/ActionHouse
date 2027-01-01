@@ -89,6 +89,78 @@ loadModule("Categories.lua")
 loadModule("ItemIndex.lua")
 loadModule("Filters.lua")
 loadModule("Scan.lua")
+loadModule("CommandsCore.lua")
+loadModule("CommandsPlugins.lua")
+loadModule("CommandsBrowse.lua")
+loadModule("CommandsAuction.lua")
+loadModule("CommandsTargets.lua")
+loadModule("CommandsHistory.lua")
+loadModule("CommandsTheme.lua")
+loadModule("Commands.lua")
+
+do
+    local expected = {
+        "help",
+        "tutorial",
+        "demo",
+        "probe",
+        "probedump",
+        "keytest",
+        "status",
+        "mem",
+        "throttle",
+        "reload",
+        "back",
+        "refresh",
+        "price",
+        "live",
+        "toggle",
+        "focus",
+        "q",
+        "blizzard",
+        "tab",
+        "sell",
+        "owned",
+        "bids",
+        "upgrades",
+        "settings",
+        "plugins",
+        "raise",
+        "search",
+        "filter",
+        "clear",
+        "sort",
+        "set",
+        "messages",
+        "version",
+        "update",
+        "buy",
+        "bid",
+        "post",
+        "cancel",
+        "more",
+        "auctionator",
+        "scan",
+        "want",
+        "wants",
+        "unwant",
+        "kits",
+        "kit",
+        "rules",
+        "history",
+        "filters",
+        "favorites",
+        "theme",
+    }
+    local names = ns.Commands:Complete("")
+    eq("command table count", #names, #expected)
+    eq("command table order", table.concat(names, ","), table.concat(expected, ","))
+    eq("command table first entry", names[1], "help")
+    eq("command table plugins entry", names[25], "plugins")
+    eq("command table buy entry", names[35], "buy")
+    eq("command table last entry", names[#names], "theme")
+    eq("command table alias lookup", ns.Commands:IsCoreCommand("hist"), true)
+end
 
 do
     local pluginNs = {}
