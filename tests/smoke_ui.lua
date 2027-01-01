@@ -1132,6 +1132,8 @@ local files = {
     "PluginsRegistry.lua",
     "PluginsTabs.lua",
     "Plugins.lua",
+    "HistoryStore.lua",
+    "HistoryAuctionator.lua",
     "History.lua",
     "Value.lua",
     "Targets.lua",

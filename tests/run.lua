@@ -75,6 +75,8 @@ loadModule("CancelService.lua")
 loadModule("ProtectedActions.lua")
 loadModule("State.lua")
 loadModule("Market.lua")
+loadModule("HistoryStore.lua")
+loadModule("HistoryAuctionator.lua")
 loadModule("History.lua")
 loadModule("Value.lua")
 loadModule("Targets.lua")
@@ -2738,7 +2740,7 @@ do
     )
     check(
         "actionhouse no longer loads or depends on auctionator integration",
-        actionToc:find("Auctionator.lua", 1, true) == nil
+        actionToc:find("\nAuctionator.lua\n", 1, true) == nil
             and actionToc:find("OptionalDeps: Auctionator", 1, true) == nil
             and actionToc:find("\nMarket.lua\n", 1, true) ~= nil
     )

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split History persistence/records (HistoryStore.lua) and Auctionator import/scan recording (HistoryAuctionator.lua) out of History.lua (no behavior change).
 - Split plugin registry/commands/events/settings (PluginsRegistry.lua) and main-tab handling (PluginsTabs.lua) out of Plugins.lua (no behavior change).
 - Split Filters panel construction/render (UI/FiltersLayout.lua) and inline editing/apply logic (UI/FiltersEdit.lua) out of UI/Filters.lua (no behavior change).
 - Split command definitions into per-domain tables under Commands*.lua, assembled in original order by Commands.lua (no behavior change).
