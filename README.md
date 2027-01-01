@@ -351,7 +351,7 @@ Source of truth: https://github.com/bookenjoyer67/ActionHouse
 lua5.1 tests/run.lua      # unit suite
 lua5.1 tests/smoke_ui.lua # headless UI walkthrough
 stylua --check .          # formatting
-selene Util/Money.lua Util/Keys.lua State.lua Demo.lua
+selene Util/Money.lua Util/Keys.lua Core/State.lua Core/Demo.lua
 ```
 
 `.pkgmeta` lists what is kept out of the release zip; `install.sh` reads that same list so a local install matches a downloaded release.
@@ -369,7 +369,7 @@ Commit and push the code you want to ship, then release from a clean `main` with
 `release.sh` requires `git`, Lua 5.1 (`lua5.1`), and an authenticated `gh` CLI. It checks that `main` is clean and synced with `origin`, verifies the version and GitHub setup, and then:
 
 1. Uses an existing `## x.y.z` section in `CHANGELOG.md`, or drafts one from commits since the previous release and opens it in your editor.
-2. Updates the version metadata in `ActionHouse.toc` and `Core.lua`, then runs the unit and UI smoke suites locally with that version before committing.
+2. Updates the version metadata in `ActionHouse.toc` and `Core/Core.lua`, then runs the unit and UI smoke suites locally with that version before committing.
 3. Commits the changelog and version metadata as `Release x.y.z`, then pushes `main`.
 4. Waits for CI on that commit. If CI fails, no tag is pushed; fix the issue, push, and rerun the same command.
 5. Creates and pushes the annotated `x.y.z` tag after CI passes.

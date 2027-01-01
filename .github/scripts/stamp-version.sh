@@ -29,17 +29,17 @@ if [[ "$(grep -c '^## Version:' "$deal_finder_toc")" -ne 1 ]]; then
     echo "Expected exactly one '## Version:' line in $deal_finder_toc" >&2
     exit 1
 fi
-if [[ "$(grep -c '^ns\.version = ' Core.lua)" -ne 1 ]]; then
-    echo "Expected exactly one 'ns.version =' assignment in Core.lua" >&2
+if [[ "$(grep -c '^ns\.version = ' Core/Core.lua)" -ne 1 ]]; then
+    echo "Expected exactly one 'ns.version =' assignment in Core/Core.lua" >&2
     exit 1
 fi
 
 sed -i -E "s/^## Version:.*/## Version: ${version}/" ActionHouse.toc "$auctionator_toc" "$cheap_upgrades_toc" "$deal_finder_toc"
-sed -i -E "s/^ns\.version = .*/ns.version = \"${version}\"/" Core.lua
+sed -i -E "s/^ns\.version = .*/ns.version = \"${version}\"/" Core/Core.lua
 
 grep -qx "## Version: ${version}" ActionHouse.toc
 grep -qx "## Version: ${version}" "$auctionator_toc"
 grep -qx "## Version: ${version}" "$cheap_upgrades_toc"
 grep -qx "## Version: ${version}" "$deal_finder_toc"
-grep -qx "ns.version = \"${version}\"" Core.lua
-echo "Stamped ActionHouse ${version} into ActionHouse.toc, $auctionator_toc, $cheap_upgrades_toc, $deal_finder_toc, and Core.lua"
+grep -qx "ns.version = \"${version}\"" Core/Core.lua
+echo "Stamped ActionHouse ${version} into ActionHouse.toc, $auctionator_toc, $cheap_upgrades_toc, $deal_finder_toc, and Core/Core.lua"

@@ -74,7 +74,7 @@ keyboard input. Do not add controller-specific navigation to panels.
 
 ## Focus and precedence
 
-Key precedence is fixed in `Keymap.lua`:
+Key precedence is fixed in `Core/Keymap.lua`:
 
 1. Scan lock, key-test and paused modes.
 2. Open prompt or a numeric/text editor (the editor owns every key).

@@ -28,7 +28,7 @@ fi
 for required in \
     ActionHouse/ActionHouse.toc \
     ActionHouse/Bindings.xml \
-    ActionHouse/Core.lua \
+    ActionHouse/Core/Core.lua \
     ActionHouse_Auctionator/ActionHouse_Auctionator.toc \
     ActionHouse_Auctionator/Auctionator.lua \
     ActionHouse_Auctionator/Scan.lua \
@@ -105,12 +105,12 @@ if [[ "$deal_finder_default_state" != "disabled" ]]; then
 fi
 
 toc_version="$(unzip -p "$zipfile" ActionHouse/ActionHouse.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"
-core_version="$(unzip -p "$zipfile" ActionHouse/Core.lua | tr -d '\r' | sed -n -E 's/^ns\.version = "([^"]+)"$/\1/p')"
+core_version="$(unzip -p "$zipfile" ActionHouse/Core/Core.lua | tr -d '\r' | sed -n -E 's/^ns\.version = "([^"]+)"$/\1/p')"
 auctionator_version="$(unzip -p "$zipfile" ActionHouse_Auctionator/ActionHouse_Auctionator.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"
 cheap_upgrades_version="$(unzip -p "$zipfile" ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"
 deal_finder_version="$(unzip -p "$zipfile" ActionHouse_DealFinder/ActionHouse_DealFinder.toc | tr -d '\r' | sed -n -E 's/^## Version:[[:space:]]*//p')"
 if [[ -z "$toc_version" || "$toc_version" != "$core_version" ]]; then
-    echo "Version mismatch in ActionHouse: TOC='$toc_version', Core.lua='$core_version'" >&2
+    echo "Version mismatch in ActionHouse: TOC='$toc_version', Core/Core.lua='$core_version'" >&2
     exit 1
 fi
 if [[ -z "$auctionator_version" || "$auctionator_version" != "$toc_version" ]]; then

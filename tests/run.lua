@@ -21,7 +21,7 @@ local function eq(name, actual, expected)
     check(name, actual == expected, string.format("expected %s, got %s", tostring(expected), tostring(actual)))
 end
 
-loadModule("Compat.lua")
+loadModule("Core/Compat.lua")
 _G.GetNormalizedRealmName = function()
     return nil
 end
@@ -71,29 +71,29 @@ end
 loadModule("Util/Money.lua")
 loadModule("Util/Keys.lua")
 loadModule("Util/Gamepad.lua")
-loadModule("CancelService.lua")
-loadModule("ProtectedActions.lua")
-loadModule("State.lua")
-loadModule("Market.lua")
+loadModule("Core/CancelService.lua")
+loadModule("Core/ProtectedActions.lua")
+loadModule("Core/State.lua")
+loadModule("Core/Market.lua")
 loadModule("History/HistoryStore.lua")
 loadModule("History/HistoryAuctionator.lua")
 loadModule("History/History.lua")
-loadModule("Value.lua")
-loadModule("Targets.lua")
-loadModule("Kits.lua")
+loadModule("Core/Value.lua")
+loadModule("Core/Targets.lua")
+loadModule("Core/Kits.lua")
 loadModule("Actions/ActionsParse.lua")
 loadModule("Actions/ActionsPluginBuy.lua")
 loadModule("Actions/ActionsKits.lua")
 loadModule("Actions/Actions.lua")
-loadModule("Demo.lua")
+loadModule("Core/Demo.lua")
 loadModule("Tutorial/TutorialLessons.lua")
 loadModule("Tutorial/TutorialPresentation.lua")
 loadModule("Tutorial/Tutorial.lua")
-loadModule("CategoryData.lua")
-loadModule("Categories.lua")
-loadModule("ItemIndex.lua")
-loadModule("Filters.lua")
-loadModule("Scan.lua")
+loadModule("Core/CategoryData.lua")
+loadModule("Core/Categories.lua")
+loadModule("Core/ItemIndex.lua")
+loadModule("Core/Filters.lua")
+loadModule("Core/Scan.lua")
 loadModule("Commands/CommandsCore.lua")
 loadModule("Commands/CommandsPlugins.lua")
 loadModule("Commands/CommandsBrowse.lua")
@@ -2125,7 +2125,7 @@ do
     ns.UpdateCheck = { applied = false, ApplySetting = function(self)
         self.applied = true
     end }
-    loadModule("Settings.lua")
+    loadModule("Core/Settings.lua")
     loadModule("Plugins/PluginsRegistry.lua")
     loadModule("Plugins/PluginsTabs.lua")
     loadModule("Plugins/Plugins.lua")
@@ -2745,7 +2745,7 @@ do
         "actionhouse no longer loads or depends on auctionator integration",
         actionToc:find("\nAuctionator.lua\n", 1, true) == nil
             and actionToc:find("OptionalDeps: Auctionator", 1, true) == nil
-            and actionToc:find("\nMarket.lua\n", 1, true) ~= nil
+            and actionToc:find("\nCore/Market.lua\n", 1, true) ~= nil
     )
     local auctionatorToc = readFile("ActionHouse_Auctionator/ActionHouse_Auctionator.toc")
     check(

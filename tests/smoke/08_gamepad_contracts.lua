@@ -828,7 +828,7 @@ function InputSim.runContractTests()
         end
     end
     local navigationFiles = {
-        ["Keymap.lua"] = true,
+        ["Core/Keymap.lua"] = true,
         ["UI/SettingsEdit.lua"] = true,
         ["UI/Filters.lua"] = true,
         ["UI/PanelNavigation.lua"] = true,
