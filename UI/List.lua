@@ -425,6 +425,7 @@ function List:SetColumns(spec)
     if self.columns == spec then
         return
     end
+    self:EndMouseDrag()
     self.columns = spec
 end
 
@@ -483,9 +484,6 @@ local function canUseRowMouse(self)
     if not ui or not ui.IsShown or not ui:IsShown() then
         return false
     end
-    if ui.IsScanLocked and ui:IsScanLocked() then
-        return false
-    end
     if ui.IsPromptOpen and ui:IsPromptOpen() then
         return false
     end
@@ -526,9 +524,9 @@ function List:StartMouseDrag(index)
     if self.mouseDrag then
         self.mouseDrag.origin = index
         self.mouseDrag.visual = false
-        return
+    else
+        self.mouseDrag = { origin = index, visual = false }
     end
-    self.mouseDrag = { origin = index, visual = false }
     if self.frame and self.frame.SetScript then
         self.frame:SetScript("OnUpdate", function()
             self:UpdateMouseDrag()
@@ -558,10 +556,10 @@ end
 function List:ExtendMouseDrag(index)
     local drag = self.mouseDrag
     local state = self.state
-    if not drag or not index or not canUseRowMouse(self) then
+    if not drag then
         return
     end
-    if not mouseLeftDown() then
+    if not index or not canUseRowMouse(self) or not mouseLeftDown() then
         self:EndMouseDrag()
         return
     end
@@ -578,6 +576,9 @@ function List:ExtendMouseDrag(index)
 end
 
 function List:HandleRowMouseDown(row, button)
+    -- Any new press supersedes a drag whose mouse-up was lost (row refreshed,
+    -- cursor moved off the row, or focus changed between down and up).
+    self:EndMouseDrag()
     local index = row and row.dataIndex
     if not index or not canUseRowMouse(self) then
         return
@@ -586,10 +587,7 @@ function List:HandleRowMouseDown(row, button)
         self:SelectRow(index, true)
         self:StartMouseDrag(index)
     elseif ns.Keys.IsRightClick(button) then
-        self:EndMouseDrag()
         self:HandleRowRightClick(index)
-    elseif ns.Keys.IsMiddleClick(button) then
-        self:EndMouseDrag()
     end
 end
 
@@ -600,7 +598,14 @@ function List:HandleRowMouseUp(_, button)
 end
 
 function List:HandleRowDragEnter(row)
-    if self.mouseDrag and row and row.dataIndex then
+    if not self.mouseDrag then
+        return
+    end
+    if not canUseRowMouse(self) or not mouseLeftDown() then
+        self:EndMouseDrag()
+        return
+    end
+    if row and row.dataIndex then
         self:ExtendMouseDrag(row.dataIndex)
     end
 end
@@ -721,8 +726,8 @@ function List:CreateRow(index)
     nameBoxEdge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
     nameBoxEdge("TOPLEFT", "BOTTOMLEFT", 1, nil)
     nameBoxEdge("TOPRIGHT", "BOTTOMRIGHT", 1, nil)
-    -- The name overlay keeps its default mouse-disabled state so left/right/
-    -- middle clicks always reach the row handler; it still owns wheel forwarding.
+    -- The name overlay stays click-transparent so left/right/middle clicks
+    -- always reach the row handler; it still owns wheel forwarding.
     row.nameBox:EnableMouseWheel(true)
     row.nameBox:SetScript("OnMouseWheel", function(_, delta)
         self:HandleWheel(delta)
@@ -741,6 +746,9 @@ function List:CreateRow(index)
             end
         end
     end)
+    -- Setting OnEnter/OnLeave scripts implicitly enables mouse clicks in WoW;
+    -- disable mouse again so nameBox remains click-through to the row.
+    row.nameBox:EnableMouse(false)
     row.nameBox:Hide()
 
     row.texts = {}
@@ -805,9 +813,6 @@ function List:CreateRow(index)
     self:LayoutRow(row)
     if ns.UI and ns.UI.BindKeyFocus then
         ns.UI:BindKeyFocus(row)
-        if row.nameBox then
-            ns.UI:BindKeyFocus(row.nameBox)
-        end
     end
     row.render = {
         text = {},
@@ -838,6 +843,9 @@ function List:GetRowsVisible()
 end
 
 function List:Refresh()
+    if self.mouseDrag and not mouseLeftDown() then
+        self:EndMouseDrag()
+    end
     local width = math.max(1, self:GetWidth())
     local height = math.max(1, self:GetHeight())
     local scale = ns.Fonts:GetScale()

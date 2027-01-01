@@ -12,6 +12,12 @@ local favoriteMaxed = false
 local keyInfoDelayedFor = nil
 
 local function newObject(kind, name)
+    local mouseImplyScripts = {
+        OnEnter = true,
+        OnLeave = true,
+        OnMouseDown = true,
+        OnMouseUp = true,
+    }
     local obj = {
         __kind = kind,
         __name = name,
@@ -72,6 +78,9 @@ local function newObject(kind, name)
         end,
         SetScript = function(self, script, handler)
             self.__scripts[script] = handler
+            if handler and mouseImplyScripts[script] then
+                self.__mouseEnabled = true
+            end
         end,
         GetScript = function(self, script)
             return self.__scripts[script]
@@ -79,6 +88,21 @@ local function newObject(kind, name)
         HookScript = function(self, script, handler)
             self.__hooks[script] = self.__hooks[script] or {}
             table.insert(self.__hooks[script], handler)
+            local hooked = rawget(self, "__hookKinds")
+            if not hooked then
+                hooked = {}
+                rawset(self, "__hookKinds", hooked)
+            end
+            if
+                handler
+                and mouseImplyScripts[script]
+                and rawget(self, "__mouseEnabled") ~= false
+                and not self.__scripts[script]
+                and not hooked[script]
+            then
+                self.__mouseEnabled = true
+            end
+            hooked[script] = true
         end,
         RegisterForClicks = function(self, ...)
             self.__clicks = { ... }
@@ -1580,7 +1604,7 @@ function InputSim.simulatePointer(frame)
         InputSim.fire(frame, "OnEnter")
     end
 end
-function InputSim.simulateClick(frame, button)
+function InputSim.simulateMouseDown(frame, button)
     button = button or "LeftButton"
     if InputSim.pointer ~= frame then
         InputSim.simulatePointer(frame)
@@ -1596,10 +1620,29 @@ function InputSim.simulateClick(frame, button)
         end
         InputSim.hooks(ancestor, "OnMouseDown", button)
     end
-    if InputSim.fire(frame, "OnMouseUp", button) == true then
+    return handled
+end
+function InputSim.simulateMouseUp(frame, button)
+    button = button or "LeftButton"
+    local handled = false
+    local chain = {}
+    InputSim.walk(frame, function(ancestor)
+        chain[#chain + 1] = ancestor
+    end)
+    for _, ancestor in ipairs(chain) do
+        if InputSim.fire(ancestor, "OnMouseUp", button) == true then
+            handled = true
+        end
+        InputSim.hooks(ancestor, "OnMouseUp", button)
+    end
+    return handled
+end
+function InputSim.simulateClick(frame, button)
+    button = button or "LeftButton"
+    local handled = InputSim.simulateMouseDown(frame, button)
+    if InputSim.simulateMouseUp(frame, button) then
         handled = true
     end
-    InputSim.hooks(frame, "OnMouseUp", button)
     if frame.__scripts and frame.__scripts.OnClick then
         if InputSim.fire(frame, "OnClick", button) == true then
             handled = true
@@ -17748,6 +17791,392 @@ end)()
     ns.Compat.ahOpen = oldAhOpen
     flushTimers()
 end)()
+-- Rapid row clicks remain reliable: the scan lock never gates plain row
+-- selection, stale drag state self-heals, row overlays stay click-through, and
+-- every interactive ActionHouse widget stays above the blocker level.
+;(function()
+    local ui = ns.UI
+    local ahFrame = _G.AuctionHouseFrame
+    local oldAutoShow = ns.db.autoShow
+    local oldAhOpen = ns.Compat.ahOpen
+    local oldFrameLevel = ui.frame:GetFrameLevel()
+    local oldFrameStrata = ui.frame:GetFrameStrata()
+    local oldBlockerLevel = ui.blocker:GetFrameLevel()
+    local oldBlockerStrata = ui.blocker:GetFrameStrata()
+    local oldBlizzardLevel = ahFrame:GetFrameLevel()
+    local oldBlizzardStrata = ahFrame:GetFrameStrata()
+    local oldAuctionator = rawget(_G, "Auctionator")
+    local scanProbeFrame = { doingFullScan = false }
+    _G.Auctionator = {
+        State = {
+            IncrementalScanFrameRef = scanProbeFrame,
+        },
+    }
+
+    local function findRow(dataIndex)
+        for _, frame in ipairs(ui.list.rowFrames) do
+            if frame:IsShown() and frame.dataIndex == dataIndex then
+                return frame
+            end
+        end
+    end
+    local function modalCleanup()
+        if ui.confirm and ui.confirm:IsShown() then
+            ui.confirm:Resolve(false)
+        end
+        if ui.sellForm and ui.sellForm:IsShown() then
+            ui.sellForm:Hide()
+        end
+        if ns.Sell and ns.Sell.form then
+            ns.Sell:CloseForm()
+        end
+        if ui:IsPromptOpen() then
+            ui.prompt:Close()
+        end
+    end
+    local function mouseEnabledDescendant(frame)
+        local children = frame.GetChildren and frame:GetChildren() or {}
+        for _, child in ipairs(children) do
+            if child.IsMouseEnabled and child:IsMouseEnabled() then
+                return child
+            end
+            local nested = mouseEnabledDescendant(child)
+            if nested then
+                return nested
+            end
+        end
+    end
+    local function badInteractiveLevel(frame, blockerLevel)
+        if frame ~= ui.blocker and frame.IsMouseEnabled and frame:IsMouseEnabled() and frame.GetFrameLevel then
+            if frame:GetFrameLevel() <= blockerLevel then
+                return frame
+            end
+        end
+        local children = frame.GetChildren and frame:GetChildren() or {}
+        for _, child in ipairs(children) do
+            local bad = badInteractiveLevel(child, blockerLevel)
+            if bad then
+                return bad
+            end
+        end
+    end
+
+    ns.db.autoShow = false
+    ns.Compat.ahOpen = true
+    ahFrame.__shown = true
+    if ui:IsShown() then
+        ui:Hide()
+    end
+    flushTimers()
+    modalCleanup()
+    ui:ShowReal({ favorites = false })
+    flushTimers()
+    scanProbeFrame.doingFullScan = false
+    ns.Scan:Poll()
+    ns.Scan:Poll()
+    ui:SyncScanState()
+    flushTimers()
+    ui:SetTab("buy")
+    ui.state:StopVisual()
+    ui.state.mode = "NORMAL"
+    local sourceRows = ns.Demo.GetRows("buy")
+    local rows = {}
+    for index = 1, 14 do
+        local source = sourceRows[((index - 1) % #sourceRows) + 1]
+        local copy = {}
+        for key, value in pairs(source) do
+            copy[key] = value
+        end
+        copy.id = index
+        copy.name = (source.name or "Item") .. " " .. index
+        rows[index] = copy
+    end
+    ui.state:SetRows(rows, true)
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    flushTimers()
+
+    local overlayBad
+    for _, frame in ipairs(ui.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex then
+            if frame.nameBox and frame.nameBox:IsMouseEnabled() then
+                overlayBad = frame.nameBox
+            end
+            local childBad = mouseEnabledDescendant(frame)
+            if childBad then
+                overlayBad = childBad
+            end
+        end
+    end
+    check(
+        "rapid clicks: row children and commodity name overlay stay click-transparent",
+        overlayBad == nil,
+        tostring(overlayBad)
+    )
+
+    local nameBoxRow
+    for _, frame in ipairs(ui.list.rowFrames) do
+        if frame:IsShown() and frame.dataIndex and frame.nameBox and frame.nameBox:IsShown() then
+            nameBoxRow = frame
+            break
+        end
+    end
+    ui.state:SetCursor(5)
+    ui:Refresh()
+    local nameBoxClickRow = nameBoxRow and findRow(nameBoxRow.dataIndex)
+    if nameBoxClickRow then
+        InputSim.simulateClick(nameBoxClickRow.nameBox, "LeftButton")
+    end
+    check(
+        "rapid clicks: left click over a commodity name overlay selects its row",
+        nameBoxClickRow ~= nil
+            and ui.state.cursor == nameBoxClickRow.dataIndex
+            and ui.state.mode == "NORMAL"
+            and ui.list.mouseDrag == nil,
+        tostring(nameBoxClickRow and nameBoxClickRow.dataIndex)
+            .. "/"
+            .. tostring(ui.state.cursor)
+            .. "/"
+            .. tostring(ui.list.mouseDrag)
+    )
+
+    local rapidTargets = { 2, 4, 6, 3, 5, 7, 9, 1, 8, 10 }
+    local rapidOk = true
+    local rapidDetail = ""
+    for _, target in ipairs(rapidTargets) do
+        local row = findRow(target)
+        if not row then
+            rapidOk = false
+            rapidDetail = "missing:" .. tostring(target)
+            break
+        end
+        InputSim.simulateClick(row, "LeftButton")
+        if
+            ui.state.cursor ~= target
+            or ui.state.mode ~= "NORMAL"
+            or ui.list.mouseDrag ~= nil
+            or ui.list.frame:GetScript("OnUpdate") ~= nil
+        then
+            rapidOk = false
+            rapidDetail = tostring(target)
+                .. "/"
+                .. tostring(ui.state.cursor)
+                .. "/"
+                .. tostring(ui.state.mode)
+                .. "/"
+                .. tostring(ui.list.mouseDrag)
+            break
+        end
+    end
+    check(
+        "rapid clicks: ten consecutive left clicks select each clicked row immediately",
+        rapidOk,
+        rapidDetail
+    )
+
+    local originalContext = ui.MouseContextAction
+    local contextCount = 0
+    ui.MouseContextAction = function()
+        contextCount = contextCount + 1
+    end
+    local originalOnKey = ns.Keymap.OnKey
+    local middleCount = 0
+    ns.Keymap.OnKey = function(keymap, token, raw, isRepeat)
+        if token == "Backspace" and raw == "MIDDLE" then
+            middleCount = middleCount + 1
+            return true
+        end
+        return originalOnKey(keymap, token, raw, isRepeat)
+    end
+    local interleaveTargets = { 3, 6, 9, 2, 7 }
+    local interleaveOk = true
+    local interleaveDetail = ""
+    for index, target in ipairs(interleaveTargets) do
+        local row = findRow(target)
+        InputSim.simulateClick(row, "RightButton")
+        local midTarget = (target % 14) + 1
+        local midRow = findRow(midTarget)
+        InputSim.simulateClick(midRow, "MiddleButton")
+        if
+            not row
+            or not midRow
+            or ui.state.cursor ~= target
+            or ui.state.mode ~= "NORMAL"
+            or contextCount ~= index
+            or middleCount ~= index
+            or ui.list.mouseDrag ~= nil
+        then
+            interleaveOk = false
+            interleaveDetail = tostring(target)
+                .. "/"
+                .. tostring(ui.state.cursor)
+                .. "/"
+                .. tostring(contextCount)
+                .. "/"
+                .. tostring(middleCount)
+                .. "/"
+                .. tostring(ui.list.mouseDrag)
+            break
+        end
+    end
+    ui.MouseContextAction = originalContext
+    ns.Keymap.OnKey = originalOnKey
+    check(
+        "rapid clicks: interspersed right and middle clicks all register once",
+        interleaveOk,
+        interleaveDetail
+    )
+
+    ui.state:StopVisual()
+    ui.state.mode = "NORMAL"
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    local dragRow1 = findRow(1)
+    local dragRow2 = findRow(2)
+    mouseLeftDown = true
+    InputSim.simulateMouseDown(dragRow1, "LeftButton")
+    local preLostUp = ui.list.mouseDrag ~= nil
+    mouseLeftDown = false
+    InputSim.simulatePointer(dragRow2)
+    check(
+        "rapid clicks: drag state self-heals after a lost mouse-up on row enter",
+        preLostUp
+            and ui.list.mouseDrag == nil
+            and ui.state.mode == "NORMAL"
+            and ui.state.visualAnchor == nil
+            and ui.state.cursor == 1,
+        tostring(preLostUp)
+            .. "/"
+            .. tostring(ui.list.mouseDrag)
+            .. "/"
+            .. tostring(ui.state.mode)
+            .. "/"
+            .. tostring(ui.state.cursor)
+    )
+    InputSim.simulateClick(dragRow2, "LeftButton")
+    check(
+        "rapid clicks: next left click selects normally after lost mouse-up",
+        ui.state.cursor == 2 and ui.state.mode == "NORMAL" and ui.list.mouseDrag == nil,
+        tostring(ui.state.cursor) .. "/" .. tostring(ui.state.mode) .. "/" .. tostring(ui.list.mouseDrag)
+    )
+    mouseLeftDown = true
+    InputSim.simulateMouseDown(dragRow1, "LeftButton")
+    mouseLeftDown = false
+    ui:Refresh()
+    check(
+        "rapid clicks: refresh clears a stale drag when the left button is released",
+        ui.list.mouseDrag == nil and ui.list.frame:GetScript("OnUpdate") == nil,
+        tostring(ui.list.mouseDrag)
+    )
+
+    ui.state:StopVisual()
+    ui.state.mode = "NORMAL"
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    dragRow1 = findRow(1)
+    ui:Refresh()
+    dragRow1 = findRow(1)
+    InputSim.simulatePointer(dragRow1)
+    mouseLeftDown = true
+    InputSim.simulateMouseDown(dragRow1, "LeftButton")
+    mouseLeftDown = false
+    local staleBeforePress = ui.list.mouseDrag ~= nil
+    InputSim.simulateMouseDown(dragRow1, "LeftButton")
+    local freshDrag = ui.list.mouseDrag
+    InputSim.simulateMouseUp(dragRow1, "LeftButton")
+    check(
+        "rapid clicks: new mousedown replaces a stale drag and plain click ends clean",
+        staleBeforePress
+            and freshDrag ~= nil
+            and ui.list.mouseDrag == nil
+            and ui.state.mode == "NORMAL"
+            and ui.state.cursor == 1,
+        tostring(staleBeforePress)
+            .. "/"
+            .. tostring(freshDrag ~= nil)
+            .. "/"
+            .. tostring(ui.list.mouseDrag)
+            .. "/"
+            .. tostring(ui.state.mode)
+    )
+
+    ui.state:StopVisual()
+    ui.state.mode = "NORMAL"
+    ui.state:SetCursor(1)
+    ui:Refresh()
+    scanProbeFrame.doingFullScan = true
+    ns.Scan:Poll()
+    ui:SyncScanState()
+    flushTimers()
+    local lockedForClick = ui:IsScanLocked()
+    local scanRow = findRow(4)
+    InputSim.simulateClick(scanRow, "LeftButton")
+    check(
+        "rapid clicks: row selection still works while scan lock state is active",
+        lockedForClick
+            and scanRow ~= nil
+            and ui.state.cursor == 4
+            and ui.state.mode == "NORMAL"
+            and ui.list.mouseDrag == nil,
+        tostring(lockedForClick)
+            .. "/"
+            .. tostring(ui.state.cursor)
+            .. "/"
+            .. tostring(ui.state.mode)
+            .. "/"
+            .. tostring(ui.list.mouseDrag)
+    )
+    scanProbeFrame.doingFullScan = false
+    ns.Scan:Poll()
+    ui:SyncScanState()
+    flushTimers()
+
+    local blockerLevel = ui.blocker:GetFrameLevel()
+    local badWidget = badInteractiveLevel(ui.frame, blockerLevel)
+    local shieldBad = ui.scanShield
+        and ui.scanShield:IsMouseEnabled()
+        and ui.scanShield:GetFrameLevel() <= blockerLevel
+        and ui.scanShield
+    local levelRow = findRow(1)
+    check(
+        "rapid clicks: every interactive ActionHouse widget sits above the blocker",
+        badWidget == nil
+            and not shieldBad
+            and blockerLevel == 999
+            and ui.frame:GetFrameLevel() == 1000
+            and levelRow ~= nil
+            and levelRow:GetFrameLevel() > blockerLevel
+            and levelRow.nameBox:GetFrameLevel() > blockerLevel,
+        tostring(badWidget)
+            .. "/"
+            .. tostring(shieldBad)
+            .. "/"
+            .. tostring(blockerLevel)
+            .. "/"
+            .. tostring(ui.frame:GetFrameLevel())
+            .. "/"
+            .. tostring(levelRow and levelRow:GetFrameLevel())
+            .. "/"
+            .. tostring(levelRow and levelRow.nameBox and levelRow.nameBox:GetFrameLevel())
+    )
+
+    mouseLeftDown = false
+    modalCleanup()
+    ui:Hide()
+    flushTimers()
+    ahFrame.__shown = false
+    ahFrame:SetFrameStrata(oldBlizzardStrata)
+    ahFrame:SetFrameLevel(oldBlizzardLevel)
+    ui.blocker:SetFrameStrata(oldBlockerStrata)
+    ui.blocker:SetFrameLevel(oldBlockerLevel)
+    ui.frame:SetFrameStrata(oldFrameStrata)
+    ui.frame:SetFrameLevel(oldFrameLevel)
+    rawset(_G, "Auctionator", oldAuctionator)
+    ns.db.autoShow = oldAutoShow
+    ns.Compat.ahOpen = oldAhOpen
+    flushTimers()
+end)()
+
 InputSim.runContractTests()
 InputSim.runGamepadContractTests()
 

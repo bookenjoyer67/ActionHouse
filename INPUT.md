@@ -128,12 +128,20 @@ handling cannot close Blizzard's auction house behind ActionHouse.
   direct digit typed while its row or value box is hovered.
 - List row children (`nameBox`, text regions) are click-transparent and forward
   wheel events to the list scroll handler (including `Ctrl`+wheel zoom); do not
-  rely on wheel bubbling from a child frame to its parent. `Esc` or middle-click
-  closes the open prompt (including the buy quantity prompt) without closing the
-  auction house and restores key-catcher focus. In the buy quantity prompt,
-  pressing `Backspace` twice within 0.5 seconds also closes only the prompt and
-  restores key-catcher focus; a single `Backspace` still edits the text, and
-  search or command prompts keep normal Backspace editing.
+  rely on wheel bubbling from a child frame to its parent. Because setting
+  `OnEnter`/`OnLeave`/`OnMouseDown`/`OnMouseUp` scripts implicitly enables
+  mouse clicks in WoW, explicitly keep click-through row overlays disabled
+  after installing any hover scripts and do not bind key-focus hooks to them.
+  `Esc` or middle-click closes the open prompt (including the buy quantity
+  prompt) without closing the auction house and restores key-catcher focus. In
+  the buy quantity prompt, pressing `Backspace` twice within 0.5 seconds also
+  closes only the prompt and restores key-catcher focus; a single `Backspace`
+  still edits the text, and search or command prompts keep normal Backspace
+  editing.
+- Plain row mouse selection is never gated by the background scan lock state;
+  only prompts and modal modes block row mouse input. A new mouse press, a
+  list refresh, or a row enter after the left button is released cancels any
+  stale drag state so a plain click always selects immediately.
 - While ActionHouse is shown live, its root frame is created at a high
   `FULLSCREEN_DIALOG` frame level before any children/panels, and its
   full-screen blocker is created one level below the root. Every row, panel,
