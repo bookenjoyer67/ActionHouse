@@ -46,6 +46,10 @@ AuctionCommodity.lua
 AuctionBuyout.lua
 AuctionEvents.lua
 Auction.lua
+SellPricing.lua
+SellBags.lua
+SellFields.lua
+SellPost.lua
 Sell.lua
 ManageNotices.lua
 ManageMarket.lua
