@@ -1163,6 +1163,8 @@ local files = {
     "UI/Snapshots.lua",
     "UI/ThemeEffects.lua",
     "UI/UpdateDriver.lua",
+    "UI/Panels.lua",
+    "UI/Dialogs.lua",
     "UI/Frame.lua",
     "Keymap.lua",
     "Memory.lua",
