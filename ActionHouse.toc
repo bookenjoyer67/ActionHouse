@@ -84,6 +84,10 @@ UI/ThemeEffects.lua
 UI/UpdateDriver.lua
 UI/Panels.lua
 UI/Dialogs.lua
+UI/TutorialGlue.lua
+UI/Detail.lua
+UI/BlizzardShield.lua
+UI/Protected.lua
 UI/Frame.lua
 Keymap.lua
 Memory.lua
