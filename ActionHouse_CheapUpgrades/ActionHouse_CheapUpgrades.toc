@@ -10,4 +10,6 @@
 ## AllowLoadGameType: camelot
 ## X-Compatible-With: forever
 
+UpgradeModel.lua
+UpgradePage.lua
 ActionHouse_CheapUpgrades.lua

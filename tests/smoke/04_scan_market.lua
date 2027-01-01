@@ -1310,9 +1310,14 @@ do
         tostring(ns.UI.messageText)
     )
     local pluginNamespace = {}
-    local pluginChunk, pluginErr = loadfile("ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.lua")
-    assert(pluginChunk, "ActionHouse_CheapUpgrades.lua: " .. tostring(pluginErr))
-    pluginChunk("ActionHouse_CheapUpgrades", pluginNamespace)
+    local function loadCheapUpgradesFile(path)
+        local chunk, err = loadfile(path)
+        assert(chunk, path .. ": " .. tostring(err))
+        chunk("ActionHouse_CheapUpgrades", pluginNamespace)
+    end
+    loadCheapUpgradesFile("ActionHouse_CheapUpgrades/UpgradeModel.lua")
+    loadCheapUpgradesFile("ActionHouse_CheapUpgrades/UpgradePage.lua")
+    loadCheapUpgradesFile("ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.lua")
     check(
         "standalone cheap upgrades plugin registers through ActionHouseAPI",
         ns.Plugins:Get("actionhouse.cheap-upgrades") ~= nil

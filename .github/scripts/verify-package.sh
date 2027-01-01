@@ -33,6 +33,8 @@ for required in \
     ActionHouse_Auctionator/Auctionator.lua \
     ActionHouse_Auctionator/Scan.lua \
     ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.toc \
+    ActionHouse_CheapUpgrades/UpgradeModel.lua \
+    ActionHouse_CheapUpgrades/UpgradePage.lua \
     ActionHouse_CheapUpgrades/ActionHouse_CheapUpgrades.lua \
     ActionHouse_DealFinder/ActionHouse_DealFinder.toc \
     ActionHouse_DealFinder/Deals.lua \
