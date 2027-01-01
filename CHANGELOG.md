@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split Frame construction (UI/Framework.lua), tabs (UI/Tabs.lua), and show/hide/demo/event lifecycle (UI/Lifecycle.lua) out of UI/Frame.lua (no behavior change).
 - Split Categories.lua (no behavior change).
 - Split UI/Board.lua into smaller board modules (no behavior change).
 - Split UI/Panel.lua into smaller panel modules (no behavior change).
