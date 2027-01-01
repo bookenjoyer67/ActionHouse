@@ -3517,6 +3517,8 @@ do
     }
     for _, path in ipairs({
         "AuctionCommodity.lua",
+        "AuctionOwnCancel.lua",
+        "AuctionPrompts.lua",
         "AuctionBuyout.lua",
         "AuctionEvents.lua",
         "Auction.lua",

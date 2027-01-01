@@ -1371,6 +1371,8 @@ files = {
     "AuctionQuery.lua",
     "AuctionRows.lua",
     "AuctionCommodity.lua",
+    "AuctionOwnCancel.lua",
+    "AuctionPrompts.lua",
     "AuctionBuyout.lua",
     "AuctionEvents.lua",
     "Auction.lua",

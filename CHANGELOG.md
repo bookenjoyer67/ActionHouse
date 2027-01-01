@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split own-cancel job flow (AuctionOwnCancel.lua) and buyout/bid prompts (AuctionPrompts.lua) out of AuctionBuyout.lua (no behavior change).
 - Split tests/smoke_ui.lua into tests/smoke/harness.lua plus ordered test chunk files (same 2362 checks).
 - Split tutorial panel construction/layout (UI/TutorialLayout.lua) and highlight/coach/hub view logic (UI/TutorialViews.lua) out of UI/Tutorial.lua (no behavior change).
 - Split tutorial lesson data (TutorialLessons.lua) and hub/coach presentation (TutorialPresentation.lua) out of Tutorial.lua (no behavior change).
