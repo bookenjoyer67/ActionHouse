@@ -56,6 +56,9 @@ ManageMarket.lua
 ManageRows.lua
 ManageCancel.lua
 Manage.lua
+ActionsParse.lua
+ActionsPluginBuy.lua
+ActionsKits.lua
 Actions.lua
 Scan.lua
 UI/List.lua
