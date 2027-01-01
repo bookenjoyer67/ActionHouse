@@ -1158,6 +1158,8 @@ local files = {
     "UI/PluginManager.lua",
     "UI/Panel.lua",
     "UI/Tutorial.lua",
+    "UI/ScanUI.lua",
+    "UI/KeyFocus.lua",
     "UI/Frame.lua",
     "Keymap.lua",
     "Memory.lua",
