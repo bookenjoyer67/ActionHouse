@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split tutorial panel construction/layout (UI/TutorialLayout.lua) and highlight/coach/hub view logic (UI/TutorialViews.lua) out of UI/Tutorial.lua (no behavior change).
 - Split tutorial lesson data (TutorialLessons.lua) and hub/coach presentation (TutorialPresentation.lua) out of Tutorial.lua (no behavior change).
 - Split History persistence/records (HistoryStore.lua) and Auctionator import/scan recording (HistoryAuctionator.lua) out of History.lua (no behavior change).
 - Split plugin registry/commands/events/settings (PluginsRegistry.lua) and main-tab handling (PluginsTabs.lua) out of Plugins.lua (no behavior change).
