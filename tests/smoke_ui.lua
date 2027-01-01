@@ -1139,6 +1139,8 @@ local files = {
     "Targets.lua",
     "Kits.lua",
     "Demo.lua",
+    "TutorialLessons.lua",
+    "TutorialPresentation.lua",
     "Tutorial.lua",
     "Categories.lua",
     "ItemIndex.lua",
