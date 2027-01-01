@@ -78,9 +78,12 @@ Key precedence is fixed in `Keymap.lua`:
 6. Protected action key capture.
 7. Main list and global commands.
 
-Clicking or finishing an editor returns focus to the key catcher on the next
-frame. Do not call `SetFocus()` directly from an `OnKeyDown`/`OnMouseDown`
-handler; use the deferred focus helpers.
+Focused prompt and editor EditBoxes consume keyboard propagation while active
+so typed characters such as `/` go into the field and never reach client chat
+or movement bindings. Focused prompt input re-asserts its focus while open;
+closing or finishing an editor restores propagation and returns focus to the
+key catcher on the next frame. Do not call `SetFocus()` directly from an
+`OnKeyDown`/`OnMouseDown` handler; use the deferred focus helpers.
 
 While the scan lock is active, ActionHouse keeps focus on the key catcher so
 `Esc` (and gamepad B/Back) dismisses the scan lock instead of reaching

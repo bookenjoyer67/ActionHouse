@@ -250,11 +250,32 @@ function Filters:New(parent)
     if ns.Gamepad then
         ns.Gamepad:Attach(self.editorBox)
     end
+    self.editorBox:SetScript("OnKeyDown", function()
+        if self.editorBox.SetPropagateKeyboardInput then
+            self.editorBox:SetPropagateKeyboardInput(false)
+        end
+    end)
     self.editorBox:SetScript("OnEnterPressed", function()
+        if self.editorBox.SetPropagateKeyboardInput then
+            self.editorBox:SetPropagateKeyboardInput(false)
+        end
         self:CommitLevelEdit()
     end)
     self.editorBox:SetScript("OnEscapePressed", function()
+        if self.editorBox.SetPropagateKeyboardInput then
+            self.editorBox:SetPropagateKeyboardInput(false)
+        end
         self:CancelLevelEdit()
+    end)
+    self.editorBox:SetScript("OnEditFocusGained", function()
+        if self.editorBox.SetPropagateKeyboardInput then
+            self.editorBox:SetPropagateKeyboardInput(false)
+        end
+    end)
+    self.editorBox:SetScript("OnEditFocusLost", function()
+        if self.editorBox.SetPropagateKeyboardInput then
+            self.editorBox:SetPropagateKeyboardInput(true)
+        end
     end)
     self.editorBox:SetScript("OnTextChanged", function(_, userInput)
         if not self.editing then
@@ -823,6 +844,9 @@ function Filters:CloseLevelEditor(refocus)
     self.itemsDirty = true
     if self.editorBox then
         self.editorBox:ClearFocus()
+        if self.editorBox.SetPropagateKeyboardInput then
+            self.editorBox:SetPropagateKeyboardInput(true)
+        end
         self.editorBox:SetText("")
     end
     if self.editorFrame then

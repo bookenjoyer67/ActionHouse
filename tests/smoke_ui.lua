@@ -224,7 +224,14 @@ local function newObject(kind, name)
             self.__gamepadButtonEnabled = enabled and true or false
         end,
         SetPropagateKeyboardInput = function(self, enabled)
-            self.__propagateKeyboardInput = enabled and true or false
+            enabled = enabled and true or false
+            self.__propagateKeyboardInput = enabled
+            local calls = rawget(self, "__propagateKeyboardInputCalls")
+            if not calls then
+                calls = {}
+                rawset(self, "__propagateKeyboardInputCalls", calls)
+            end
+            calls[#calls + 1] = enabled
         end,
     }
 
@@ -13617,6 +13624,301 @@ end
 RunSettingsAndPluginsTests()
 
 RunCategorySheetTests()
+
+local function RunPromptKeyboardPropagationTests()
+    local ui = ns.UI
+    local prompt = ui.prompt
+    local promptEdit = prompt.edit
+    local sheet = ui.categorySheet
+    local filtersPanel = ui.filtersPanel
+    local filtersEdit = filtersPanel.editorBox
+
+    ui:ShowDemo("buy")
+    flushTimers()
+    local savedDemo = ui.state.demo
+    local savedLive = ui.state.live
+    local savedTab = ui.state.tab
+    local savedAuctionCategory = ns.Auction.category
+    local savedQueryText = ns.Auction.queryText
+    local savedQueryRaw = ns.Auction.queryRaw
+    ui.state.demo = false
+    ui.state.live = true
+    ui.state.tab = "buy"
+    ns.Auction.category = nil
+    ns.Auction.queryText = ""
+    ns.Auction.queryRaw = ""
+
+    local function checkConsumed(edit, label)
+        local calls = edit.__propagateKeyboardInputCalls or {}
+        check(
+            label,
+            #calls > 0 and calls[#calls] == false and edit.__propagateKeyboardInput == false,
+            tostring(#calls) .. "/" .. tostring(calls[#calls]) .. "/" .. tostring(edit.__propagateKeyboardInput)
+        )
+    end
+
+    local function keyForChar(char)
+        if char == "/" then
+            return "SLASH"
+        elseif char == "@" then
+            return "2"
+        end
+        return char:upper()
+    end
+
+    local function typeText(edit, text)
+        local allConsumed = true
+        for index = 1, #text do
+            local char = text:sub(index, index)
+            local key = keyForChar(char)
+            edit.__propagateKeyboardInputCalls = {}
+            InputSim.fire(edit, "OnKeyDown", key)
+            local calls = edit.__propagateKeyboardInputCalls or {}
+            if #calls == 0 or calls[#calls] ~= false or edit.__propagateKeyboardInput ~= false then
+                allConsumed = false
+            end
+            InputSim.fire(edit, "OnChar", char)
+            edit:SetText(edit:GetText() .. char)
+            InputSim.fire(edit, "OnTextChanged", true)
+        end
+        return allConsumed
+    end
+
+    ui:OpenSearch()
+    flushTimers()
+    check("prompt propagation: search prompt open and focused", prompt:IsShown() and promptEdit:HasFocus())
+
+    for _, key in ipairs({ "SLASH", "/" }) do
+        promptEdit.__propagateKeyboardInputCalls = {}
+        InputSim.fire(promptEdit, "OnKeyDown", key)
+        checkConsumed(promptEdit, "prompt propagation: " .. key .. " key is consumed")
+        check(
+            "prompt propagation: " .. key .. " keeps prompt shown and focused",
+            ui:IsPromptOpen() and promptEdit:HasFocus() and keyboardFocus == promptEdit,
+            tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == promptEdit)
+        )
+    end
+
+    local pathText = "@container/ammopouch"
+    local pathConsumed = typeText(promptEdit, pathText)
+    check("prompt propagation: every typed path key is consumed", pathConsumed)
+    check(
+        "prompt propagation: full category path goes into prompt",
+        ui:IsPromptOpen()
+            and promptEdit:GetText() == pathText
+            and promptEdit:HasFocus()
+            and keyboardFocus == promptEdit,
+        tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(promptEdit:GetText())
+            .. "/"
+            .. tostring(keyboardFocus == promptEdit)
+    )
+    check(
+        "prompt propagation: category hint keeps path parsing and stays open",
+        sheet.searchFrame:IsShown()
+            and sheet.searchHintText == pathText
+            and sheet.searchPool[2]:GetText() == pathText,
+        tostring(sheet.searchFrame:IsShown()) .. "/" .. tostring(sheet.searchPool[2]:GetText())
+    )
+
+    keyboardFocus = nil
+    sheet:UpdateSearchHint(promptEdit:GetText())
+    flushTimers()
+    check(
+        "prompt propagation: category hint update re-asserts prompt focus",
+        ui:IsPromptOpen() and promptEdit:HasFocus() and keyboardFocus == promptEdit,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == promptEdit)
+    )
+    keyboardFocus = nil
+    InputSim.fire(promptEdit, "OnTextChanged", true)
+    flushTimers()
+    check(
+        "prompt propagation: typing re-asserts prompt focus",
+        ui:IsPromptOpen() and promptEdit:HasFocus() and keyboardFocus == promptEdit,
+        tostring(ui:IsPromptOpen()) .. "/" .. tostring(keyboardFocus == promptEdit)
+    )
+
+    local submittedText = nil
+    prompt.onSubmit = function(text)
+        submittedText = text
+    end
+    promptEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(promptEdit, "OnEnterPressed")
+    local enterCalls = promptEdit.__propagateKeyboardInputCalls or {}
+    flushTimers()
+    check(
+        "prompt propagation: Enter consumes, submits path, and restores catcher focus",
+        enterCalls[1] == false
+            and submittedText == pathText
+            and not ui:IsPromptOpen()
+            and promptEdit.__propagateKeyboardInput == true
+            and keyboardFocus == ui.catcher,
+        tostring(enterCalls[1])
+            .. "/"
+            .. tostring(submittedText)
+            .. "/"
+            .. tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(promptEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+
+    ui:OpenSearch()
+    flushTimers()
+    promptEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(promptEdit, "OnEscapePressed")
+    local escapeCalls = promptEdit.__propagateKeyboardInputCalls or {}
+    flushTimers()
+    check(
+        "prompt propagation: Escape consumes, closes, and restores catcher focus",
+        escapeCalls[1] == false
+            and not ui:IsPromptOpen()
+            and promptEdit.__propagateKeyboardInput == true
+            and keyboardFocus == ui.catcher,
+        tostring(escapeCalls[1])
+            .. "/"
+            .. tostring(ui:IsPromptOpen())
+            .. "/"
+            .. tostring(promptEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+
+    filtersPanel:Show()
+    filtersPanel.cursor = 1
+    filtersPanel:Render()
+    ns.Keymap:OnKey("Enter", "ENTER")
+    flushTimers()
+    check("filters propagation: editor open", filtersPanel:IsEditingText(), tostring(filtersPanel:IsEditingText()))
+    for _, key in ipairs({ "SLASH", "/" }) do
+        filtersEdit.__propagateKeyboardInputCalls = {}
+        InputSim.fire(filtersEdit, "OnKeyDown", key)
+        checkConsumed(filtersEdit, "filters propagation: " .. key .. " key is consumed")
+    end
+    filtersEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(filtersEdit, "OnEscapePressed")
+    flushTimers()
+    check(
+        "filters propagation: Escape consumes, cancels, and restores catcher focus",
+        filtersEdit.__propagateKeyboardInputCalls[1] == false
+            and not filtersPanel:IsEditingText()
+            and filtersEdit.__propagateKeyboardInput == true
+            and keyboardFocus == ui.catcher,
+        tostring(filtersEdit.__propagateKeyboardInputCalls[1])
+            .. "/"
+            .. tostring(filtersPanel:IsEditingText())
+            .. "/"
+            .. tostring(filtersEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+    filtersPanel.cursor = 1
+    filtersPanel:Render()
+    ns.Keymap:OnKey("Enter", "ENTER")
+    flushTimers()
+    filtersEdit:SetText("12")
+    filtersEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(filtersEdit, "OnEnterPressed")
+    flushTimers()
+    check(
+        "filters propagation: Enter consumes, commits, and restores catcher focus",
+        filtersEdit.__propagateKeyboardInputCalls[1] == false
+            and not filtersPanel:IsEditingText()
+            and filtersPanel.draft.minLevel == 12
+            and filtersEdit.__propagateKeyboardInput == true
+            and keyboardFocus == ui.catcher,
+        tostring(filtersEdit.__propagateKeyboardInputCalls[1])
+            .. "/"
+            .. tostring(filtersPanel:IsEditingText())
+            .. "/"
+            .. tostring(filtersPanel.draft.minLevel)
+            .. "/"
+            .. tostring(filtersEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+    filtersPanel:Hide()
+    flushTimers()
+
+    ui:OpenSettings("actionhouse")
+    flushTimers()
+    local settingsPanel = ui.settingsPanel
+    local corePage = settingsPanel.settingsPages.actionhouse
+    local settingsEdit = corePage.editorBox
+    local editIndex
+    for index, item in ipairs(corePage.items) do
+        if type(item.definition) == "table" and item.definition.id == "scrolloff" then
+            editIndex = index
+            break
+        end
+    end
+    corePage.cursor = editIndex
+    corePage:Render()
+    InputSim.pressKey("Enter")
+    flushTimers()
+    check("settings propagation: editor open", corePage:IsEditingText(), tostring(corePage:IsEditingText()))
+    for _, key in ipairs({ "SLASH", "/" }) do
+        settingsEdit.__propagateKeyboardInputCalls = {}
+        InputSim.fire(settingsEdit, "OnKeyDown", key)
+        checkConsumed(settingsEdit, "settings propagation: " .. key .. " key is consumed")
+    end
+    settingsEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(settingsEdit, "OnEscapePressed")
+    flushTimers()
+    check(
+        "settings propagation: Escape consumes, cancels, and restores catcher focus",
+        settingsEdit.__propagateKeyboardInputCalls[1] == false
+            and not corePage:IsEditingText()
+            and settingsEdit.__propagateKeyboardInput == true
+            and keyboardFocus == ui.catcher,
+        tostring(settingsEdit.__propagateKeyboardInputCalls[1])
+            .. "/"
+            .. tostring(corePage:IsEditingText())
+            .. "/"
+            .. tostring(settingsEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+    local scrolloffBefore = ns.db.scrolloff
+    corePage.cursor = editIndex
+    corePage:Render()
+    InputSim.pressKey("Enter")
+    flushTimers()
+    settingsEdit.__propagateKeyboardInputCalls = {}
+    InputSim.fire(settingsEdit, "OnEnterPressed")
+    flushTimers()
+    check(
+        "settings propagation: Enter consumes, commits, and restores catcher focus",
+        settingsEdit.__propagateKeyboardInputCalls[1] == false
+            and not corePage:IsEditingText()
+            and ns.db.scrolloff == scrolloffBefore
+            and settingsEdit.__propagateKeyboardInput == true
+            and keyboardFocus == ui.catcher,
+        tostring(settingsEdit.__propagateKeyboardInputCalls[1])
+            .. "/"
+            .. tostring(corePage:IsEditingText())
+            .. "/"
+            .. tostring(ns.db.scrolloff)
+            .. "/"
+            .. tostring(settingsEdit.__propagateKeyboardInput)
+            .. "/"
+            .. tostring(keyboardFocus == ui.catcher)
+    )
+    settingsPanel:Hide()
+    flushTimers()
+
+    ui.state.demo = savedDemo
+    ui.state.live = savedLive
+    ui.state.tab = savedTab
+    ns.Auction.category = savedAuctionCategory
+    ns.Auction.queryText = savedQueryText
+    ns.Auction.queryRaw = savedQueryRaw
+    ui:Hide()
+    flushTimers()
+end
+RunPromptKeyboardPropagationTests()
 
 
 function InputSim.runGamepadContractTests()

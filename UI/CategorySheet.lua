@@ -342,6 +342,9 @@ function CategorySheet:UpdateSearchHint(text)
     local hint = self:BuildSearchHint(self.searchHintText)
     self:RenderSearchHint(hint)
     self.searchFrame:Show()
+    if ns.UI and ns.UI.prompt and ns.UI.prompt.IsShown and ns.UI.prompt:IsShown() and ns.UI.prompt.EnsureFocus then
+        ns.UI.prompt:EnsureFocus()
+    end
     return true
 end
 

@@ -22,6 +22,12 @@ end
 
 local shiftDown = ns.Compat.IsShiftDown
 
+local function consumeKeyboard(edit)
+    if edit.SetPropagateKeyboardInput then
+        edit:SetPropagateKeyboardInput(false)
+    end
+end
+
 function Prompt.GetHistory(key)
     return historyTable(key or "cmd")
 end
@@ -75,9 +81,11 @@ function Prompt:New(parent)
     ns.Fonts:Attach(self.edit)
     self.edit:SetTextInsets(2, 2, 0, 0)
     self.edit:SetScript("OnEnterPressed", function()
+        consumeKeyboard(self.edit)
         self:Submit()
     end)
     self.edit:SetScript("OnEscapePressed", function()
+        consumeKeyboard(self.edit)
         self:Close()
     end)
     self.ghost = ns.Fonts:Create(self.frame, "ARTWORK", "ChatFontNormal")
@@ -92,6 +100,7 @@ function Prompt:New(parent)
     self.measure:SetAlpha(0)
 
     self.edit:SetScript("OnTabPressed", function()
+        consumeKeyboard(self.edit)
         self:Complete(shiftDown() and -1 or 1)
     end)
     self.edit:SetScript("OnCursorChanged", function()
@@ -106,11 +115,14 @@ function Prompt:New(parent)
         if self.onChange then
             self.onChange(self.edit:GetText(), userInput)
         end
+        self:EnsureFocus()
     end)
     self.edit:SetScript("OnKeyDown", function(_, key)
+        consumeKeyboard(self.edit)
         if ns.Gamepad then
             ns.Gamepad:SetActive(false)
         end
+        self:EnsureFocus()
         if key == "SPACE" and self.historyKey == "qty" then
             self:Submit()
         elseif key == "UP" then
@@ -120,11 +132,15 @@ function Prompt:New(parent)
         end
     end)
     self.edit:SetScript("OnEditFocusGained", function()
+        consumeKeyboard(self.edit)
         if ns.UI then
             ns.UI:UpdateStatus()
         end
     end)
     self.edit:SetScript("OnEditFocusLost", function()
+        if self.edit.SetPropagateKeyboardInput then
+            self.edit:SetPropagateKeyboardInput(true)
+        end
         if ns.UI then
             ns.UI:UpdateStatus()
         end
@@ -183,6 +199,7 @@ function Prompt:FocusInput()
         return
     end
     self.edit:SetFocus()
+    self.inputReady = true
     local openSeq = self.openSeq
     C_Timer.After(0, function()
         if self.openSeq ~= openSeq or not self.frame:IsShown() then
@@ -192,8 +209,27 @@ function Prompt:FocusInput()
     end)
 end
 
+function Prompt:EnsureFocus()
+    if not self.frame or not self.frame:IsShown() or not self.inputReady then
+        return
+    end
+    if self.edit:HasFocus() then
+        return
+    end
+    local openSeq = self.openSeq
+    C_Timer.After(0, function()
+        if self.openSeq ~= openSeq or not self.frame:IsShown() then
+            return
+        end
+        if not self.edit:HasFocus() then
+            self.edit:SetFocus()
+        end
+    end)
+end
+
 function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, selectAll, suggest, onChange, onClosed)
     self.openSeq = (self.openSeq or 0) + 1
+    self.inputReady = false
     local openSeq = self.openSeq
 
     self.prefix:SetText(prefix or ":")
@@ -230,6 +266,7 @@ function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, sele
             return
         end
         self.edit:SetFocus()
+        self.inputReady = true
         if self.selectAll then
             self.edit:HighlightText()
         else
@@ -240,11 +277,15 @@ end
 
 function Prompt:Close(restoreFocus)
     local onClosed = self.onClosed
+    self.inputReady = false
     if self.frame:IsShown() then
         self.frame:Hide()
     end
     if self.edit then
         self.edit:ClearFocus()
+        if self.edit.SetPropagateKeyboardInput then
+            self.edit:SetPropagateKeyboardInput(true)
+        end
         if ns.Gamepad then
             ns.Gamepad:SetFrameEnabled(self.edit, false)
         end

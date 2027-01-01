@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.7
+
+- Fix typing `/` in the search prompt and category paths (such as `@container/...`) opening the chat panel and stealing keyboard focus, which left character movement unlocked and could close the auction house.
+
 ## 1.1.6
 
 - Release gamepad input capture, keyboard propagation, focus, and controller hint state when ActionHouse closes so ConsolePort mapped gamepad buttons keep working after exiting ActionHouse.
