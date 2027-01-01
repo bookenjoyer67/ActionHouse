@@ -202,6 +202,9 @@ local function showActionPrompt(self, promptKey, popupName, data, callbacks, ret
     self:InstallActionPopupHideHook(dialog)
     raisePopup(dialog, context)
     appendPopupHint(dialog)
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     if state then
         state.mode = "CONFIRM"
         if ns.UI.UpdateStatus then
@@ -314,6 +317,9 @@ function ProtectedActions:ShowCancelPrompt(auctionID, callbacks, returnMode)
     self:InstallPopupHideHook(dialog)
     raisePopup(dialog, context)
     appendPopupHint(dialog)
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     if state then
         state.mode = "CONFIRM"
         if ns.UI.UpdateStatus then

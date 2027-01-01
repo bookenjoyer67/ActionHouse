@@ -175,6 +175,9 @@ function UI:CreateFrame()
     blocker.bg:SetAllPoints()
     blocker.bg:SetColorTexture(COLORS.blockerBg[1], COLORS.blockerBg[2], COLORS.blockerBg[3], COLORS.blockerBg[4])
     blocker:SetScript("OnMouseDown", function()
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
         self:FocusKeys()
     end)
     blocker:Hide()
@@ -196,9 +199,15 @@ function UI:CreateFrame()
     frame:EnableMouse(true)
     frame:EnableMouseWheel(true)
     frame:SetScript("OnMouseDown", function()
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
         self:FocusKeys()
     end)
     frame:SetScript("OnMouseWheel", function(_, delta)
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
         self:HandleZoomWheel(delta)
     end)
     frame:Hide()
@@ -525,6 +534,9 @@ function UI:CreateScanUI(frame)
     shield:SetFrameLevel(900)
     shield:EnableMouse(true)
     shield:SetScript("OnMouseDown", function()
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
         self:FocusKeys()
     end)
     shield:Hide()
@@ -1029,6 +1041,9 @@ function UI:SyncScanState()
             self:PrepareScanLock()
             self:SetMessage("Scan running. Actions are locked; press Esc to unlock while the scan continues.")
         end
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
         self.scanSnapshot = snapshot
         self.scanOverlay:Show()
         self.scanShield:Show()
@@ -1251,8 +1266,14 @@ function UI:BindKeyFocus(frame)
             ns.UI:RestoreInputFocus()
         end
     end
+    local function stopRepeat()
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
+    end
     if frame.HookScript then
         frame:HookScript("OnMouseDown", function(_, button)
+            stopRepeat()
             restore()
             if
                 ns.Keys.IsMiddleClick(button)
@@ -1264,6 +1285,9 @@ function UI:BindKeyFocus(frame)
             end
         end)
         frame:HookScript("OnMouseUp", restore)
+        frame:HookScript("OnMouseWheel", stopRepeat)
+        frame:HookScript("OnEnter", stopRepeat)
+        frame:HookScript("OnLeave", stopRepeat)
         local objectType = frame.GetObjectType and frame:GetObjectType() or nil
         if objectType == "Button" then
             frame:HookScript("OnClick", restore)
@@ -3679,6 +3703,9 @@ function UI:OpenFilters()
         return false
     end
     self:Init()
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     local pluginTab = self:GetPluginTab(self.state.tab)
     if pluginTab and pluginTab.filters then
         if not self.filtersPanel then
@@ -4030,6 +4057,9 @@ function UI:KeytestKey(token, raw)
 end
 
 function UI:ShowHelp()
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     self:Init()
     if not self:IsShown() then
         if not self:CanUse() then
@@ -4041,6 +4071,9 @@ function UI:ShowHelp()
 end
 
 function UI:OpenBoard(kind, opts)
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     self:Init()
     if not self.board then
         self:SetMessage("Board is unavailable.", true)
@@ -4061,6 +4094,9 @@ function UI:OpenBoard(kind, opts)
 end
 
 function UI:OpenHistory(entry)
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     self:Init()
     if not self.historyPanel then
         self:SetMessage("Price history is unavailable.", true)
@@ -4082,6 +4118,9 @@ function UI:OpenHistory(entry)
 end
 
 function UI:OpenThemePicker()
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     self:Init()
     if not self:IsShown() then
         if not self:CanUse() then
@@ -4114,6 +4153,9 @@ function UI:HidePanels()
 end
 
 function UI:OpenPanel(panel, id)
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     self:Init()
     if self:BlockScanAction() then
         return
@@ -4386,6 +4428,9 @@ function UI:OnManageDataChanged(tab, reset)
 end
 
 function UI:ShowSellForm(form)
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     if self.sellForm then
         self.sellForm:Show(form)
     end

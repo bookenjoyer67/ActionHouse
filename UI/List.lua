@@ -394,6 +394,9 @@ function List:New(parent, state)
         self:Refresh()
     end)
     self.frame:SetScript("OnMouseWheel", function(_, delta)
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
         if self.mouseDrag then
             self:EndMouseDrag()
         end
@@ -710,6 +713,9 @@ function List:CreateRow(index)
     end
 
     row:SetScript("OnMouseDown", function(_, button)
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
         self:HandleRowMouseDown(row, button)
     end)
 
@@ -718,6 +724,9 @@ function List:CreateRow(index)
     end)
 
     row:SetScript("OnEnter", function()
+        if ns.Gamepad then
+            ns.Gamepad:StopRepeat()
+        end
         self:HandleRowDragEnter(row)
         local dataIndex = row.dataIndex
         local data = dataIndex and self.state.rows[dataIndex]

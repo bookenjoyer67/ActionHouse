@@ -1493,15 +1493,23 @@ function InputSim.pressEscape()
     keyDown(catcher, "ESCAPE")
     InputSim.fire(catcher, "OnEscapePressed")
 end
+function InputSim.simulateGamepadButtonDown(button, frame)
+    frame = frame or catcher
+    return InputSim.fire(frame, "OnGamePadButtonDown", button)
+end
+function InputSim.simulateGamepadButtonUp(button, frame)
+    frame = frame or catcher
+    return InputSim.fire(frame, "OnGamePadButtonUp", button)
+end
 function InputSim.simulateGamepadButton(button, frame, hold)
     frame = frame or catcher
-    local handled = InputSim.fire(frame, "OnGamePadButtonDown", button)
+    local handled = InputSim.simulateGamepadButtonDown(button, frame)
     if hold then
         for _, elapsed in ipairs(hold) do
             InputSim.fire(ns.Gamepad.driver, "OnUpdate", elapsed)
         end
     end
-    InputSim.fire(frame, "OnGamePadButtonUp", button)
+    InputSim.simulateGamepadButtonUp(button, frame)
     return handled
 end
 
@@ -14383,6 +14391,257 @@ function InputSim.runGamepadReleaseTests()
     )
 end
 InputSim.runGamepadReleaseTests()
+
+function InputSim.runGamepadRepeatLifecycleTests()
+    local ui = ns.UI
+    local gamepad = ns.Gamepad
+    local savedGamePad = rawget(_G, "C_GamePad")
+    local savedIsKeyDown = rawget(_G, "IsKeyDown")
+    local buttonIndex = {
+        PADDDOWN = 2,
+        PADDUP = 3,
+        PADLTRIGGER = 4,
+        PADRTRIGGER = 5,
+    }
+    local mappedState = { buttons = { false, false, false, false, false, false, false, false } }
+    local function setHeld(button, down)
+        local index = buttonIndex[button]
+        mappedState.buttons[index + 1] = down == true
+    end
+    _G.C_GamePad = {
+        ButtonBindingToIndex = function(button)
+            return buttonIndex[button]
+        end,
+        GetActiveDeviceID = function()
+            return 1
+        end,
+        GetDeviceMappedState = function()
+            return mappedState
+        end,
+    }
+
+    ui:ShowDemo("buy")
+    flushTimers()
+    ui:SetTab("buy")
+    ui.state:StopVisual()
+    gamepad:SetActive(false)
+    gamepad:StopRepeat()
+    local rows = ui.state:GetRowCount()
+
+    -- Down without Up, but the mapped physical state says the button is released.
+    setHeld("PADDDOWN", false)
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    check(
+        "gamepad repeat: Down starts repeat",
+        gamepad.repeatButton == "PADDDOWN" and ui.state.cursor == 2,
+        tostring(gamepad.repeatButton) .. "/" .. tostring(ui.state.cursor)
+    )
+    InputSim.fire(gamepad.driver, "OnUpdate", 0.01)
+    check(
+        "gamepad repeat: released mapped state stops within one tick",
+        gamepad.repeatButton == nil and ui.state.cursor == 2 and not gamepad.held["PADDDOWN"],
+        tostring(gamepad.repeatButton) .. "/" .. tostring(ui.state.cursor) .. "/" .. tostring(gamepad.held["PADDDOWN"])
+    )
+    InputSim.fire(gamepad.driver, "OnUpdate", 1)
+    check(
+        "gamepad repeat: stopped repeat does not scroll endlessly",
+        ui.state.cursor == 2,
+        tostring(ui.state.cursor)
+    )
+
+    -- Up delivered to a different attached ActionHouse gamepad frame.
+    setHeld("PADDDOWN", true)
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    InputSim.fire(gamepad.driver, "OnUpdate", 0.4)
+    check(
+        "gamepad repeat: mapped held state repeats once after delay",
+        gamepad.repeatButton == "PADDDOWN" and ui.state.cursor == 3,
+        tostring(gamepad.repeatButton) .. "/" .. tostring(ui.state.cursor)
+    )
+    local promptEdit = ui.prompt.edit
+    InputSim.simulateGamepadButtonUp("PADDDOWN", promptEdit)
+    check(
+        "gamepad repeat: Up on another attached frame stops repeat",
+        gamepad.repeatButton == nil and not gamepad.held["PADDDOWN"],
+        tostring(gamepad.repeatButton) .. "/" .. tostring(gamepad.held["PADDDOWN"])
+    )
+    InputSim.fire(gamepad.driver, "OnUpdate", 1)
+    check(
+        "gamepad repeat: no scroll after cross-frame Up",
+        ui.state.cursor == 3,
+        tostring(ui.state.cursor)
+    )
+
+    -- Capture disable and disconnect stop repeat.
+    setHeld("PADDDOWN", true)
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    gamepad:SetFrameEnabled(catcher, false)
+    check(
+        "gamepad repeat: disabling capture stops repeat and clears held",
+        gamepad.repeatButton == nil
+            and not gamepad.held["PADDDOWN"]
+            and catcher.__gamepadButtonEnabled == false,
+        tostring(gamepad.repeatButton) .. "/" .. tostring(catcher.__gamepadButtonEnabled)
+    )
+    gamepad:SetFrameEnabled(catcher, true)
+    ui:FocusKeys()
+    flushTimers()
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    check(
+        "gamepad repeat: re-enabled capture can start repeat",
+        gamepad.repeatButton == "PADDDOWN",
+        tostring(gamepad.repeatButton)
+    )
+    InputSim.fire(gamepad.driver, "OnEvent", "GAME_PAD_DISCONNECTED")
+    check(
+        "gamepad repeat: disconnect stops repeat and clears held",
+        gamepad.repeatButton == nil and not gamepad:IsActive() and not gamepad.held["PADDDOWN"],
+        tostring(gamepad.repeatButton) .. "/" .. tostring(gamepad:IsActive())
+    )
+    gamepad:SetFrameEnabled(catcher, true)
+
+    -- Keyboard input and prompt opening stop repeat.
+    setHeld("PADDDOWN", true)
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    InputSim.pressKey("j")
+    check(
+        "gamepad repeat: keyboard input stops repeat",
+        gamepad.repeatButton == nil and not gamepad.held["PADDDOWN"],
+        tostring(gamepad.repeatButton) .. "/" .. tostring(gamepad.held["PADDDOWN"])
+    )
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    local promptStarted = gamepad.repeatButton == "PADDDOWN"
+    ui.prompt:Open(":", "", "cmd", function() end)
+    check(
+        "gamepad repeat: opening prompt stops repeat",
+        promptStarted and gamepad.repeatButton == nil and not gamepad.held["PADDDOWN"],
+        tostring(promptStarted) .. "/" .. tostring(gamepad.repeatButton)
+    )
+    ui.prompt:Close(false)
+    ui:FocusKeys()
+    flushTimers()
+
+    -- Repeated Down for the same held button is idempotent.
+    setHeld("PADDDOWN", true)
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    InputSim.fire(gamepad.driver, "OnUpdate", 0.3)
+    local repeatElapsed = gamepad.repeatElapsed
+    local cursorHeld = ui.state.cursor
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    check(
+        "gamepad repeat: repeated Down does not double-scroll or reset delay",
+        ui.state.cursor == cursorHeld
+            and gamepad.repeatButton == "PADDDOWN"
+            and math.abs(gamepad.repeatElapsed - repeatElapsed) < 0.000001,
+        tostring(ui.state.cursor)
+            .. "/"
+            .. tostring(gamepad.repeatButton)
+            .. "/"
+            .. tostring(gamepad.repeatElapsed)
+            .. "/"
+            .. tostring(repeatElapsed)
+    )
+    InputSim.fire(gamepad.driver, "OnUpdate", 0.1)
+    local expectedNext = math.min(rows, cursorHeld + 1)
+    check(
+        "gamepad repeat: original delay completes once",
+        ui.state.cursor == expectedNext,
+        tostring(ui.state.cursor) .. "/" .. tostring(expectedNext)
+    )
+    InputSim.simulateGamepadButtonUp("PADDDOWN")
+    check(
+        "gamepad repeat: release stops repeated Down",
+        gamepad.repeatButton == nil and not gamepad.held["PADDDOWN"],
+        tostring(gamepad.repeatButton)
+    )
+
+    -- A different repeatable Down switches target and direction cleanly.
+    setHeld("PADDUP", true)
+    ui.state:SetCursor(2)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    InputSim.simulateGamepadButtonDown("PADDUP")
+    check(
+        "gamepad repeat: different repeatable Down switches target",
+        gamepad.repeatButton == "PADDUP" and ui.state.cursor == 2,
+        tostring(gamepad.repeatButton) .. "/" .. tostring(ui.state.cursor)
+    )
+    InputSim.simulateGamepadButtonUp("PADDUP")
+    check(
+        "gamepad repeat: switching target release stops repeat",
+        gamepad.repeatButton == nil,
+        tostring(gamepad.repeatButton)
+    )
+
+    -- Normal hold repeats at delay/interval and release stops it.
+    setHeld("PADDDOWN", true)
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    check("gamepad repeat: hold starts with one move", ui.state.cursor == 2, tostring(ui.state.cursor))
+    InputSim.fire(gamepad.driver, "OnUpdate", 0.4)
+    check("gamepad repeat: hold repeats after delay", ui.state.cursor == 3, tostring(ui.state.cursor))
+    InputSim.fire(gamepad.driver, "OnUpdate", 0.12)
+    check(
+        "gamepad repeat: hold repeats at interval",
+        ui.state.cursor == math.min(rows, 4),
+        tostring(ui.state.cursor)
+    )
+    local cursorHolding = ui.state.cursor
+    InputSim.simulateGamepadButtonUp("PADDDOWN")
+    check("gamepad repeat: release clears repeat", gamepad.repeatButton == nil, tostring(gamepad.repeatButton))
+    InputSim.fire(gamepad.driver, "OnUpdate", 1)
+    check(
+        "gamepad repeat: release stops hold scrolling",
+        ui.state.cursor == cursorHolding,
+        tostring(ui.state.cursor) .. "/" .. tostring(cursorHolding)
+    )
+
+    -- Without C_GamePad or IsKeyDown, bound the fallback hold duration.
+    _G.C_GamePad = nil
+    _G.IsKeyDown = nil
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    InputSim.fire(gamepad.driver, "OnUpdate", 0.4)
+    local boundedCursor = ui.state.cursor
+    check("gamepad repeat: fallback hold still repeats", boundedCursor == 3, tostring(boundedCursor))
+    InputSim.fire(gamepad.driver, "OnUpdate", (gamepad.MAX_REPEAT_HOLD or 5) + 0.1)
+    check(
+        "gamepad repeat: fallback hold auto-stops at a bounded duration",
+        gamepad.repeatButton == nil and ui.state.cursor == boundedCursor,
+        tostring(gamepad.repeatButton) .. "/" .. tostring(ui.state.cursor)
+    )
+    InputSim.simulateGamepadButtonUp("PADDDOWN")
+
+    -- IsKeyDown fallback catches a released button when C_GamePad is absent.
+    _G.IsKeyDown = function()
+        return false
+    end
+    ui.state:SetCursor(1)
+    InputSim.simulateGamepadButtonDown("PADDDOWN")
+    InputSim.fire(gamepad.driver, "OnUpdate", 0.01)
+    check(
+        "gamepad repeat: IsKeyDown fallback stops released button",
+        gamepad.repeatButton == nil and ui.state.cursor == 2,
+        tostring(gamepad.repeatButton) .. "/" .. tostring(ui.state.cursor)
+    )
+    InputSim.simulateGamepadButtonUp("PADDDOWN")
+
+    gamepad:StopRepeat()
+    gamepad:SetActive(false)
+    _G.C_GamePad = savedGamePad
+    _G.IsKeyDown = savedIsKeyDown
+    ui.prompt:Close(false)
+    ui.state:StopVisual()
+    ui:SetTab("buy")
+    ui:Hide()
+    flushTimers()
+end
+InputSim.runGamepadRepeatLifecycleTests()
 
 function InputSim.runContractTests()
     local function send(token)

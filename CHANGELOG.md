@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.8
+
+- Stop gamepad direction/trigger auto-repeat from scrolling endlessly when a release event is missed (for example with ConsolePort installed): repeat now verifies the physical button state each tick and stops on capture/focus loss, keyboard or mouse input, prompts, protected popups, scan lock, and controller disconnect.
+
 ## 1.1.7
 
 - Fix typing `/` in the search prompt and category paths (such as `@container/...`) opening the chat panel and stealing keyboard focus, which left character movement unlocked and could close the auction house.

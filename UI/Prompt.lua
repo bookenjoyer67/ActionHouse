@@ -249,6 +249,7 @@ function Prompt:Open(prefix, initialText, historyKey, onSubmit, completion, sele
     self:ClearSuggestion()
     self.frame:Show()
     if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
         ns.Gamepad:SetFrameEnabled(self.edit, true)
     end
     self.edit:SetText(initialText or "")

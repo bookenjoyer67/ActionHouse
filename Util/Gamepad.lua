@@ -5,11 +5,14 @@ ns.Gamepad = Gamepad
 
 Gamepad.active = false
 Gamepad.frames = {}
+Gamepad.held = {}
 Gamepad.repeatButton = nil
 Gamepad.repeatElapsed = 0
 Gamepad.repeatWait = 0
+Gamepad.repeatHoldElapsed = 0
 Gamepad.REPEAT_DELAY = 0.4
 Gamepad.REPEAT_INTERVAL = 0.12
+Gamepad.MAX_REPEAT_HOLD = 5
 
 local BUTTON_TOKENS = {
     PADDUP = "Up",
@@ -64,19 +67,65 @@ local function editingNumber(ui)
     return false
 end
 
+local function queryButtonHeld(button)
+    local cg = rawget(_G, "C_GamePad")
+    if cg then
+        local toIndex = cg.ButtonBindingToIndex
+        local getState = cg.GetDeviceMappedState
+        if type(toIndex) == "function" and type(getState) == "function" then
+            local okIndex, index = pcall(toIndex, button)
+            if okIndex and type(index) == "number" then
+                local state
+                local getDevice = cg.GetActiveDeviceID
+                if type(getDevice) == "function" then
+                    local okDevice, deviceID = pcall(getDevice)
+                    if okDevice and deviceID ~= nil then
+                        local okState, result = pcall(getState, deviceID)
+                        if okState then
+                            state = result
+                        end
+                    end
+                end
+                if type(state) ~= "table" then
+                    local okState, result = pcall(getState)
+                    if okState then
+                        state = result
+                    end
+                end
+                if type(state) == "table" and type(state.buttons) == "table" then
+                    local buttons = state.buttons
+                    local down = buttons[index + 1]
+                    if down == nil and index >= 1 then
+                        down = buttons[index]
+                    end
+                    return down == true, true
+                end
+            end
+        end
+    end
+    local isKeyDown = rawget(_G, "IsKeyDown")
+    if type(isKeyDown) == "function" then
+        local ok, down = pcall(isKeyDown, button)
+        if ok then
+            return down == true, true
+        end
+    end
+    return false, false
+end
+
 function Gamepad:IsActive()
     return self.active == true
 end
 
 function Gamepad:SetActive(active)
     active = active == true
+    if not active then
+        self:StopRepeat()
+    end
     if self.active == active then
         return
     end
     self.active = active
-    if not active and self.driver then
-        self:StopRepeat()
-    end
     if ns.UI and ns.UI.RefreshInputHints then
         ns.UI:RefreshInputHints()
     end
@@ -87,6 +136,7 @@ function Gamepad:SetFrameEnabled(frame, enabled)
         return
     end
     enabled = enabled == true
+    local wasEnabled = rawget(frame, "__ahGamepadCapture") == true
     rawset(frame, "__ahGamepadCapture", enabled)
     if frame.EnableGamePadButton then
         frame:EnableGamePadButton(enabled)
@@ -94,8 +144,13 @@ function Gamepad:SetFrameEnabled(frame, enabled)
     if frame.SetPropagateKeyboardInput then
         frame:SetPropagateKeyboardInput(true)
     end
-    if not enabled and frame.ClearFocus then
-        frame:ClearFocus()
+    if not enabled then
+        self:StopRepeat()
+        if frame.ClearFocus then
+            frame:ClearFocus()
+        end
+    elseif not wasEnabled then
+        self:StopRepeat()
     end
 end
 
@@ -131,10 +186,10 @@ function Gamepad:Attach(frame)
         return self:OnButton(button, false)
     end)
     frame:SetScript("OnGamePadButtonUp", function(f, button)
+        self:OnButtonUp(button)
         if not self:IsFrameCaptured(f) then
             return false
         end
-        self:OnButtonUp(button)
         return true
     end)
     self:SetFrameEnabled(frame, false)
@@ -211,18 +266,33 @@ function Gamepad:CanRepeat()
 end
 
 function Gamepad:StartRepeat(button)
+    if not REPEATABLE[button] then
+        return
+    end
+    if self.repeatButton == button then
+        return
+    end
     self.repeatButton = button
     self.repeatElapsed = 0
     self.repeatWait = self.REPEAT_DELAY
+    self.repeatHoldElapsed = 0
 end
 
 function Gamepad:StopRepeat()
     self.repeatButton = nil
     self.repeatElapsed = 0
     self.repeatWait = 0
+    self.repeatHoldElapsed = 0
+    self.held = {}
 end
 
 function Gamepad:OnButtonUp(button)
+    if type(button) ~= "string" then
+        return
+    end
+    if self.held then
+        self.held[button] = nil
+    end
     if self.repeatButton == button then
         self:StopRepeat()
     end
@@ -232,12 +302,23 @@ function Gamepad:OnUpdate(elapsed)
     if not self.repeatButton then
         return
     end
-    self.repeatElapsed = self.repeatElapsed + (tonumber(elapsed) or 0)
-    if self.repeatElapsed < self.repeatWait then
-        return
-    end
     if not self:CanRepeat() then
         self:StopRepeat()
+        return
+    end
+    local dt = tonumber(elapsed) or 0
+    local held, reliable = queryButtonHeld(self.repeatButton)
+    if reliable and not held then
+        self:StopRepeat()
+        return
+    end
+    self.repeatHoldElapsed = (self.repeatHoldElapsed or 0) + dt
+    if not reliable and self.repeatHoldElapsed >= self.MAX_REPEAT_HOLD then
+        self:StopRepeat()
+        return
+    end
+    self.repeatElapsed = self.repeatElapsed + dt
+    if self.repeatElapsed < self.repeatWait then
         return
     end
     local button = self.repeatButton
@@ -254,9 +335,14 @@ function Gamepad:OnButton(button, isRepeat)
         self:StopRepeat()
         return false
     end
+    if not isRepeat and self.held and self.held[button] then
+        self:SetActive(true)
+        return true
+    end
     self:SetActive(true)
     if not isRepeat then
         self:StopRepeat()
+        self.held[button] = true
     end
     local ui = ns.UI
     if not ui or not ui.frame or not ui:IsShown() then

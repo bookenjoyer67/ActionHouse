@@ -226,6 +226,9 @@ function Confirm:Open(text, onYes, onNo, returnMode, meta)
     self:ResetHint()
     self.text:SetText(text or "")
     self.frame:Show()
+    if ns.Gamepad then
+        ns.Gamepad:StopRepeat()
+    end
     if ns.UI then
         ns.UI.state.mode = "CONFIRM"
         ns.UI:UpdateStatus()

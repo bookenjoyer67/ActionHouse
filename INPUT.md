@@ -48,6 +48,10 @@ keyboard input. Do not add controller-specific navigation to panels.
 - Directional hold-repeat never runs in prompts, numeric editors, normal
   confirmations, protected prompts, or while the list is hidden. Confirmations,
   numeric edits, and visual toggles fire once per physical press.
+- Repeat verifies the physically held button state each tick and stops on a
+  missed release, capture or focus loss, keyboard/mouse input, prompt/protected
+  popup/scan lock, hide, or controller disconnect. Repeated Down events for the
+  same held button are idempotent; a different repeatable Down switches target.
 - Numeric prompts and numeric editors adjust with left/right; A commits and B
   cancels. Free-text fields still require a keyboard.
 - The title bar exposes clickable Back and Exit buttons using the same actions
