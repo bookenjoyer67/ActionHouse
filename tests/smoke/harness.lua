@@ -1363,6 +1363,7 @@ files = {
     "TutorialLessons.lua",
     "TutorialPresentation.lua",
     "Tutorial.lua",
+    "CategoryData.lua",
     "Categories.lua",
     "ItemIndex.lua",
     "Filters.lua",

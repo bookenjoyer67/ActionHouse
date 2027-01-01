@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Split Categories.lua (no behavior change).
 - Split UI/Board.lua into smaller board modules (no behavior change).
 - Split UI/Panel.lua into smaller panel modules (no behavior change).
 - Split Settings panel construction/rendering and editing/actions out of UI/Settings.lua (no behavior change).
